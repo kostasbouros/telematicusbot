@@ -34,7 +34,7 @@ STAFF_PASSWORD = _env("STAFF_PASSWORD", "")  # empty = feedback review page disa
 
 # --- Model registry: routing.rank() picks the cheapest enabled model that is capable enough (tier) and whose
 # context fits the prompt. Prices are USD per million tokens; each call's cost is frozen into usage_log.
-GEMINI_MODEL = _env("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = _env("GEMINI_MODEL", "gemini-3.5-flash-lite")  # gemini-2.5-flash is closed to new users
 OLLAMA_HOST = _env("OLLAMA_HOST", "")  # e.g. http://localhost:11434; empty = Ollama disabled
 OLLAMA_MODEL = _env("OLLAMA_MODEL", "qwen3:8b")  # must support tool calling
 OLLAMA_NUM_CTX = int(_env("OLLAMA_NUM_CTX", "32768"))

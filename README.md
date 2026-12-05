@@ -32,7 +32,7 @@ Models live in `config.MODELS`: provider, tier, prices (USD per million tokens) 
 |---|---|---|---|---|
 | `FAST_MODEL` (claude-haiku-5-5) | Claude | 1 | always | $0.10 / $0.50 (cache read $0.01) |
 | `MODEL` (claude-sonnet-5-5) | Claude | 2 | always | $2 / $10 (cache read $0.10) |
-| `GEMINI_MODEL` (gemini-2.5-flash) | Gemini | `GEMINI_TIER` (2) | `GEMINI_API_KEY` is set | `GEMINI_PRICE_IN` / `GEMINI_PRICE_OUT` |
+| `GEMINI_MODEL` (gemini-3.5-flash-lite) | Gemini | `GEMINI_TIER` (2) | `GEMINI_API_KEY` is set | `GEMINI_PRICE_IN` / `GEMINI_PRICE_OUT` |
 | `OLLAMA_MODEL` (qwen3:8b) | Ollama, local | `OLLAMA_TIER` (1) | `OLLAMA_HOST` is set | free |
 
 For each message, `routing.rank()`:

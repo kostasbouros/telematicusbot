@@ -6,10 +6,11 @@ never reaches another customer's chat unreviewed.
 import streamlit as st
 
 import db
-from staff import require_staff
+from staff import require_staff, staff_nav
 
 st.title("Feedback review")
 require_staff()
+staff_nav()
 
 st.subheader("Accuracy (share of replies rated helpful)")
 stats = db.accuracy_stats()

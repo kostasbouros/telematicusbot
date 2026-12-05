@@ -8,7 +8,12 @@ tracking platform from its user manual, and opens support requests for the team 
 2. Run `streamlit run app.py`.
 3. Eva opens in your browser. Customers see a welcome card with four one-tap questions, or can type their own.
 
-To use the staff pages, also set `STAFF_PASSWORD` in `.env`.
+To use the staff pages, also set `STAFF_PASSWORD` in `.env`. **Without it the staff pages (`/admin`,
+`/audit`, `/feedback`) only show a notice.** Restart Eva after changing `.env`.
+
+Staff pages are not linked from the customer chat. Open one by its address (for example
+http://localhost:8501/admin), enter the password, and use the links at the top of the page
+(**Content admin · Usage & audit · Feedback**) to move between them.
 
 ## 2. Chatting with Eva (customer view)
 - Pick **Ελληνικά** or **English** at the top right (Greek by default). The whole screen and Eva's answers use only that language. The choice is saved with the conversation.
@@ -29,7 +34,8 @@ To use the staff pages, also set `STAFF_PASSWORD` in `.env`.
 - **New** (top right) starts a fresh conversation.
 - **Sidebar** (the » arrow, top left):
   - **New chat** also starts a fresh conversation.
-  - **History** reopens or deletes an earlier chat from this visit. Each customer sees only their own chats; a new browser session starts with an empty history.
+  - **History** reopens or deletes an earlier chat from this visit. A deleted chat disappears for the customer;
+    staff can still read it on the audit page until it is purged after `RETENTION_DAYS`. Each customer sees only their own chats; a new browser session starts with an empty history.
   - **End chat** closes the current conversation.
 - **Ratings:** customers can rate each answer and the whole conversation (thumbs up or down, with an optional comment).
 
@@ -74,11 +80,22 @@ On the same page:
 ## 5. Changing what Eva knows (Content admin)
 Open `/admin` (for example http://localhost:8501/admin) and enter the staff password.
 
+### Upload files (manuals, price lists, FAQs)
+1. Open `/admin`, enter the staff password, and stay on the **Content** tab.
+2. In the **Upload files** box at the top, choose the category (for example Manuals or Products).
+3. Drag in one or more files: `.md`, `.txt`, `.pdf` or `.docx` (Word).
+4. Click **Import**. Each file becomes one item, named after the file. A green message lists what was imported.
+5. Check the item: pick the category below the box and open it to read or fix the extracted text.
+
+A scanned PDF holds only pictures of text, so nothing can be extracted: copy the text and use **Add item**
+instead. Large files make every conversation's prompt bigger; the size is shown at the top of the page.
+
+### Edit content
 - **Content** tab: pick a category (General, FAQ, Manuals, Products, Examples, Guardrails, Escalation policy, or
   one you added). Each item opens to show its title and text (markdown).
   - **Save** stores a new version. **Version history** shows earlier versions; **Restore this version** brings one back.
   - **Archive** takes an item out of Eva's knowledge without deleting it; **Restore** puts it back.
-  - **Add item** creates a new one: type the text, or upload a `.md` or `.txt` file.
+  - **Add item** creates a new one from text you type or paste.
 - **Categories** tab: add, rename, reorder or archive categories. A category with active items cannot be archived.
 - The top of the page shows the size of Eva's knowledge and a preview of exactly what she receives.
 
@@ -90,8 +107,27 @@ files are only used for a brand-new database.
 
 Text marked `[CONFIRM: ...]` is not yet verified. Eva will not state it as fact, and customers never see the marker. Replace each one with the confirmed answer when you have it.
 
-## 6. Good to know
+## 6. Usage, cost and conversation audit (staff)
+Open `/audit` (for example http://localhost:8501/audit) and enter the staff password.
+
+- **Period (UTC):** the last 30 days by default. Pick any start and end date.
+- **Estimated cost, Tokens, API calls** for the period.
+- **Per model:** calls, input, output, cache read and cache write tokens, and estimated cost for each model
+  (Claude, Gemini, Ollama). "Estimated rows" counts calls where the provider reported no token counts.
+- **Cost per day:** a chart by model.
+- **Download usage log (CSV):** every model call with its millisecond timestamp, conversation, model, tokens
+  and cost, for accounting.
+- **Conversations:** every chat started in the period, with start and end times, language, outcome, whether
+  the customer deleted it, models used, tokens and cost. Choose one under **Open a conversation** to read
+  the whole transcript. Each message shows its time, the model that answered, and the reply's tokens and
+  cost. Tool calls (support requests) and screened messages are marked.
+
+Costs are estimates at the prices set in `.env` and `config.py` when each call was made. Your provider's
+invoice is the final figure. Customer details stay redacted here, as they are everywhere outside the
+support request.
+
+## 7. Good to know
 - **Privacy:** phone numbers, plates, emails and VINs are hidden from the AI model. The real phone and plate are saved only in the support request, so staff can call back. Conversations are deleted after `RETENTION_DAYS` (90 by default).
 - **After a restart:** Eva no longer knows numbers typed before the restart. If she needs one again, she asks the customer to retype it.
 - **Messages Eva refuses:** off-topic messages and attempts to trick Eva get a short polite refusal.
-- **Cost:** each answer is a paid API call. The knowledge and manual are cached, so repeat questions cost much less.
+- **Cost:** each answer is a paid API call, except answers from a local Ollama model. The knowledge and manual are cached for Claude, so repeat questions cost much less. Eva picks the cheapest model that can handle each message (see the README); the audit page shows what was spent.

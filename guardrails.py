@@ -2,6 +2,7 @@
 import re
 
 import config
+import routing
 
 # Order matters: longer and more specific patterns first.
 _PII = [
@@ -99,7 +100,8 @@ SCREEN_PROMPT = (
 
 
 def screen_input(client, text):
-    """Haiku screen: 'block' (jailbreak), 'complex' (route to Sonnet) or 'simple' (Haiku answers)."""
+    """Haiku screen -> (verdict, usage): 'block' (jailbreak), 'complex' (needs a tier-2 model) or 'simple'.
+    usage is the logged token dict, or None if the call failed."""
     try:
         response = client.messages.create(
             model=config.FAST_MODEL,
@@ -110,5 +112,6 @@ def screen_input(client, text):
         answer = "".join(b.text for b in response.content if b.type == "text").strip().upper()
     except Exception:
         # Fail open to the stronger model: the screen is a second line of defence, not the only one.
-        return "complex"
-    return {"B": "block", "S": "simple"}.get(answer[:1], "complex")
+        return "complex", None
+    usage = routing.anthropic_usage(response.usage) if getattr(response, "usage", None) else None
+    return {"B": "block", "S": "simple"}.get(answer[:1], "complex"), usage

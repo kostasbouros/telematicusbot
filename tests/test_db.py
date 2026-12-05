@@ -1,4 +1,5 @@
 import re
+import pytest
 from pathlib import Path
 
 import db
@@ -50,7 +51,9 @@ def test_cascade_delete_keeps_lessons():
     db.save_rating(cid, 1, "great")
     db.save_feedback(message_id, cid, "q", "hi", "m", -1, "wrong")
     lesson_id = db.approve_feedback(db.list_feedback("new")[0]["id"], "Do better.")
-    db.delete_conversation(cid)
+    with db.connect(write=True) as conn:  # retention purge is the only hard delete
+        conn.execute("UPDATE conversations SET created_at = datetime('now', '-100 days') WHERE id = ?", (cid,))
+    db.purge_older_than(90)
     with db.connect() as conn:
         for query in ("SELECT COUNT(*) FROM messages", "SELECT COUNT(*) FROM handoff_tickets",
                       "SELECT COUNT(*) FROM ratings", "SELECT COUNT(*) FROM feedback"):
@@ -131,3 +134,35 @@ def test_ratings_outcomes_and_purge():
         conn.execute("UPDATE conversations SET created_at = datetime('now', '-100 days') WHERE id = ?", (cid,))
     assert db.purge_older_than(90) == 1
     assert db.get_conversation(cid) is None
+
+
+def _usage(cid, cost, model="claude-haiku-5-5"):
+    return {"conversation_id": cid, "message_id": None, "provider": "anthropic", "model": model, "purpose": "reply",
+            "input_tokens": 100, "output_tokens": 10, "cache_read_tokens": 0, "cache_write_tokens": 0,
+            "cost_usd": cost, "estimated": False}
+
+
+def test_soft_delete_hides_from_customer_but_not_from_staff():
+    cid = db.create_conversation("mine")
+    db.append_messages(cid, [{"role": "user", "content": "hi"}])
+    db.delete_conversation(cid)
+    assert db.list_conversations([cid]) == []
+    today = db.admin_conversations("2000-01-01", "2999-12-31")
+    assert today[0]["id"] == cid and today[0]["deleted_at"]
+    assert len(db.message_timeline(cid)) == 1
+
+
+def test_usage_summaries_and_purge_keeps_cost_history():
+    a, b = db.create_conversation("a"), db.create_conversation("b")
+    db.record_usage([_usage(a, 0.01), _usage(a, 0.02), _usage(b, 0.5, model="claude-sonnet-5-5")])
+    by_model = {r["model"]: r for r in db.usage_by_model("2000-01-01", "2999-12-31")}
+    assert by_model["claude-haiku-5-5"]["calls"] == 2
+    assert by_model["claude-haiku-5-5"]["cost_usd"] == pytest.approx(0.03)
+    assert sum(r["cost_usd"] for r in db.usage_by_day("2000-01-01", "2999-12-31")) == pytest.approx(0.53)
+    assert re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}", db.usage_rows("2000-01-01", "2999-12-31")[0]["created_at"])
+
+    with db.connect(write=True) as conn:
+        conn.execute("UPDATE conversations SET created_at = datetime('now', '-100 days') WHERE id = ?", (a,))
+    db.purge_older_than(90)
+    rows = db.usage_rows("2000-01-01", "2999-12-31")
+    assert len(rows) == 3 and [r["conversation_id"] for r in rows] == [None, None, b]

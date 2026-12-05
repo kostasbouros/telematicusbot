@@ -222,7 +222,7 @@ if prompt:
                 if reply != streamed:  # display filters changed the text (or rounds were joined)
                     placeholder.markdown(reply)
                 ss.display.append({"role": "assistant", "content": reply,
-                                   "message_id": bot.last_message_id, "model": model})
+                                   "message_id": bot.last_message_id, "model": bot.last_model})
             else:
                 reply = t["screened"]
                 bot.save_hidden_turn(prompt, reply)

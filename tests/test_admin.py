@@ -53,3 +53,30 @@ def test_edit_adds_revision_and_archive_hides_item(monkeypatch):
 
     at.button(key=f"toggle_{item}").click().run(timeout=30)
     assert not any(c["title"] == "Tracker X1" for c in db.current_content())
+
+
+AUDIT = str(Path(__file__).parent.parent / "pages" / "audit.py")
+
+
+def test_audit_page_shows_usage_and_transcript(monkeypatch):
+    cid = db.create_conversation("Battery alerts")
+    message_id = db.append_messages(cid, [{"role": "user", "content": "battery?"},
+                                          {"role": "assistant", "content": [{"type": "text", "text": "Checking."}]}],
+                                    model="claude-haiku-5-5")
+    db.record_usage([{"conversation_id": cid, "message_id": message_id, "provider": "anthropic",
+                      "model": "claude-haiku-5-5", "purpose": "reply", "input_tokens": 100, "output_tokens": 20,
+                      "cache_read_tokens": 0, "cache_write_tokens": 0, "cost_usd": 0.0012, "estimated": False}])
+    monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
+    at = AppTest.from_file(AUDIT).run(timeout=30)
+    at.text_input[0].set_value("s3cret").run(timeout=30)
+    assert not at.exception
+    assert at.metric[0].value == "$0.0012"
+    at.selectbox[0].set_value(cid).run(timeout=30)
+    assert not at.exception
+    assert any("Checking." in m.value for m in at.markdown)
+    assert any("claude-haiku-5-5" in c.value and "UTC" in c.value for c in at.caption)
+
+
+def test_upload_box_is_on_the_content_tab(monkeypatch):  # AppTest cannot drive file_uploader
+    at = _logged_in(monkeypatch)
+    assert any(m.value == "**:material/upload_file: Upload files**" for m in at.markdown)

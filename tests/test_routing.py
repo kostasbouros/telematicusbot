@@ -1,0 +1,43 @@
+import config
+import routing
+
+
+def _enable(monkeypatch, *ids):
+    models = {k: dict(v) for k, v in config.MODELS.items()}
+    for model_id in ids:
+        models[model_id]["enabled"] = True
+    monkeypatch.setattr(config, "MODELS", models)
+
+
+def test_simple_turn_goes_to_cheapest_claude_and_complex_to_tier_two():
+    assert routing.rank(1, 1000, 100) == ["claude-haiku-5-5", "claude-sonnet-5-5"]
+    assert routing.rank(2, 1000, 100) == ["claude-sonnet-5-5"]
+
+
+def test_cheapest_enabled_model_wins(monkeypatch):
+    _enable(monkeypatch, "gemini-test", "ollama-test")
+    assert routing.rank(1, 1000, 100)[0] == "ollama-test"  # free and the prompt fits its context
+    assert routing.rank(2, 1000, 100) == ["gemini-test", "claude-sonnet-5-5"]  # Ollama is tier 1 only
+
+
+def test_context_filter_drops_a_small_local_model(monkeypatch):
+    _enable(monkeypatch, "ollama-test")
+    assert "ollama-test" not in routing.rank(1, 50_000, 100)  # the manual-sized seed overflows 32K
+
+
+def test_warm_cache_keeps_the_conversation_on_its_claude_model(monkeypatch):
+    _enable(monkeypatch, "gemini-test")
+    seed = 50_000
+    assert routing.rank(2, seed, 500)[0] == "gemini-test"  # cold Sonnet cache: Gemini is cheaper
+    assert routing.rank(2, seed, 500, last_model="claude-sonnet-5-5")[0] == "claude-sonnet-5-5"
+
+
+def test_no_capable_model_falls_back_to_the_main_model(monkeypatch):
+    monkeypatch.setattr(config, "MODELS", {k: v | {"enabled": False} for k, v in config.MODELS.items()})
+    assert routing.rank(1, 10, 10) == [config.MODEL]
+
+
+def test_cost():
+    usage = {"input_tokens": 1_000_000, "output_tokens": 1_000_000, "cache_read_tokens": 1_000_000,
+             "cache_write_tokens": 1_000_000}
+    assert round(routing.cost("claude-sonnet-5-5", usage), 4) == round(2 + 10 + 0.10 + 2 * 1.25, 4)

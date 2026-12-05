@@ -2,6 +2,7 @@
 import hmac
 
 import streamlit as st
+from streamlit.errors import StreamlitAPIException
 
 import config
 
@@ -20,3 +21,17 @@ def require_staff():
     if password:
         st.error("Wrong password.")
     st.stop()
+
+
+def staff_nav():
+    """Links between the staff pages (the customer chat hides page navigation)."""
+    for col, (page, label, icon) in zip(st.columns(3), [
+        ("pages/admin.py", "Content admin", ":material/library_books:"),
+        ("pages/audit.py", "Usage & audit", ":material/query_stats:"),
+        ("pages/feedback.py", "Feedback", ":material/thumbs_up_down:"),
+    ]):
+        try:
+            col.page_link(page, label=label, icon=icon)
+        except StreamlitAPIException:  # page opened as its own entrypoint (AppTest): links need app.py as root
+            return
+    st.divider()

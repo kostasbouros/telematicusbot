@@ -9,12 +9,14 @@ import streamlit as st
 
 import db
 from prompts import ensure_default_content, task_instructions
-from staff import require_staff
+from staff import require_staff, staff_nav
+from uploads import TYPES, extract_text
 
 SAFETY_CATEGORIES = ("Guardrails", "Escalation policy")
 
 st.title("Content admin")
 require_staff()
+staff_nav()
 db.init_db()
 ensure_default_content()
 
@@ -85,15 +87,7 @@ def _new_item(category):
         st.markdown(f"**Add to {category['name']}**")
         title = st.text_input("Title")
         body = st.text_area("Content (markdown)", height=200)
-        upload = st.file_uploader("…or upload a .md or .txt file", type=["md", "txt"])
         if st.form_submit_button("Add item"):
-            if upload is not None:
-                try:
-                    body = body.strip() or upload.getvalue().decode("utf-8")
-                except UnicodeDecodeError:
-                    st.error("The file must be UTF-8 text.")
-                    return
-                title = title.strip() or Path(upload.name).stem
             if not title.strip() or not body.strip():
                 st.error("Title and content are required.")
                 return
@@ -102,10 +96,44 @@ def _new_item(category):
             st.rerun()
 
 
+def _upload(categories):
+    """Each uploaded file becomes one item in the chosen category, titled by its file name."""
+    active = [c for c in categories if c["active"]]
+    with st.container(border=True):
+        st.markdown("**:material/upload_file: Upload files**")
+        st.caption("Manuals, price lists, FAQs… as .md, .txt, .pdf or .docx. Each file becomes one item; "
+                   "new conversations use it straight away.")
+        with st.form("upload", clear_on_submit=True):
+            by_id = {c["id"]: c for c in active}
+            category_id = st.selectbox("Add to category", list(by_id), format_func=lambda cid: by_id[cid]["name"])
+            files = st.file_uploader("Files", type=TYPES, accept_multiple_files=True)
+            if not st.form_submit_button("Import", type="primary"):
+                return
+    added, errors = [], []
+    for upload in files or []:
+        try:
+            body = extract_text(upload.name, upload.getvalue())
+        except ValueError as exc:
+            errors.append(str(exc))
+            continue
+        db.create_item(category_id, Path(upload.name).stem, body)
+        added.append(Path(upload.name).stem)
+    for error in errors:
+        st.error(error)
+    if added:
+        st.session_state.admin_notice = f"Imported {len(added)} file(s): {', '.join(added)}."
+        if not errors:
+            st.rerun()
+    elif not errors:
+        st.warning("Choose at least one file.")
+
+
 def _content_tab(categories):
     if not categories:
         st.info("Add a category first.")
         return
+    if any(c["active"] for c in categories):
+        _upload(categories)
     by_id = {c["id"]: c for c in categories}
     category = by_id[st.selectbox("Category", list(by_id), format_func=lambda cid: _category_label(by_id[cid]),
                                   key="admin_category")]

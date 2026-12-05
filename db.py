@@ -127,6 +127,31 @@ MIGRATIONS = [
     PRAGMA user_version = 4;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- Audit trail: one row per model API call. Append-only. SET NULL keeps cost history after a purge.
+    CREATE TABLE IF NOT EXISTS usage_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+        conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+        message_id INTEGER,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        purpose TEXT NOT NULL CHECK (purpose IN ('screen', 'reply')),
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+        cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+        cost_usd REAL NOT NULL DEFAULT 0,
+        estimated INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_log(created_at);
+    CREATE INDEX IF NOT EXISTS idx_usage_conversation ON usage_log(conversation_id);
+    -- A customer's delete hides the chat from them; staff keep it until RETENTION_DAYS purges it.
+    ALTER TABLE conversations ADD COLUMN deleted_at TEXT;
+    PRAGMA user_version = 5;
+    COMMIT;
+    """,
 ]
 TICKET_FIELDS = ("reason", "summary", "urgency", "request_type", "plate", "contact_name", "contact_phone",
                  "preferred_contact_time", "language")
@@ -184,13 +209,15 @@ def get_conversation(conversation_id):
 
 
 def list_conversations(ids=None, limit=50):
-    """Newest first. With `ids`, only those conversations (the customer's own, from this session)."""
+    """Newest first, without customer-deleted chats. With `ids`, only those (the customer's own, this session)."""
     with connect() as conn:
         if ids is None:
-            rows = conn.execute("SELECT * FROM conversations ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+            rows = conn.execute("SELECT * FROM conversations WHERE deleted_at IS NULL ORDER BY id DESC LIMIT ?",
+                                (limit,)).fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM conversations WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id DESC LIMIT ?",
+                "SELECT * FROM conversations WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?)) "
+                "ORDER BY id DESC LIMIT ?",
                 (json.dumps(list(ids)), limit),
             ).fetchall()
     return [dict(r) for r in rows]
@@ -202,8 +229,10 @@ def set_conversation_language(conversation_id, language):
 
 
 def delete_conversation(conversation_id):
+    """Soft delete: hidden from the customer, kept for the staff audit until purge_older_than removes it."""
     with connect(write=True) as conn:
-        conn.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
+        conn.execute("UPDATE conversations SET deleted_at = datetime('now') WHERE id = ? AND deleted_at IS NULL",
+                     (conversation_id,))
 
 
 def append_messages(conversation_id, messages, hidden=False, model=None):
@@ -500,3 +529,83 @@ def import_content(categories):
             ).lastrowid
             for item_position, (title, body) in enumerate(items, start=1):
                 _insert_item(conn, category_id, title, body, item_position)
+
+
+# --- usage audit (pages/audit.py) ---------------------------------------------------------
+# Date filters take 'YYYY-MM-DD' strings (UTC) and include the whole end day.
+USAGE_FIELDS = ("conversation_id", "message_id", "provider", "model", "purpose", "input_tokens", "output_tokens",
+                "cache_read_tokens", "cache_write_tokens", "cost_usd", "estimated")
+
+
+def record_usage(rows):
+    """rows: dicts with USAGE_FIELDS. One row per model API call; never updated or deleted."""
+    with connect(write=True) as conn:
+        conn.executemany(
+            "INSERT INTO usage_log (conversation_id, message_id, provider, model, purpose, input_tokens, "
+            "output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, estimated) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [tuple(int(r[k]) if k == "estimated" else r[k] for k in USAGE_FIELDS) for r in rows],
+        )
+
+
+def usage_by_model(start, end):
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT provider, model, COUNT(*) AS calls, SUM(input_tokens) AS input_tokens, "
+            "SUM(output_tokens) AS output_tokens, SUM(cache_read_tokens) AS cache_read_tokens, "
+            "SUM(cache_write_tokens) AS cache_write_tokens, SUM(cost_usd) AS cost_usd, "
+            "SUM(estimated) AS estimated_calls FROM usage_log "
+            "WHERE created_at >= ? AND created_at < date(?, '+1 day') "
+            "GROUP BY provider, model ORDER BY cost_usd DESC",
+            (start, end),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def usage_by_day(start, end):
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT date(created_at) AS day, model, SUM(cost_usd) AS cost_usd, "
+            "SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) AS tokens "
+            "FROM usage_log WHERE created_at >= ? AND created_at < date(?, '+1 day') GROUP BY 1, 2 ORDER BY 1, 2",
+            (start, end),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def usage_rows(start, end):
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM usage_log WHERE created_at >= ? AND created_at < date(?, '+1 day') "
+                            "ORDER BY id", (start, end)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def admin_conversations(start, end, limit=500):
+    """Every conversation started in the range, customer-deleted ones included, with its usage totals."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT c.id, c.title, c.language, c.created_at, c.ended_at, c.outcome, c.deleted_at, "
+            "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS messages, "
+            "COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) AS tokens, "
+            "COALESCE(SUM(u.cost_usd), 0) AS cost_usd, GROUP_CONCAT(DISTINCT u.model) AS models "
+            "FROM conversations c LEFT JOIN usage_log u ON u.conversation_id = c.id "
+            "WHERE c.created_at >= ? AND c.created_at < date(?, '+1 day') "
+            "GROUP BY c.id ORDER BY c.id DESC LIMIT ?",
+            (start, end, limit),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def message_timeline(conversation_id):
+    """Every stored message, hidden ones included, with its timestamp and the usage logged against it
+    (a turn's API calls are logged against the turn's last message)."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT m.id, m.role, m.content_json, m.hidden, m.model, m.created_at, "
+            "COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) AS tokens, "
+            "COALESCE(SUM(u.cost_usd), 0) AS cost_usd FROM messages m "
+            "LEFT JOIN usage_log u ON u.message_id = m.id "
+            "WHERE m.conversation_id = ? GROUP BY m.id ORDER BY m.id",
+            (conversation_id,),
+        ).fetchall()
+    return [dict(r) | {"content": json.loads(r["content_json"]), "hidden": bool(r["hidden"])} for r in rows]

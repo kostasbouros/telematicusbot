@@ -2,3 +2,7 @@ streamlit>=1.68
 anthropic>=2.0
 python-dotenv>=1.2
 pytest>=8
+google-genai>=1.30   # Gemini (optional: enabled when GEMINI_API_KEY is set)
+ollama>=0.5          # local models (optional: enabled when OLLAMA_HOST is set)
+pypdf>=5.0           # PDF uploads on the Content admin page
+python-docx>=1.1     # Word uploads on the Content admin page

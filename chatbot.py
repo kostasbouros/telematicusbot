@@ -14,6 +14,8 @@ import anthropic
 import config
 import db
 import escalation
+import providers
+import routing
 import tools
 from guardrails import (filter_competitors, known_tokens, redact_pii, screen_input, strip_confirm,
                         strip_confirm_stream, unmask)
@@ -84,6 +86,8 @@ class ChatBot:
         self.last_reply = ""
         self.last_model = None
         self.last_message_id = None
+        self.fallbacks = []  # the rest of route()'s ranking, tried if the chosen model fails before replying
+        self._usage = []  # this turn's API calls, logged to usage_log once the turn is saved
         self._title = ""
         if getattr(self.ss, "lang", None) not in LANGUAGES:
             self.ss.lang = LANGUAGES[0]
@@ -105,6 +109,7 @@ class ChatBot:
         self.ss.display = []
         self.ss.conversation_id = None
         self.ss.handoff_ticket = None
+        self.ss.last_model = None  # for routing: a warm Claude cache makes staying on that model cheaper
         # token -> real phone or plate, for this browser session only: never stored, never sent to the model.
         self.ss.pii = {}
 
@@ -135,6 +140,7 @@ class ChatBot:
         self.ss.lang = conversation["language"] if conversation["language"] in LANGUAGES else LANGUAGES[0]
         tickets = db.list_tickets(conversation_id)
         self.ss.handoff_ticket = tickets[0]["id"] if tickets else None
+        self.ss.last_model = next((r["model"] for r in reversed(rows) if r["model"]), None)
 
     def _conversation_id(self, title):
         if self.ss.conversation_id is None:
@@ -159,6 +165,18 @@ class ChatBot:
         """Record a screened-out exchange. It is stored but never sent to the model."""
         text = self._prepare(user_input)
         self._save(text, [{"role": "user", "content": text}, {"role": "assistant", "content": reply}], hidden=True)
+        self._flush_usage(self.ss.conversation_id, self.last_message_id)
+
+    # --- usage audit ------------------------------------------------------------------------
+
+    def _log_usage(self, model, purpose, usage):
+        self._usage.append({"provider": config.MODELS.get(model, {}).get("provider", "anthropic"), "model": model,
+                            "purpose": purpose, **usage, "cost_usd": routing.cost(model, usage)})
+
+    def _flush_usage(self, conversation_id, message_id):
+        if self._usage:
+            db.record_usage([r | {"conversation_id": conversation_id, "message_id": message_id} for r in self._usage])
+        self._usage = []
 
     # --- model calls ----------------------------------------------------------------------
 
@@ -187,25 +205,48 @@ class ChatBot:
             return {"error": str(exc)}
 
     def route(self, user_input):
-        """The model for this turn, or None if the Haiku screen blocked the message."""
-        if not config.SCREEN_INPUTS:
-            return config.FAST_MODEL
-        verdict = screen_input(self.client, self._prepare(user_input))
-        return {"block": None, "simple": config.FAST_MODEL}.get(verdict, config.MODEL)
+        """The cheapest capable model for this turn (routing.rank), or None if the Haiku screen blocked it.
+        The rest of the ranking becomes self.fallbacks."""
+        tier = 1
+        if config.SCREEN_INPUTS:
+            verdict, usage = screen_input(self.client, self._prepare(user_input))
+            if usage:
+                self._log_usage(config.FAST_MODEL, "screen", usage)
+            if verdict == "block":
+                return None
+            tier = 1 if verdict == "simple" else 2
+        history = self._trimmed()
+        tail = history[2:] + [{"role": "user", "content": self._prepare(user_input)}]
+        ranked = routing.rank(tier, routing.estimate_tokens(history[:2]), routing.estimate_tokens(tail),
+                              getattr(self.ss, "last_model", None))
+        self.fallbacks = ranked[1:]
+        return ranked[0]
 
     def stream_reply(self, user_input, model=None):
-        """Yield reply text as it streams, running tools between rounds. Rolls history back on error."""
+        """Yield reply text as it streams, running tools between rounds. Rolls history back on error.
+        If the model fails before any text or tool call, the next model in self.fallbacks takes the turn."""
         model = model or config.FAST_MODEL
-        self.last_model = model
+        candidates = [model] + [m for m in self.fallbacks if m != model]
+        self.fallbacks = []
         text = self._prepare(user_input)
         self._title = text
         start = len(self.ss.messages)
         self.ss.messages.append({"role": "user", "content": text})
         try:
-            for chunk in strip_confirm_stream(self._run_turn(start, model)):
-                yield unmask(chunk, self.ss.pii)
+            for number, candidate in enumerate(candidates, start=1):
+                self.last_model, shown = candidate, False
+                try:
+                    for chunk in strip_confirm_stream(self._run_turn(start, candidate)):
+                        shown = True
+                        yield unmask(chunk, self.ss.pii)
+                    break
+                except Exception:
+                    # Retry only if nothing reached the customer and no tool ran (a retry must not repeat a ticket).
+                    if shown or len(self.ss.messages) > start + 1 or number == len(candidates):
+                        raise
         except BaseException:
             del self.ss.messages[start:]
+            self._flush_usage(self.ss.conversation_id, None)  # failed turns still cost tokens
             raise
         turn = self.ss.messages[start:]
         for message in turn:
@@ -213,7 +254,9 @@ class ChatBot:
                 message["content"] = [_block_dict(b) for b in message["content"]]
         self.last_reply = self._display(
             "\n\n".join(_text_of(m["content"]) for m in turn if m["role"] == "assistant").strip())
-        self._save(text, turn, model=model)
+        self._save(text, turn, model=self.last_model)
+        self._flush_usage(self.ss.conversation_id, self.last_message_id)
+        self.ss.last_model = self.last_model
 
     def _run_turn(self, start, model):
         # Trim once per turn: a window that shifted between tool rounds would change the prefix
@@ -221,9 +264,10 @@ class ChatBot:
         history = self._trimmed()
         for round_number in range(config.MAX_TOOL_ROUNDS + 1):
             messages = history + self.ss.messages[start + 1:]
-            with self.client.beta.messages.stream(**self._params(messages, config.MAX_TOKENS, model)) as stream:
+            with self._stream(messages, model) as stream:
                 yield from stream.text_stream
                 final = stream.get_final_message()
+            self._log_usage(model, "reply", self._usage_of(final, messages))
             if final.stop_reason == "tool_use" and round_number < config.MAX_TOOL_ROUNDS:
                 self.ss.messages.append({"role": "assistant", "content": final.content})
                 self.ss.messages.append({"role": "user", "content": self._run_tools(final.content)})
@@ -242,6 +286,24 @@ class ChatBot:
                 content = content + [_TextBlock(extra)]
             self.ss.messages.append({"role": "assistant", "content": content})
             return
+
+    def _stream(self, messages, model):
+        provider = config.MODELS.get(model, {}).get("provider", "anthropic")
+        if provider == "anthropic":
+            return self.client.beta.messages.stream(**self._params(messages, config.MAX_TOKENS, model))
+        return providers.stream(provider, model, identity(self.ss.lang), messages, config.MAX_TOKENS)
+
+    @staticmethod
+    def _usage_of(final, messages):
+        usage = getattr(final, "usage", None)
+        if isinstance(usage, dict):  # Gemini / Ollama, already in our shape
+            return usage
+        if isinstance(getattr(usage, "input_tokens", None), int):
+            return routing.anthropic_usage(usage)
+        # The provider reported nothing: estimate, and flag the row as estimated.
+        reply = [getattr(b, "text", "") for b in final.content]
+        return {"input_tokens": routing.estimate_tokens(messages), "output_tokens": routing.estimate_tokens(reply),
+                "cache_read_tokens": 0, "cache_write_tokens": 0, "estimated": True}
 
     def _run_tools(self, content):
         results = []

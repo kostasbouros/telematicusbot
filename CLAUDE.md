@@ -1,13 +1,20 @@
 # CLAUDE.md
 - Run: `streamlit run app.py` | Tests: `pytest -q` (Anthropic client always mocked) | Live evals: `python evals/run_evals.py` (costs money; ask first)
-- Python 3.11+. Deps pinned with minimums in requirements.txt. No new deps without asking.
+- Python 3.11+. Deps pinned with minimums in requirements.txt (google-genai, ollama, pypdf, python-docx approved
+  2026-12-05). No new deps without asking. Tests mock every model client; conftest pins config.MODELS.
 - Prompt architecture (from Anthropic's customer support guide): system prompt = short IDENTITY only
   (prompts.identity(lang): the chat's one language, Greek or English, picked by the customer's toggle).
   All knowledge, examples and guardrails are staff-managed content in SQLite (content_categories / content_items /
   append-only content_revisions), edited in pages/admin.py. prompts.seed_messages(content, lessons) renders it as the
   FIRST USER TURN followed by an assistant "Understood". knowledge/*.md are only the first-run defaults
   (prompts.ensure_default_content). Never hard-delete content: archive it.
-- All model calls go through chatbot.ChatBot. app.py never imports anthropic for generation.
+- All model calls go through chatbot.ChatBot. app.py never imports anthropic for generation. Gemini and Ollama
+  live in providers.py (same stream interface as the Anthropic SDK; only ChatBot calls it). routing.rank picks the
+  cheapest enabled model by tier, context and estimated cost; models and prices are in config.MODELS.
+- History is stored as Anthropic content blocks for every provider; providers.to_gemini / to_ollama convert it on
+  the way out. Never store provider-specific shapes.
+- Every model API call is logged to usage_log (db.record_usage) with its cost frozen at call time. Append-only.
+- A customer's delete is a soft delete (conversations.deleted_at); only purge_older_than hard-deletes.
 - Tool schemas live in config.TOOLS; implementations in tools.py; dispatch in ChatBot.handle_tool_use.
 - Tools that touch customer data take identity from session state, never from model-supplied input.
 - Persistence is SQLite (stdlib sqlite3) behind db.py ONLY. No SQL anywhere else. Parameterized queries only,

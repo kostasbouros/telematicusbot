@@ -1,0 +1,55 @@
+from pathlib import Path
+
+from streamlit.testing.v1 import AppTest
+
+import config
+import db
+
+PAGE = str(Path(__file__).parent.parent / "pages" / "admin.py")
+
+
+def _logged_in(monkeypatch):
+    monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
+    at = AppTest.from_file(PAGE).run(timeout=30)
+    at.text_input[0].set_value("s3cret").run(timeout=30)
+    assert not at.exception
+    return at
+
+
+def _category_id(name):
+    return next(c["id"] for c in db.list_categories() if c["name"] == name)
+
+
+def test_admin_needs_password(monkeypatch):
+    monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
+    at = AppTest.from_file(PAGE).run(timeout=30)
+    at.text_input[0].set_value("wrong").run(timeout=30)
+    assert at.error and not at.tabs
+
+
+def test_add_category_and_item(monkeypatch):
+    at = _logged_in(monkeypatch)
+    new_category = next(t for t in at.text_input if t.label.startswith("New category"))
+    new_category.set_value("Price list")
+    next(b for b in at.button if b.label == "Add category").click().run(timeout=30)
+    assert "Price list" in [c["name"] for c in db.list_categories()]
+
+    at.selectbox(key="admin_category").set_value(_category_id("Products")).run(timeout=30)
+    form_inputs = [t for t in at.text_input if t.label == "Title"]
+    form_inputs[-1].set_value("Tracker X1")
+    [a for a in at.text_area if a.label == "Content (markdown)"][-1].set_value("Battery backup: 8 hours.")
+    next(b for b in at.button if b.label == "Add item").click().run(timeout=30)
+    assert not at.exception
+    assert any(c["title"] == "Tracker X1" and c["category"] == "Products" for c in db.current_content())
+
+
+def test_edit_adds_revision_and_archive_hides_item(monkeypatch):
+    item = db.create_item(_category_id("Products"), "Tracker X1", "Battery backup: 8 hours.")
+    at = _logged_in(monkeypatch)
+    at.selectbox(key="admin_category").set_value(_category_id("Products")).run(timeout=30)
+    [a for a in at.text_area if a.value == "Battery backup: 8 hours."][0].set_value("Battery backup: 12 hours.")
+    next(b for b in at.button if b.label == "Save").click().run(timeout=30)
+    assert [r["body"] for r in db.list_revisions(item)] == ["Battery backup: 12 hours.", "Battery backup: 8 hours."]
+
+    at.button(key=f"toggle_{item}").click().run(timeout=30)
+    assert not any(c["title"] == "Tracker X1" for c in db.current_content())

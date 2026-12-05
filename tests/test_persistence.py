@@ -3,8 +3,8 @@ import json
 import config
 import db
 from chatbot import ChatBot
-from fakes import FakeClient, message, session, text, thinking, tool_use
-from prompts import TASK_SPECIFIC_INSTRUCTIONS, seed_messages
+from fakes import FakeClient, default_seed, message, session, text, thinking, tool_use
+from prompts import task_instructions
 
 REQUEST = {"request_type": "no_communication", "plate": "[PLATE_1]", "summary": "Unit not updating since Monday",
            "contact_name": "Maria", "contact_phone": "[PHONE_1]", "preferred_contact_time": "after 5pm",
@@ -25,7 +25,7 @@ def test_resume_replays_exact_history_with_thinking():
 
     stored = db.load_messages(cid)
     assert len(stored) == 4  # user, tool_use, tool_result, answer; never the seed
-    assert TASK_SPECIFIC_INSTRUCTIONS not in json.dumps([m["content"] for m in stored])
+    assert task_instructions(db.current_content()) not in json.dumps([m["content"] for m in stored])
     assert [m["model"] for m in stored] == [None, config.MODEL, None, config.MODEL]
 
     fresh = session()  # a restarted app
@@ -73,7 +73,7 @@ def test_hidden_turn_stored_but_not_replayed():
 
     fresh = session()
     ChatBot(fresh, FakeClient()).load_conversation(ss.conversation_id)
-    assert fresh.messages == seed_messages()
+    assert fresh.messages == default_seed()
     assert len(fresh.display) == 2 and fresh.display[1]["message_id"] is None  # no feedback on screened replies
 
 
@@ -126,4 +126,4 @@ def test_new_conversation_resets_state():
     bot = ChatBot(ss, FakeClient(message(text("hi"))))
     bot.process_user_input("hello")
     bot.new_conversation()
-    assert ss.messages == seed_messages() and ss.conversation_id is None and ss.display == []
+    assert ss.messages == default_seed() and ss.conversation_id is None and ss.display == []

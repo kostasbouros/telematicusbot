@@ -1,0 +1,21 @@
+[client]
+# Customers see only the chat; staff open the review page directly at /feedback.
+showSidebarNavigation = false
+toolbarMode = "minimal"
+
+[server]
+# Serves static/ at /app/static/: the website chat widget (eva-widget.js) and its demo page.
+enableStaticServing = true
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#2563EB"          # Telematix tracking blue
+backgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#EEF2F7"
+textColor = "#0F172A"
+borderColor = "#E2E8F0"
+baseRadius = "large"
+showWidgetBorder = true

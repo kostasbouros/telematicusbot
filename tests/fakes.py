@@ -2,6 +2,9 @@
 import copy
 from types import SimpleNamespace
 
+import db
+from prompts import seed_messages
+
 
 def text(t):
     return SimpleNamespace(type="text", text=t)
@@ -60,3 +63,8 @@ class FakeClient:
 
 def session():
     return SimpleNamespace()
+
+
+def default_seed(lessons=()):
+    """The seed a new conversation gets from the current staff-managed content."""
+    return seed_messages(db.current_content(), lessons)

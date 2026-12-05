@@ -3,25 +3,13 @@
 Lessons reach every new conversation's prompt, so only staff may approve them: a customer comment
 never reaches another customer's chat unreviewed.
 """
-import hmac
-
 import streamlit as st
 
-import config
 import db
+from staff import require_staff
 
 st.title("Feedback review")
-if not config.STAFF_PASSWORD:
-    st.info("Set STAFF_PASSWORD in .env (or Streamlit secrets) to enable this page.")
-    st.stop()
-if not st.session_state.get("staff"):
-    password = st.text_input("Staff password", type="password")
-    if password and hmac.compare_digest(password.encode(), config.STAFF_PASSWORD.encode()):
-        st.session_state.staff = True
-        st.rerun()
-    if password:
-        st.error("Wrong password.")
-    st.stop()
+require_staff()
 
 st.subheader("Accuracy (share of replies rated helpful)")
 stats = db.accuracy_stats()

@@ -17,26 +17,26 @@ import escalation
 import tools
 from guardrails import (filter_competitors, known_tokens, redact_pii, screen_input, strip_confirm,
                         strip_confirm_stream, unmask)
-from prompts import IDENTITY, seed_messages
+from prompts import LANGUAGES, identity, seed_messages
 
 # Lets the API drop (not reject) a replayed thinking block whose history changed, e.g. after a
 # knowledge edit or MAX_HISTORY trimming; the turn then runs without that reasoning.
 BINDING_BETA = "thinking-binding-controls-2026-08-01"
-FALLBACK_REPLY = (
-    "Συγγνώμη, δεν μπορώ να βοηθήσω με αυτό εδώ. Μπορώ να καταχωρήσω ένα αίτημα για να σας καλέσει "
-    "συνάδελφος. / Sorry, I can't help with that here. I can open a request so a colleague calls you back."
-)
-TOOL_LIMIT_REPLY = (
-    "Συγγνώμη, δεν μπόρεσα να ολοκληρώσω το αίτημα. Δοκιμάστε ξανά ή ζητήστε να σας καλέσει συνάδελφος. "
-    "/ Sorry, I couldn't finish that request. Please try again or ask for a colleague to call you."
-)
+# Shown in the conversation's language only (the customer picks Greek or English).
+FALLBACK_REPLY = {
+    "el": "Συγγνώμη, δεν μπορώ να βοηθήσω με αυτό εδώ. Μπορώ να καταχωρήσω ένα αίτημα για να σας καλέσει συνάδελφος.",
+    "en": "Sorry, I can't help with that here. I can open a request so a colleague calls you back.",
+}
+TOOL_LIMIT_REPLY = {
+    "el": "Συγγνώμη, δεν μπόρεσα να ολοκληρώσω το αίτημα. Δοκιμάστε ξανά ή ζητήστε να σας καλέσει συνάδελφος.",
+    "en": "Sorry, I couldn't finish that request. Please try again or ask for a colleague to call you.",
+}
 
 
 # A token whose real value this session does not know (typed before a restart, or a generic token).
 UNRESOLVED = re.compile(r"\[(?:PHONE|PLATE)(?:_\d+)?\]")
-FORGOTTEN_DETAIL = (
-    "The customer's phone number or plate from earlier is no longer available. Ask them to type it again. "
-    "/ Ο αριθμός τηλεφώνου ή η πινακίδα δεν είναι πλέον διαθέσιμα: ζητήστε να τα πληκτρολογήσει ξανά.")
+# A tool error for the model, which relays it in the conversation's language.
+FORGOTTEN_DETAIL = "The customer's phone number or plate from earlier is no longer available. Ask them to type it again."
 
 
 @functools.cache
@@ -85,6 +85,10 @@ class ChatBot:
         self.last_model = None
         self.last_message_id = None
         self._title = ""
+        if getattr(self.ss, "lang", None) not in LANGUAGES:
+            self.ss.lang = LANGUAGES[0]
+        if not hasattr(self.ss, "session_conversation_ids"):  # the sidebar history: this session's chats only
+            self.ss.session_conversation_ids = []
         if not hasattr(self.ss, "messages"):
             self.new_conversation()
         if not hasattr(self.ss, "pii"):  # sessions started before phones and plates were numbered
@@ -94,8 +98,10 @@ class ChatBot:
 
     def new_conversation(self):
         lessons = db.active_lessons()
+        content = db.current_content()
         self.ss.lesson_ids = [lesson["id"] for lesson in lessons]
-        self.ss.messages = seed_messages([lesson["text"] for lesson in lessons])
+        self.ss.content_revision_ids = [c["revision_id"] for c in content]
+        self.ss.messages = seed_messages(content, [lesson["text"] for lesson in lessons])
         self.ss.display = []
         self.ss.conversation_id = None
         self.ss.handoff_ticket = None
@@ -108,7 +114,11 @@ class ChatBot:
             return self.new_conversation()
         rows = db.load_messages(conversation_id)
         self.ss.lesson_ids = conversation["lesson_ids"]
-        self.ss.messages = seed_messages(db.lessons_by_ids(self.ss.lesson_ids)) + [
+        # Conversations from before staff-managed content froze nothing: they get today's content.
+        self.ss.content_revision_ids = conversation["content_revision_ids"] or [
+            c["revision_id"] for c in db.current_content()]
+        content = db.content_by_revision_ids(self.ss.content_revision_ids)
+        self.ss.messages = seed_messages(content, db.lessons_by_ids(self.ss.lesson_ids)) + [
             {"role": r["role"], "content": r["content"]} for r in rows if not r["hidden"]
         ]
         # Real values from an earlier session are gone; reserve their tokens so new numbers never collide.
@@ -122,12 +132,15 @@ class ChatBot:
                 self.ss.display.append({"role": "assistant", "content": self._display(text),
                                         "message_id": None if r["hidden"] else r["id"], "model": r["model"]})
         self.ss.conversation_id = conversation_id
+        self.ss.lang = conversation["language"] if conversation["language"] in LANGUAGES else LANGUAGES[0]
         tickets = db.list_tickets(conversation_id)
         self.ss.handoff_ticket = tickets[0]["id"] if tickets else None
 
     def _conversation_id(self, title):
         if self.ss.conversation_id is None:
-            self.ss.conversation_id = db.create_conversation(title[:60], self.ss.lesson_ids)
+            self.ss.conversation_id = db.create_conversation(
+                title[:60], self.ss.lesson_ids, self.ss.content_revision_ids, self.ss.lang)
+            self.ss.session_conversation_ids.append(self.ss.conversation_id)
         return self.ss.conversation_id
 
     def _prepare(self, user_input):
@@ -151,7 +164,7 @@ class ChatBot:
 
     def _params(self, messages, max_tokens, model):
         params = {
-            "model": model, "max_tokens": max_tokens, "system": IDENTITY, "tools": config.TOOLS,
+            "model": model, "max_tokens": max_tokens, "system": identity(self.ss.lang), "tools": config.TOOLS,
             "messages": messages, "betas": [BINDING_BETA],
             "thinking": {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
             "cache_control": {"type": "ephemeral"},  # caches the conversation so far; the seed has its own breakpoint
@@ -219,9 +232,9 @@ class ChatBot:
                 continue
             texts = [b for b in final.content if b.type == "text"]
             if final.stop_reason == "tool_use":
-                content, extra = [], TOOL_LIMIT_REPLY
+                content, extra = [], TOOL_LIMIT_REPLY[self.ss.lang]
             elif final.stop_reason == "refusal" or not texts:
-                content, extra = texts, FALLBACK_REPLY
+                content, extra = texts, FALLBACK_REPLY[self.ss.lang]
             else:  # keep thinking + text; drop a tool_use cut off by max_tokens (it has no result)
                 content, extra = [b for b in final.content if b.type != "tool_use"], None
             if extra:
@@ -262,7 +275,8 @@ class ChatBot:
                 return {"error": FORGOTTEN_DETAIL}
             contact[field] = unmask(value, self.ss.pii)
         kind = "request" if func_name == "create_support_request" else "escalation"
-        ticket = escalation.create_handoff(self._conversation_id(self._title), kind, func_params, contact)
+        params = func_params | {"language": self.ss.lang}  # from the session, not the model
+        ticket = escalation.create_handoff(self._conversation_id(self._title), kind, params, contact)
         self.ss.handoff_ticket = ticket
         return {"request_number": f"REQ-{ticket}",
                 "message": "Give the customer this request number. A person will follow up."}

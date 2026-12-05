@@ -1,9 +1,12 @@
 # CLAUDE.md
 - Run: `streamlit run app.py` | Tests: `pytest -q` (Anthropic client always mocked) | Live evals: `python evals/run_evals.py` (costs money; ask first)
 - Python 3.11+. Deps pinned with minimums in requirements.txt. No new deps without asking.
-- Prompt architecture (from Anthropic's customer support guide): system prompt = short IDENTITY only.
-  All knowledge, examples and guardrails live in knowledge/*.md, are assembled in prompts.py into
-  TASK_SPECIFIC_INSTRUCTIONS, and are sent as the FIRST USER TURN followed by an assistant "Understood".
+- Prompt architecture (from Anthropic's customer support guide): system prompt = short IDENTITY only
+  (prompts.identity(lang): the chat's one language, Greek or English, picked by the customer's toggle).
+  All knowledge, examples and guardrails are staff-managed content in SQLite (content_categories / content_items /
+  append-only content_revisions), edited in pages/admin.py. prompts.seed_messages(content, lessons) renders it as the
+  FIRST USER TURN followed by an assistant "Understood". knowledge/*.md are only the first-run defaults
+  (prompts.ensure_default_content). Never hard-delete content: archive it.
 - All model calls go through chatbot.ChatBot. app.py never imports anthropic for generation.
 - Tool schemas live in config.TOOLS; implementations in tools.py; dispatch in ChatBot.handle_tool_use.
 - Tools that touch customer data take identity from session state, never from model-supplied input.
@@ -13,7 +16,10 @@
   db.MIGRATIONS (tracked by PRAGMA user_version); never edit an old one.
 - DB file is DB_PATH (default data/eva.db). Never read, print, commit or paste its contents. Tests use a
   tmp_path database (autouse fixture), never the real file.
-- The seed turn (knowledge + "Understood") is NOT stored. Rebuild it from prompts.seed_messages() on load.
+- The seed turn (knowledge + "Understood") is NOT stored. Rebuild it on load from the content revision ids and
+  lesson ids frozen on the conversation, so a resumed chat gets a byte-identical seed.
+- The customer's sidebar history lists only ss.session_conversation_ids (this browser session), never all chats.
+- Customer-facing UI text lives in i18n.py, one language at a time; never show Greek and English side by side.
 - Customer text is redacted (guardrails.redact_pii, REDACT_STORED) BEFORE the model sees it. Stored history
   must equal what was sent, thinking blocks included, and stays append-only: never edit or filter an earlier
   message (replayed thinking blocks are bound to the exact prior history). Filter only what is displayed.

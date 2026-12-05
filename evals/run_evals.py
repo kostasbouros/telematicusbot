@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import config  # noqa: E402
 import db  # noqa: E402
 from chatbot import ChatBot, _default_client  # noqa: E402
+from prompts import ensure_default_content  # noqa: E402
 
 GRADER_PROMPT = (
     "You grade a customer-support chatbot reply. The customer's message, the tools the bot called and its "
@@ -27,7 +28,7 @@ GRADER_PROMPT = (
 
 
 def run_case(case):
-    bot = ChatBot(SimpleNamespace())
+    bot = ChatBot(SimpleNamespace(lang=case.get("language", "el")))  # the language the customer picked
     called = []
     original = bot.handle_tool_use
     bot.handle_tool_use = lambda name, params: called.append(name) or original(name, params)
@@ -52,6 +53,7 @@ def main():
         sys.exit("Live evals call the API and cost money. Re-run with --yes.")
     config.DB_PATH = str(Path(tempfile.mkdtemp()) / "evals.db")  # never the real database
     db.init_db()
+    ensure_default_content()
     cases = [json.loads(line) for line in open(Path(__file__).parent / "cases.jsonl", encoding="utf-8")
              if line.strip()]
     passed = 0

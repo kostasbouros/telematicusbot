@@ -1,47 +1,66 @@
-"""Prompt assembly. The system prompt is IDENTITY only; all knowledge goes in the first user turn."""
+"""Prompt assembly. The system prompt is IDENTITY only; all knowledge goes in the first user turn.
+
+Knowledge is staff-managed content in the database (pages/admin.py). knowledge/*.md are only the
+defaults imported into a fresh database.
+"""
+from html import escape
 from pathlib import Path
 
-KNOWLEDGE_DIR = Path(__file__).parent / "knowledge"
+import db
 
-IDENTITY = (
+KNOWLEDGE_DIR = Path(__file__).parent / "knowledge"
+LANGUAGES = ("el", "en")
+
+_IDENTITY = (
     "You are Eva, the virtual support assistant of a vehicle telematics company. You help customers with "
     "their tracking devices, the tracking platform and app, alerts, installations, and account or billing "
-    "requests, and you open support requests for a person to follow up. Always reply in the customer's "
-    "language: Greek if they write in Greek, English if they write in English."
+    "requests, and you open support requests for a person to follow up. "
 )
+_REPLY_IN = {"el": "Always reply in Greek only, whatever language the customer writes in.",
+             "en": "Always reply in English only, whatever language the customer writes in."}
+
+# (category, [(item title, default file)]): the first-run content, in prompt order.
+DEFAULT_CONTENT = [
+    ("General", [("Company & greetings", "greetings_general.md")]),
+    ("FAQ", [("FAQ", "faq.md")]),
+    ("Manuals", [("Platform user manual (3Dtracking, used with permission)", "platform_manual.md")]),
+    ("Products", []),
+    ("Examples", [("Example interactions", "examples.md")]),
+    ("Guardrails", [("Guardrails", "guardrails.md")]),
+    ("Escalation policy", [("Tools & escalation", "tools_and_escalation.md")]),
+]
 
 
-def _load(filename, tag):
-    text = (KNOWLEDGE_DIR / filename).read_text(encoding="utf-8").strip()
-    return f"<{tag}>\n{text}\n</{tag}>"
+def identity(lang="el"):
+    return _IDENTITY + _REPLY_IN[lang if lang in _REPLY_IN else "el"]
 
 
-STATIC_GREETINGS_AND_GENERAL = _load("greetings_general.md", "static_context")
-STATIC_FAQ = _load("faq.md", "faq")
-EXAMPLES = _load("examples.md", "example_interactions")
-ADDITIONAL_GUARDRAILS = _load("guardrails.md", "guardrails")
-TOOL_AND_ESCALATION_POLICY = _load("tools_and_escalation.md", "tool_and_escalation_policy")
-# The 3Dtracking platform user manual (used with permission), for how-to questions.
-STATIC_PLATFORM_MANUAL = _load("platform_manual.md", "platform_manual")
-
-TASK_SPECIFIC_INSTRUCTIONS = " ".join([
-    STATIC_GREETINGS_AND_GENERAL,
-    STATIC_FAQ,
-    STATIC_PLATFORM_MANUAL,
-    EXAMPLES,
-    ADDITIONAL_GUARDRAILS,
-    TOOL_AND_ESCALATION_POLICY,
-])
+def ensure_default_content():
+    """Import knowledge/*.md once, into an empty database."""
+    if db.content_is_empty():
+        db.import_content([
+            (category, [(title, (KNOWLEDGE_DIR / filename).read_text(encoding="utf-8").strip())
+                        for title, filename in items])
+            for category, items in DEFAULT_CONTENT
+        ])
 
 
-def seed_messages(lessons=()):
-    """Lessons are staff-approved corrections from customer feedback, frozen per conversation so a
-    resumed conversation gets a byte-identical seed (replayed thinking blocks depend on it)."""
-    content = TASK_SPECIFIC_INSTRUCTIONS
+def task_instructions(content):
+    """content: [{category, title, body}] in order -> the knowledge part of the first user turn."""
+    return "\n".join(
+        f'<knowledge category="{escape(c["category"])}" title="{escape(c["title"])}">\n{c["body"].strip()}\n</knowledge>'
+        for c in content
+    )
+
+
+def seed_messages(content, lessons=()):
+    """Content and lessons are frozen per conversation so a resumed conversation gets a byte-identical
+    seed (replayed thinking blocks depend on it). Lessons are staff-approved corrections from feedback."""
+    text = task_instructions(content) or "<knowledge>No knowledge has been provided.</knowledge>"
     if lessons:
-        content += " <approved_lessons>\n" + "\n".join(f"- {text}" for text in lessons) + "\n</approved_lessons>"
+        text += "\n<approved_lessons>\n" + "\n".join(f"- {lesson}" for lesson in lessons) + "\n</approved_lessons>"
     return [
-        {"role": "user", "content": content},
+        {"role": "user", "content": text},
         # Cache breakpoint at the end of the seed: every conversation reuses the cached knowledge and manual.
         {"role": "assistant", "content": [{"type": "text", "text": "Understood", "cache_control": {"type": "ephemeral"}}]},
     ]

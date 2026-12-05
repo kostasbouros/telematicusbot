@@ -6,8 +6,8 @@ import pytest
 import config
 import db
 from chatbot import BINDING_BETA, TOOL_LIMIT_REPLY, ChatBot
-from fakes import FakeClient, message, session, text, thinking, tool_use
-from prompts import IDENTITY, seed_messages
+from fakes import FakeClient, default_seed, message, session, text, thinking, tool_use
+from prompts import identity
 
 REQUEST = {"request_type": "battery", "plate": "[PLATE_1]", "summary": "Low battery alerts every night",
            "contact_name": "Nikos", "contact_phone": "[PHONE_1]", "preferred_contact_time": "mornings",
@@ -38,11 +38,11 @@ def test_support_request_runs_tool_loop_and_streams():
     assert "".join(chunks) == "Let me open a request.\n\nYour request number is REQ-1."
     first, second = client.calls
     assert first["model"] == config.MODEL
-    assert first["system"] == IDENTITY and first["max_tokens"] == config.MAX_TOKENS
+    assert first["system"] == identity("el") and first["max_tokens"] == config.MAX_TOKENS
     assert first["betas"] == [BINDING_BETA]
     assert first["thinking"]["block_binding"] == {"prefix_mismatch_behavior": "drop_block"}
     assert first["cache_control"] == {"type": "ephemeral"}
-    assert first["messages"][:2] == seed_messages()
+    assert first["messages"][:2] == default_seed()
     assert {t["name"] for t in first["tools"]} == {"create_support_request", "escalate_to_human"}
     tool_result = second["messages"][-1]["content"][0]
     assert tool_result["tool_use_id"] == "toolu_1" and not tool_result["is_error"]
@@ -79,7 +79,7 @@ def test_support_request_checks_same_in_greek_and_english(params, ok, language):
     assert ("request_number" in result) is ok
     assert len(db.list_tickets()) == (1 if ok else 0)
     if not ok:
-        assert ss.handoff_ticket is None and "/" in result["error"]  # bilingual error text
+        assert ss.handoff_ticket is None and result["error"]  # for the model, which relays it in the chat's language
 
 
 def test_escalation_requires_phone_and_creates_ticket():
@@ -206,8 +206,8 @@ def test_tool_round_limit(monkeypatch):
     ss = session()
     reply = ChatBot(ss, client).process_user_input("loop forever")
     assert len(client.calls) == 3
-    assert reply == TOOL_LIMIT_REPLY
-    assert ss.messages[-1] == {"role": "assistant", "content": [{"type": "text", "text": TOOL_LIMIT_REPLY}]}
+    assert reply == TOOL_LIMIT_REPLY["el"]
+    assert ss.messages[-1] == {"role": "assistant", "content": [{"type": "text", "text": TOOL_LIMIT_REPLY["el"]}]}
 
 
 def test_api_error_rolls_back_history():
@@ -233,7 +233,7 @@ def test_history_trim_keeps_seed_and_never_starts_on_tool_result(monkeypatch):
         {"role": "assistant", "content": [{"type": "text", "text": "a2"}]},
     ]
     trimmed = bot._trimmed()
-    assert trimmed[:2] == seed_messages()
+    assert trimmed[:2] == default_seed()
     assert trimmed[2:] == ss.messages[-2:]  # the tool_result and orphaned answer were cut
 
 

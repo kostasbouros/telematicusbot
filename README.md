@@ -69,15 +69,19 @@ python evals/run_evals.py --yes # live, costs money: sends each case in evals/ca
 ## How it fits together
 | File | Role |
 |---|---|
-| `prompts.py` | `IDENTITY` is the whole system prompt. `knowledge/*.md` is wrapped in XML tags and sent as the first user turn, answered by "Understood". |
+| `prompts.py` | `identity(lang)` is the whole system prompt. Staff-managed content (by category) is wrapped in `<knowledge>` tags and sent as the first user turn, answered by "Understood". `knowledge/*.md` are imported once, into an empty database. |
 | `chatbot.py` | `ChatBot`: streaming, the tool loop (up to `MAX_TOOL_ROUNDS`), history trimming, saving and resuming. |
 | `tools.py`, `escalation.py` | Tool input checks and the redacted ticket write. |
 | `guardrails.py` | PII redaction, competitor filtering (`COMPETITORS`, empty by default), `[CONFIRM]` stripping, the Haiku screen and router (`SCREEN_INPUTS`). |
 | `pages/feedback.py` | Staff review: accuracy, feedback queue, lessons. |
+| `pages/admin.py` | Content admin: categories (Manuals, FAQ, Products, ...), items, version history. |
+| `static/eva-widget.js` | Website chat widget: launcher button, greeting bubble, chat panel (Eva in an iframe, `?widget=1`). One `<script>` line embeds it; `static/demo.html` shows it. Needs `server.enableStaticServing` (in `.streamlit/config.toml`). |
+| `i18n.py` | Customer-facing text in Greek and English; the customer picks one. |
+| `staff.py` | The `STAFF_PASSWORD` gate shared by the staff pages. |
 | `db.py` | The only module with SQL. Schema changes: append to `db.MIGRATIONS`. |
 | `config.py` | Every setting, overridable from `.env`. |
 
-Edit `knowledge/*.md` to change what Eva knows; no Python changes needed. A short guide for staff and operators is in `USER_GUIDE.md`.
+Change what Eva knows on the **Content admin** page (`/admin`); no code changes or restarts needed. Edits reach new conversations; open ones keep the content they started with. A short guide for staff and operators is in `USER_GUIDE.md`.
 
 ## Deploy to Streamlit Community Cloud
 1. Push the repo to GitHub (`.env` and `data/` are git-ignored).

@@ -6,6 +6,8 @@ import chatbot
 import config
 import db
 from fakes import FakeClient, message, text, tool_use
+from i18n import SUGGESTIONS, TEXT
+from prompts import identity
 
 APP = str(Path(__file__).parent.parent / "app.py")
 QUESTION = "My tracker on IKX-1234 stopped updating, call me on 6912345678 after 5pm, I'm Maria"
@@ -16,30 +18,84 @@ REQUEST = {"request_type": "no_communication", "plate": "[PLATE_1]", "summary": 
            "language": "en", "urgency": "medium"}
 
 
-def test_request_routed_to_sonnet_shows_number_then_resumed_after_restart(monkeypatch):
-    client = FakeClient(
-        message(text("C")),  # Haiku screen: complex -> Sonnet
-        message(tool_use("create_support_request", REQUEST)),
-        message(text(ANSWER + " [CONFIRM: callback window]")),
-    )
+def _fake(monkeypatch, *replies):
+    client = FakeClient(*replies)
     monkeypatch.setattr(chatbot, "_default_client", lambda: client)
+    return client
+
+
+def _hero(at):
+    return next((m.value for m in at.markdown if m.value.startswith('<div class="eva-hero"')), None)
+
+
+def _messages(at):
+    return [m.markdown[0].value for m in at.chat_message]
+
+
+def test_request_routed_to_sonnet_shows_number_and_reopens_in_same_session(monkeypatch):
+    client = _fake(monkeypatch,
+                   message(text("C")),  # Haiku screen: complex -> Sonnet
+                   message(tool_use("create_support_request", REQUEST)),
+                   message(text(ANSWER + " [CONFIRM: callback window]")))
 
     at = AppTest.from_file(APP).run(timeout=30)
     assert at.title[0].value == "Eva, virtual support assistant"
     at.chat_input[0].set_value(QUESTION).run(timeout=30)
     assert not at.exception
     # The redacted text is what was stored, so the conversation re-renders from the database identically.
-    assert [m.markdown[0].value for m in at.chat_message] == [QUESTION, ANSWER]
+    assert _messages(at) == [QUESTION, ANSWER]
     assert client.calls[1]["model"] == config.MODEL
-    assert "Sonnet" in at.chat_message[1].caption[0].value
+    assert at.session_state.display[-1]["model"] == config.MODEL  # recorded for staff, not shown
     assert all(s in at.info[0].value for s in ("REQ-1", "IKX-1234", "6912345678"))
     assert db.list_tickets()[0]["kind"] == "request"
 
-    restarted = AppTest.from_file(APP).run(timeout=30)  # fresh session, same database
-    assert len(restarted.chat_message) == 0
-    restarted.sidebar.button(key="open_1").click().run(timeout=30)
-    assert [m.markdown[0].value for m in restarted.chat_message] == [SHOWN, ANSWER]
-    assert "REQ-1" in restarted.info[0].value
+    at.sidebar.button[0].click().run(timeout=30)  # New chat
+    assert _messages(at) == []
+    at.sidebar.button(key="open_1").click().run(timeout=30)
+    assert _messages(at) == [SHOWN, ANSWER]
+    assert "REQ-1" in at.info[0].value
+
+
+def test_history_lists_only_this_sessions_chats(monkeypatch):
+    other = db.create_conversation("another customer's chat")  # e.g. a different browser
+    _fake(monkeypatch, message(text("S")), message(text("Γεια σας!")))
+    at = AppTest.from_file(APP).run(timeout=30)
+    assert not any(b.key == f"open_{other}" for b in at.sidebar.button)
+    assert TEXT["el"]["history_empty"] in [c.value for c in at.sidebar.caption]
+
+    at.chat_input[0].set_value("Γεια").run(timeout=30)
+    keys = [b.key for b in at.sidebar.button if b.key and b.key.startswith("open_")]
+    assert keys == [f"open_{at.session_state.conversation_id}"]
+
+    restarted = AppTest.from_file(APP).run(timeout=30)  # a fresh session sees no history
+    assert not any(b.key and b.key.startswith("open_") for b in restarted.sidebar.button)
+
+
+def test_welcome_suggestion_starts_a_chat(monkeypatch):
+    _fake(monkeypatch, message(text("S")), message(text("Χρησιμοποιήστε το «Forgot password».")))
+    at = AppTest.from_file(APP).run(timeout=30)
+    assert _hero(at)  # welcome card
+    at.button(key="suggest_0").click().run(timeout=30)
+    assert not at.exception
+    assert _messages(at) == [SUGGESTIONS["el"][0][1], "Χρησιμοποιήστε το «Forgot password»."]
+    assert not any(b.key and b.key.startswith("suggest_") for b in at.button)  # welcome is gone
+
+
+def test_language_toggle_shows_one_language_and_reaches_the_model(monkeypatch):
+    client = _fake(monkeypatch, message(text("S")), message(text("Use “Forgot password”.")))
+    at = AppTest.from_file(APP).run(timeout=30)
+    hero = _hero(at)
+    assert TEXT["el"]["hero_title"] in hero and TEXT["en"]["hero_title"] not in hero
+
+    at.segmented_control[0].set_value("en").run(timeout=30)
+    hero = _hero(at)
+    assert TEXT["en"]["hero_title"] in hero and TEXT["el"]["hero_title"] not in hero
+    assert at.button(key="suggest_0").label == SUGGESTIONS["en"][0][1]
+    assert at.chat_input[0].placeholder == TEXT["en"]["input"]
+
+    at.button(key="suggest_0").click().run(timeout=30)
+    assert client.calls[-1]["system"] == identity("en")
+    assert db.get_conversation(at.session_state.conversation_id)["language"] == "en"
 
 
 def test_staff_page_needs_password(monkeypatch):
@@ -52,3 +108,24 @@ def test_staff_page_needs_password(monkeypatch):
     assert at.error and "staff" not in at.session_state
     at.text_input[0].set_value("s3cret").run(timeout=30)
     assert at.subheader[0].value.startswith("Accuracy")
+
+
+def test_widget_mode_is_compact_and_takes_the_page_language(monkeypatch):
+    _fake(monkeypatch)
+    at = AppTest.from_file(APP)
+    at.query_params["widget"] = "1"
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    assert not at.exception
+    assert not at.title  # the chat panel's header shows Eva's name instead
+    assert TEXT["en"]["hero_title"] in _hero(at)
+    assert [b.label for b in at.button if b.key and b.key.startswith("suggest_")] == [q for _, q in SUGGESTIONS["en"]]
+
+
+def test_widget_script_and_demo_page_are_served_from_static():
+    static = Path(APP).parent / "static"
+    widget = (static / "eva-widget.js").read_text(encoding="utf-8")
+    for option in ("data.evaUrl", "data.lang", "data.color", "data.position", "data.teaser"):
+        assert option in widget
+    assert 'searchParams.set("widget", "1")' in widget
+    assert 'src="eva-widget.js"' in (static / "demo.html").read_text(encoding="utf-8")

@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Telematix · Εντοπισμός οχημάτων (demo με την Eva)</title>
+<style>
+  :root { --blue: #2563EB; --ink: #0F172A; --muted: #475569; --line: #E2E8F0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+         color: var(--ink); background: #fff; line-height: 1.55; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+  nav { border-bottom: 1px solid var(--line); }
+  nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+  .logo { font-weight: 800; font-size: 20px; letter-spacing: -0.02em; }
+  .logo span { color: var(--blue); }
+  nav ul { display: flex; gap: 28px; list-style: none; margin: 0; padding: 0; color: var(--muted); font-size: 15px; }
+  .hero { background: linear-gradient(180deg, #EFF6FF, #fff); padding: 88px 0 72px; }
+  .hero h1 { font-size: clamp(32px, 5vw, 52px); line-height: 1.1; letter-spacing: -0.03em; margin: 0 0 18px; max-width: 720px; }
+  .hero p { font-size: 19px; color: var(--muted); max-width: 600px; margin: 0 0 30px; }
+  .btn { display: inline-block; background: var(--blue); color: #fff; padding: 13px 22px; border-radius: 12px;
+         font-weight: 600; text-decoration: none; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; padding: 64px 0; }
+  .card { border: 1px solid var(--line); border-radius: 16px; padding: 24px; }
+  .card h2 { margin: 0 0 8px; font-size: 20px; letter-spacing: -0.01em; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  .embed { background: #0F172A; color: #E2E8F0; border-radius: 16px; padding: 28px; margin-bottom: 72px; }
+  .embed h2 { margin: 0 0 8px; color: #fff; font-size: 22px; }
+  .embed p { margin: 0 0 16px; color: #CBD5E1; }
+  .embed pre { margin: 0; background: #1E293B; border-radius: 10px; padding: 16px; overflow-x: auto; font-size: 13.5px; }
+  footer { border-top: 1px solid var(--line); padding: 28px 0 120px; color: var(--muted); font-size: 14px; }
+  @media (max-width: 640px) { nav ul { display: none; } .hero { padding: 56px 0 48px; } }
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <div class="logo">Telema<span>tix</span></div>
+  <ul><li>Λύσεις</li><li>Πλατφόρμα</li><li>Τιμές</li><li>Επικοινωνία</li></ul>
+</div></nav>
+
+<header class="hero"><div class="wrap">
+  <h1>Δείτε πού βρίσκεται ο στόλος σας, ανά πάσα στιγμή.</h1>
+  <p>Συσκευές εντοπισμού, ειδοποιήσεις και πλατφόρμα παρακολούθησης για επαγγελματικά και ιδιωτικά οχήματα.</p>
+  <a class="btn" href="#embed">Πώς προστίθεται η Eva</a>
+</div></header>
+
+<main class="wrap">
+  <section class="grid">
+    <div class="card"><h2>Ζωντανός εντοπισμός</h2><p>Θέση, ταχύτητα και διαδρομές κάθε οχήματος στον χάρτη.</p></div>
+    <div class="card"><h2>Έξυπνες ειδοποιήσεις</h2><p>Ρυμούλκηση, μη εξουσιοδοτημένη εκκίνηση, χαμηλή μπαταρία.</p></div>
+    <div class="card"><h2>Αναφορές</h2><p>Χιλιόμετρα, στάσεις και ώρες εργασίας, με εξαγωγή σε Excel.</p></div>
+  </section>
+
+  <section class="embed" id="embed">
+    <h2>Η Eva στον δικό σας ιστότοπο</h2>
+    <p>Αυτή η σελίδα είναι παράδειγμα. Το κουμπί κάτω δεξιά ανοίγει την Eva. Για να την προσθέσετε σε οποιαδήποτε
+       σελίδα, βάλτε αυτή τη γραμμή πριν από το &lt;/body&gt;:</p>
+    <pre><code>&lt;script src="https://YOUR-EVA-HOST/app/static/eva-widget.js" defer
+        data-lang="el" data-color="#2563EB" data-position="right"&gt;&lt;/script&gt;</code></pre>
+  </section>
+</main>
+
+<footer><div class="wrap">© Telematix · Σελίδα επίδειξης</div></footer>
+
+<!-- The widget: served by Eva's own server from static/eva-widget.js. -->
+<script src="eva-widget.js" defer data-lang="el" data-color="#2563EB" data-position="right"></script>
+</body>
+</html>

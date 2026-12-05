@@ -1,20 +1,74 @@
 """Streamlit UI. Generation goes through chatbot.ChatBot only."""
+from itertools import chain
+
 import streamlit as st
 
 import config
 import db
 from chatbot import ChatBot
 from guardrails import redact_pii
+from i18n import LANGUAGE_LABELS, SUGGESTIONS, TEXT
+from prompts import LANGUAGES, ensure_default_content
 
-SCREENED_REPLY = ("Συγγνώμη, μπορώ να βοηθήσω μόνο με θέματα υποστήριξης του συστήματος εντοπισμού. "
-                  "/ Sorry, I can only help with support for our tracking service.")
 TITLE = "Eva, virtual support assistant"
-MODEL_NAMES = {config.FAST_MODEL: "Haiku", config.MODEL: "Sonnet"}
+AVATARS = {"assistant": ":material/support_agent:", "user": ":material/person:"}
+
+CSS = """
+<style>
+.block-container {max-width: 760px; padding-top: 4rem !important; padding-bottom: 5rem;}
+header[data-testid="stHeader"] {background: #F8FAFC;}  /* scrolled text passes under it */
+.st-key-lang_picker {display: flex; justify-content: flex-end;}
+h1 {font-size: 1.5rem !important; font-weight: 700 !important; letter-spacing: -0.01em; padding: 0 !important;}
+.eva-sub {color: #475569; font-size: 0.9rem; margin-top: -0.4rem;}
+.eva-hero {background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 20px; padding: 1.75rem 1.5rem;
+           margin: 1.25rem 0 1rem; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);}
+.eva-hero h2 {font-size: 1.35rem; margin: 0 0 0.35rem; padding: 0;}
+.eva-hero p {color: #475569; margin: 0;}
+.eva-hint {color: #475569; font-size: 0.85rem; margin: 0.5rem 0 0.25rem;}
+/* Message bubbles: Eva on a white card, the customer in tracking-blue tint on the right. */
+[data-testid="stChatMessage"] {background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 18px;
+                               padding: 0.9rem 1rem; margin-bottom: 0.75rem;}
+[data-testid="stChatMessage"]:has([aria-label="Chat message from user"]) {
+    background: #DBEAFE; border-color: #BFDBFE; flex-direction: row-reverse;
+    width: fit-content; max-width: 88%; margin-left: auto;}
+[data-testid="stChatMessage"]:has([aria-label="Chat message from assistant"]) {margin-right: 6%;}
+[data-testid="stChatMessage"]:has([aria-label="Chat message from assistant"]) [data-testid="stChatMessageAvatarCustom"] {background: #2563EB; color: #FFFFFF;}
+[data-testid="stChatInput"] {border-radius: 16px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);}
+/* Starter questions: large, left-aligned tap targets. */
+.st-key-suggestions button {justify-content: flex-start; text-align: left; min-height: 3.25rem;
+                            background: #FFFFFF; transition: border-color .15s, background .15s;}
+.st-key-suggestions button > div, .st-key-suggestions button p {justify-content: flex-start; text-align: left;}
+.st-key-suggestions button:hover {border-color: #2563EB; background: #EFF6FF;}
+@media (max-width: 640px) {
+    .block-container {padding-bottom: 1rem;}
+    .eva-hero {padding: 1.1rem 1rem; margin: 0.75rem 0 0.5rem;}
+    .st-key-suggestions button {min-height: 2.75rem;}
+    [data-testid="stChatMessage"]:has([aria-label="Chat message from user"]) {max-width: 94%;}
+    [data-testid="stChatMessage"]:has([aria-label="Chat message from assistant"]) {margin-right: 0;}
+}
+@media (prefers-reduced-motion: reduce) {* {transition: none !important;}}
+</style>
+"""
+# Inside the website chat panel (static/eva-widget.js): the panel header already shows Eva's name and status.
+WIDGET_CSS = """
+<style>
+.block-container {max-width: 100%; padding: 0.75rem 1rem 4.5rem !important;}
+.eva-hero {padding: 1rem 1.1rem; margin: 0.5rem 0 0.5rem; border-radius: 16px;}
+.eva-hero h2 {font-size: 1.1rem;}
+.eva-hero p {font-size: 0.92rem;}
+.st-key-suggestions button {min-height: 2.5rem; border-radius: 999px;}
+.st-key-suggestions [data-testid="stVerticalBlock"] {gap: 0.4rem;}
+[data-testid="stChatMessage"] {padding: 0.7rem 0.8rem;}
+[data-testid="stChatMessage"]:has([aria-label="Chat message from assistant"]) {margin-right: 0;}
+.st-key-new_chat_top {display: flex; justify-content: flex-end;}
+</style>
+"""
 
 
 @st.cache_resource
 def _init_db():
     db.init_db()
+    ensure_default_content()
     db.purge_older_than(config.RETENTION_DAYS)
 
 
@@ -35,87 +89,148 @@ def _save_rating():
         db.save_rating(ss.conversation_id, 1 if ss[key] == 1 else -1, redact_pii(ss.get(f"{key}_comment", "")))
 
 
+def _new_chat():
+    ChatBot(st.session_state).new_conversation()
+
+
+def _change_language():
+    ss = st.session_state
+    if ss.lang_picker in LANGUAGES:  # clicking the selected option clears it: keep the current language
+        ss.lang = ss.lang_picker
+        if ss.conversation_id:
+            db.set_conversation_language(ss.conversation_id, ss.lang)
+
+
+def _with_typing_indicator(chunks, label):
+    """Show 'typing' until the first words arrive (screening and thinking take a few seconds)."""
+    with st.spinner(label):
+        first = next(chunks, None)
+    return chain([first] if first is not None else [], chunks)
+
+
 _init_db()
-st.set_page_config(page_title="Eva | Support")
-st.title(TITLE)
+st.set_page_config(page_title="Eva · Telematix", page_icon=":material/support_agent:",
+                   initial_sidebar_state="collapsed")
+st.markdown(CSS, unsafe_allow_html=True)
 ss = st.session_state
+WIDGET = st.query_params.get("widget") == "1"  # opened inside the website chat panel
+if WIDGET:
+    st.markdown(WIDGET_CSS, unsafe_allow_html=True)
+if "lang" not in ss and st.query_params.get("lang") in LANGUAGES:  # the host page's language, first visit only
+    ss.lang = st.query_params["lang"]
 bot = ChatBot(ss)  # seeds ss.messages with seed_messages() on first run; they are never displayed
+t = TEXT[ss.lang]
+
+ss.lang_picker = ss.lang  # follows ss.lang when a reopened conversation restores its language
+if WIDGET:
+    lang_col, new_col = st.columns([3, 2], vertical_alignment="center")
+else:
+    title_col, lang_col = st.columns([3, 2], vertical_alignment="center")
+    title_col.title(TITLE)
+    title_col.markdown(f'<div class="eva-sub">{t["subtitle"]}</div>', unsafe_allow_html=True)
+    new_col = lang_col
+with lang_col:
+    st.segmented_control("Language", LANGUAGES, format_func=LANGUAGE_LABELS.get, key="lang_picker",
+                         on_change=_change_language, label_visibility="collapsed")
+if ss.display:
+    new_col.button(t["new"], icon=":material/add:", key="new_chat_top", on_click=_new_chat, help=t["new_help"])
 
 with st.sidebar:
-    if st.button("New chat"):
-        bot.new_conversation()
-        st.rerun()
-
-    st.subheader("Past conversations")
-    for conversation in db.list_conversations():
+    st.button(t["new_chat"], icon=":material/add:", type="primary", on_click=_new_chat, use_container_width=True)
+    st.subheader(t["history"])
+    mine = ss.session_conversation_ids  # only conversations started in this browser session
+    conversations = db.list_conversations(mine)
+    if not conversations:
+        st.caption(t["history_empty"])
+    for conversation in conversations:
         cid = conversation["id"]
         open_col, delete_col = st.columns([5, 1])
-        label = conversation["title"] or f"Conversation {cid}"
-        if open_col.button(label, key=f"open_{cid}", type="primary" if cid == ss.conversation_id else "secondary"):
-            bot.load_conversation(cid)
+        label = conversation["title"] or t["untitled"].format(id=cid)
+        if open_col.button(label, key=f"open_{cid}", type="primary" if cid == ss.conversation_id else "tertiary"):
+            if cid in mine:
+                bot.load_conversation(cid)
             st.rerun()
-        if delete_col.button("🗑️", key=f"delete_{cid}", help="Delete this conversation"):
-            db.delete_conversation(cid)
-            if cid == ss.conversation_id:
-                bot.new_conversation()
+        if delete_col.button("", icon=":material/delete:", key=f"delete_{cid}", type="tertiary",
+                             help=t["delete_help"]):
+            if cid in mine:
+                db.delete_conversation(cid)
+                mine.remove(cid)
+                if cid == ss.conversation_id:
+                    bot.new_conversation()
             st.rerun()
 
     if ss.conversation_id:
         st.divider()
-        st.caption("How was this conversation?")
+        st.caption(t["rate_chat"])
         rating_key = f"rating_{ss.conversation_id}"
         st.feedback("thumbs", key=rating_key, on_change=_save_rating)
-        st.text_input("Anything we should improve?", key=f"{rating_key}_comment", on_change=_save_rating)
-        if st.button("End chat"):
+        st.text_input(t["improve"], key=f"{rating_key}_comment", on_change=_save_rating)
+        if st.button(t["end_chat"], icon=":material/logout:", use_container_width=True):
             db.end_conversation(ss.conversation_id, "escalated" if ss.handoff_ticket else "resolved")
             bot.new_conversation()
             st.rerun()
 
+prompt = st.chat_input(t["input"], max_chars=config.MAX_INPUT_CHARS)
+prompt = prompt or ss.pop("pending_prompt", None)
+
+if not ss.display and not prompt:
+    st.markdown(f'<div class="eva-hero"><h2>{t["hero_title"]}</h2><p>{t["hero_body"]}</p></div>',
+                unsafe_allow_html=True)
+    st.markdown(f'<div class="eva-hint">{t["try"]}</div>', unsafe_allow_html=True)
+    suggestions = SUGGESTIONS[ss.lang]
+    with st.container(key="suggestions"):
+        per_row = 1 if WIDGET else 2  # the chat panel is narrow: one chip per line
+        for offset in range(0, len(suggestions), per_row):
+            row = suggestions[offset:offset + per_row]
+            for i, (col, (icon, question)) in enumerate(zip(st.columns(per_row), row)):
+                col.button(question, icon=icon, key=f"suggest_{offset + i}", use_container_width=True,
+                           on_click=lambda text=question: ss.update(pending_prompt=text))
+
 if ss.handoff_ticket:
     ticket = db.list_tickets(ss.conversation_id)[0]
     details = " · ".join(filter(None, [
-        ticket["plate"] and f"Πινακίδα / Plate: **{ticket['plate']}**",
-        ticket["contact_phone"] and f"Τηλέφωνο / Phone: **{ticket['contact_phone']}**",
+        ticket["plate"] and f"{t['plate']}: **{ticket['plate']}**",
+        ticket["contact_phone"] and f"{t['phone']}: **{ticket['contact_phone']}**",
     ]))
-    st.info(f"Αριθμός αιτήματος / Request number: **REQ-{ss.handoff_ticket}**. " + (details + ". " if details else "")
-            + "Ένας συνάδελφος θα επικοινωνήσει μαζί σας. / A colleague will contact you.")
+    st.info(f"{t['request_number']}: **REQ-{ss.handoff_ticket}**  \n" + (details + "  \n" if details else "")
+            + t["colleague"], icon=":material/confirmation_number:")
 
 for i, entry in enumerate(ss.display):
-    with st.chat_message(entry["role"]):
+    with st.chat_message(entry["role"], avatar=AVATARS[entry["role"]]):
         st.markdown(entry["content"])
         if entry.get("message_id"):
             question = ss.display[i - 1]["content"] if i else ""
             key = f"fb_{entry['message_id']}"
-            st.caption(f"Answered by {MODEL_NAMES.get(entry.get('model'), entry.get('model'))}. Was this helpful?")
             st.feedback("thumbs", key=key, on_change=_save_reply_feedback, args=(entry, question))
             if ss.get(key) is not None:
-                st.text_input("What was right or wrong? (optional)", key=f"{key}_comment",
+                st.text_input(t["reply_feedback"], key=f"{key}_comment",
                               on_change=_save_reply_feedback, args=(entry, question))
 
-if prompt := st.chat_input("Γράψτε το μήνυμά σας / Type your message", max_chars=config.MAX_INPUT_CHARS):
+if prompt:
     ss.display.append({"role": "user", "content": prompt})
-    with st.chat_message("user"):
+    with st.chat_message("user", avatar=AVATARS["user"]):
         st.markdown(prompt)
-    with st.chat_message("assistant"):
+    with st.chat_message("assistant", avatar=AVATARS["assistant"]):
         placeholder = st.empty()
         try:
-            model = bot.route(prompt)
+            with st.spinner(t["typing"]):
+                model = bot.route(prompt)
             if model:
                 with placeholder.container():
-                    streamed = st.write_stream(bot.stream_reply(prompt, model))
+                    streamed = st.write_stream(_with_typing_indicator(bot.stream_reply(prompt, model), t["typing"]))
                 reply = bot.last_reply
                 if reply != streamed:  # display filters changed the text (or rounds were joined)
                     placeholder.markdown(reply)
                 ss.display.append({"role": "assistant", "content": reply,
                                    "message_id": bot.last_message_id, "model": model})
             else:
-                reply = SCREENED_REPLY
+                reply = t["screened"]
                 bot.save_hidden_turn(prompt, reply)
                 placeholder.markdown(reply)
                 ss.display.append({"role": "assistant", "content": reply})
         except Exception:
             # ChatBot already rolled ss.messages back; undo the displayed user turn too.
             ss.display.pop()
-            placeholder.error("Sorry, Eva is unavailable right now. Please try again in a moment.")
+            placeholder.error(t["unavailable"])
             st.stop()
     st.rerun()  # refresh the sidebar list, the handoff banner and the feedback widgets

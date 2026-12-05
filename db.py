@@ -152,6 +152,16 @@ MIGRATIONS = [
     PRAGMA user_version = 5;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- Staff audit only, never sent to the model; deleted with the conversation by the retention purge.
+    ALTER TABLE conversations ADD COLUMN client_ip TEXT;
+    ALTER TABLE conversations ADD COLUMN user_agent TEXT;
+    -- Why the router picked the model (routing.explain), on reply rows.
+    ALTER TABLE usage_log ADD COLUMN reason TEXT;
+    PRAGMA user_version = 6;
+    COMMIT;
+    """,
 ]
 TICKET_FIELDS = ("reason", "summary", "urgency", "request_type", "plate", "contact_name", "contact_phone",
                  "preferred_contact_time", "language")
@@ -191,11 +201,14 @@ def init_db():
 
 # --- conversations -----------------------------------------------------------------------
 
-def create_conversation(title="", lesson_ids=(), content_revision_ids=(), language="el"):
+def create_conversation(title="", lesson_ids=(), content_revision_ids=(), language="el", client_ip=None,
+                        user_agent=None):
     with connect(write=True) as conn:
         return conn.execute(
-            "INSERT INTO conversations (title, lesson_ids, content_revision_ids, language) VALUES (?, ?, ?, ?)",
-            (title, json.dumps(list(lesson_ids)), json.dumps(list(content_revision_ids)), language),
+            "INSERT INTO conversations (title, lesson_ids, content_revision_ids, language, client_ip, user_agent) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (title, json.dumps(list(lesson_ids)), json.dumps(list(content_revision_ids)), language, client_ip,
+             user_agent),
         ).lastrowid
 
 
@@ -339,9 +352,16 @@ def save_feedback(message_id, conversation_id, question, reply, model, value, co
 
 
 def list_feedback(status="new", limit=100):
+    """Rated replies, with the visitor's IP and browser and the reply's logged tokens, cost and route reason."""
     with connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM feedback WHERE status = ? ORDER BY id DESC LIMIT ?", (status, limit)
+            "SELECT f.*, c.client_ip, c.user_agent, "
+            "SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens) AS tokens, "
+            "SUM(u.cost_usd) AS cost_usd, MAX(u.estimated) AS estimated, MAX(u.reason) AS reason "
+            "FROM feedback f LEFT JOIN conversations c ON c.id = f.conversation_id "
+            "LEFT JOIN usage_log u ON u.message_id = f.message_id "
+            "WHERE f.status = ? GROUP BY f.id ORDER BY f.id DESC LIMIT ?",
+            (status, limit),
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -534,17 +554,17 @@ def import_content(categories):
 # --- usage audit (pages/audit.py) ---------------------------------------------------------
 # Date filters take 'YYYY-MM-DD' strings (UTC) and include the whole end day.
 USAGE_FIELDS = ("conversation_id", "message_id", "provider", "model", "purpose", "input_tokens", "output_tokens",
-                "cache_read_tokens", "cache_write_tokens", "cost_usd", "estimated")
+                "cache_read_tokens", "cache_write_tokens", "cost_usd", "estimated", "reason")
 
 
 def record_usage(rows):
-    """rows: dicts with USAGE_FIELDS. One row per model API call; never updated or deleted."""
+    """rows: dicts with USAGE_FIELDS (reason optional). One row per model API call; never updated or deleted."""
     with connect(write=True) as conn:
         conn.executemany(
             "INSERT INTO usage_log (conversation_id, message_id, provider, model, purpose, input_tokens, "
-            "output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, estimated) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [tuple(int(r[k]) if k == "estimated" else r[k] for k in USAGE_FIELDS) for r in rows],
+            "output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, estimated, reason) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [tuple(int(r[k]) if k == "estimated" else r.get(k) for k in USAGE_FIELDS) for r in rows],
         )
 
 
@@ -584,7 +604,8 @@ def admin_conversations(start, end, limit=500):
     """Every conversation started in the range, customer-deleted ones included, with its usage totals."""
     with connect() as conn:
         rows = conn.execute(
-            "SELECT c.id, c.title, c.language, c.created_at, c.ended_at, c.outcome, c.deleted_at, "
+            "SELECT c.id, c.title, c.language, c.created_at, c.ended_at, c.outcome, c.deleted_at, c.client_ip, "
+            "c.user_agent, "
             "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS messages, "
             "COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) AS tokens, "
             "COALESCE(SUM(u.cost_usd), 0) AS cost_usd, GROUP_CONCAT(DISTINCT u.model) AS models "
@@ -603,7 +624,8 @@ def message_timeline(conversation_id):
         rows = conn.execute(
             "SELECT m.id, m.role, m.content_json, m.hidden, m.model, m.created_at, "
             "COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) AS tokens, "
-            "COALESCE(SUM(u.cost_usd), 0) AS cost_usd FROM messages m "
+            "COALESCE(SUM(u.cost_usd), 0) AS cost_usd, MAX(u.estimated) AS estimated, MAX(u.reason) AS reason "
+            "FROM messages m "
             "LEFT JOIN usage_log u ON u.message_id = m.id "
             "WHERE m.conversation_id = ? GROUP BY m.id ORDER BY m.id",
             (conversation_id,),

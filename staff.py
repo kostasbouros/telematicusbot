@@ -1,5 +1,6 @@
 """Password gate shared by the staff pages (feedback review, content admin)."""
 import hmac
+import re
 
 import streamlit as st
 from streamlit.errors import StreamlitAPIException
@@ -21,6 +22,33 @@ def require_staff():
     if password:
         st.error("Wrong password.")
     st.stop()
+
+
+_BROWSERS = [("Edge", r"Edg/"), ("Opera", r"OPR/"), ("Samsung Internet", r"SamsungBrowser/"),
+             ("Chrome", r"(?:Chrome|CriOS)/"), ("Firefox", r"(?:Firefox|FxiOS)/"), ("Safari", r"Safari/")]
+_SYSTEMS = [("iOS", r"iPhone|iPad"), ("Android", r"Android"), ("Windows", r"Windows"), ("macOS", r"Mac OS X"),
+            ("Linux", r"Linux")]
+
+
+def browser(user_agent):
+    """'Chrome on Windows' from a User-Agent header; first match wins (Edge and Opera also say Chrome)."""
+    if not user_agent:
+        return "—"
+    name = next((n for n, pattern in _BROWSERS if re.search(pattern, user_agent)), None)
+    system = next((n for n, pattern in _SYSTEMS if re.search(pattern, user_agent)), None)
+    if not name:
+        return user_agent[:40]
+    return f"{name} on {system}" if system else name
+
+
+def reply_details(model, created_at, client_ip, user_agent, tokens, cost_usd, estimated, reason):
+    """Caption for one reply on the staff pages: model, time, visitor IP and browser, tokens, cost, and why."""
+    parts = [model or "unknown model", f"{created_at} UTC", f"IP {client_ip or '—'}", browser(user_agent)]
+    if tokens:
+        parts.append(f"{tokens:,} tokens{' (estimated)' if estimated else ''} · ${cost_usd:.4f}")
+    st.caption(" · ".join(parts), help=user_agent or None)
+    if reason:
+        st.caption(f"**Why this model:** {reason}")
 
 
 def staff_nav():

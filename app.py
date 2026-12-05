@@ -118,6 +118,13 @@ if WIDGET:
     st.markdown(WIDGET_CSS, unsafe_allow_html=True)
 if "lang" not in ss and st.query_params.get("lang") in LANGUAGES:  # the host page's language, first visit only
     ss.lang = st.query_params["lang"]
+if "client_ip" not in ss:  # staff audit only: stored on the conversation, never sent to the model
+    # shortcut: X-Forwarded-For (the hosting proxy's header) can be forged by the browser, so this is the IP
+    # "as reported"; use the proxy's last hop instead if the IP ever drives a security decision.
+    forwarded = st.context.headers.get("X-Forwarded-For", "")
+    direct = st.context.ip_address
+    ss.client_ip = forwarded.split(",")[0].strip() or (direct if isinstance(direct, str) else None)
+    ss.user_agent = (st.context.headers.get("User-Agent") or "")[:300] or None
 bot = ChatBot(ss)  # seeds ss.messages with seed_messages() on first run; they are never displayed
 t = TEXT[ss.lang]
 

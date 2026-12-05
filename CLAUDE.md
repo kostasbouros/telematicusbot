@@ -15,6 +15,8 @@
   the way out. Never store provider-specific shapes.
 - Every model API call is logged to usage_log (db.record_usage) with its cost frozen at call time. Append-only.
 - A customer's delete is a soft delete (conversations.deleted_at); only purge_older_than hard-deletes.
+- conversations.client_ip / user_agent (set in app.py from st.context) are for staff audit only: never send them
+  to a model. Reply rows in usage_log carry the routing reason (routing.explain).
 - Tool schemas live in config.TOOLS; implementations in tools.py; dispatch in ChatBot.handle_tool_use.
 - Tools that touch customer data take identity from session state, never from model-supplied input.
 - Persistence is SQLite (stdlib sqlite3) behind db.py ONLY. No SQL anywhere else. Parameterized queries only,

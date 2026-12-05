@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 import streamlit as st
 
 import db
-from staff import require_staff, staff_nav
+from staff import browser, reply_details, require_staff, staff_nav
 
 st.title("Usage & audit")
 require_staff()
@@ -70,18 +70,20 @@ def _block_text(block):
     return ""  # thinking blocks: not shown
 
 
-def _transcript(conversation_id):
-    for m in db.message_timeline(conversation_id):
+def _transcript(conversation):
+    for m in db.message_timeline(conversation["id"]):
         content = m["content"]
         text = content if isinstance(content, str) else "\n\n".join(filter(None, map(_block_text, content)))
-        if not text:
+        if not text and not m["tokens"]:
             continue
-        meta = [m["created_at"] + " UTC", m["role"]]
-        meta += [m["model"]] if m["model"] else []
-        meta += [f"{m['tokens']:,} tokens · {_money(m['cost_usd'])}"] if m["tokens"] else []
-        meta += ["screened, not sent to the model"] if m["hidden"] else []
         with st.container(border=True):
-            st.caption(" · ".join(meta))
+            if m["tokens"] or m["reason"]:  # the message a turn's usage is logged against
+                reply_details(m["model"], m["created_at"], conversation["client_ip"], conversation["user_agent"],
+                              m["tokens"], m["cost_usd"], m["estimated"], m["reason"])
+            else:
+                st.caption(" · ".join([m["created_at"] + " UTC", m["role"]] + ([m["model"]] if m["model"] else [])))
+            if m["hidden"]:
+                st.caption("Screened: not sent to the model.")
             st.markdown(text)
 
 
@@ -93,14 +95,15 @@ def _conversations(start, end):
         return
     st.dataframe([{"#": c["id"], "Title": c["title"], "Started (UTC)": c["created_at"],
                    "Ended (UTC)": c["ended_at"], "Language": c["language"], "Outcome": c["outcome"] or "open",
-                   "Deleted by customer": c["deleted_at"] or "", "Messages": c["messages"], "Models": c["models"],
+                   "Deleted by customer": c["deleted_at"] or "", "IP": c["client_ip"] or "",
+                   "Browser": browser(c["user_agent"]), "Messages": c["messages"], "Models": c["models"],
                    "Tokens": c["tokens"], "Cost (USD)": round(c["cost_usd"], 4)} for c in conversations],
                  hide_index=True)
     by_id = {c["id"]: c for c in conversations}
     chosen = st.selectbox("Open a conversation", list(by_id), index=None, placeholder="Choose a conversation",
                           format_func=lambda cid: f"#{cid} · {by_id[cid]['created_at']} · {by_id[cid]['title']}")
     if chosen:
-        _transcript(chosen)
+        _transcript(by_id[chosen])
 
 
 today = datetime.now(timezone.utc).date()

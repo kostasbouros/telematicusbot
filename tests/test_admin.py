@@ -88,3 +88,32 @@ def test_feedback_page_creates_tables_on_an_empty_database(monkeypatch, tmp_path
     at = AppTest.from_file(str(Path(__file__).parent.parent / "pages" / "feedback.py")).run(timeout=30)
     at.text_input[0].set_value("s3cret").run(timeout=30)
     assert not at.exception
+
+
+def test_feedback_item_shows_model_visitor_cost_and_reason(monkeypatch):
+    cid = db.create_conversation("t", client_ip="94.66.12.34",
+                                 user_agent="Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Version/18.0 Mobile Safari/604.1")
+    message_id = db.append_messages(cid, [{"role": "assistant", "content": "hi"}], model="claude-haiku-5-5")
+    db.record_usage([{"conversation_id": cid, "message_id": message_id, "provider": "anthropic",
+                      "model": "claude-haiku-5-5", "purpose": "reply", "input_tokens": 1000, "output_tokens": 234,
+                      "cache_read_tokens": 0, "cache_write_tokens": 0, "cost_usd": 0.0012, "estimated": False,
+                      "reason": "Screen: simple → tier 1 needed. Chose claude-haiku-5-5."}])
+    db.save_feedback(message_id, cid, "q", "hi", "claude-haiku-5-5", -1, "wrong")
+    monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
+    at = AppTest.from_file(str(Path(__file__).parent.parent / "pages" / "feedback.py")).run(timeout=30)
+    at.text_input[0].set_value("s3cret").run(timeout=30)
+    captions = " | ".join(c.value for c in at.caption)
+    for expected in ("claude-haiku-5-5", "IP 94.66.12.34", "Safari on iOS", "1,234 tokens", "$0.0012",
+                     "**Why this model:** Screen: simple"):
+        assert expected in captions
+
+
+def test_browser_labels():
+    from staff import browser
+    assert browser("Mozilla/5.0 (Windows NT 10.0; Win64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36 Edg/130.0") \
+        == "Edge on Windows"
+    assert browser("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36") \
+        == "Chrome on Android"
+    assert browser("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5; rv:133.0) Gecko/20100101 Firefox/133.0") \
+        == "Firefox on macOS"
+    assert browser(None) == "—" and browser("curl/8.4") == "curl/8.4"

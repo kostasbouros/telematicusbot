@@ -36,6 +36,32 @@ def rank(tier, seed_tokens, tail_tokens, last_model=None):
     return ranked or [config.MODEL]
 
 
+def explain(verdict, tier, seed_tokens, tail_tokens, last_model, ranked):
+    """One line for staff: why ranked[0] answers. verdict: simple | complex | screen off | screen failed."""
+    def price(mid):
+        warm = " warm cache" if mid == last_model and config.MODELS[mid]["provider"] == "anthropic" else ""
+        return f"est. ${estimated_cost(mid, seed_tokens, tail_tokens, last_model):.4f}{warm}"
+
+    needed = seed_tokens + tail_tokens + config.MAX_TOKENS
+    head = f"Screen: {verdict} → tier {tier} needed."
+    if ranked[0] not in config.MODELS:
+        return f"{head} No eligible model; used the main model {ranked[0]}."
+    text = f"{head} Chose {ranked[0]} ({price(ranked[0])})"
+    others = [f"{mid} ({price(mid)})" for mid in ranked[1:]]
+    text += (" over " + ", ".join(others) if others else ", the only eligible model") + "."
+    excluded = []
+    for mid, m in config.MODELS.items():
+        if mid in ranked:
+            continue
+        if not m["enabled"]:
+            excluded.append(f"{mid} (off)")
+        elif m["tier"] < tier:
+            excluded.append(f"{mid} (tier {m['tier']})")
+        else:
+            excluded.append(f"{mid} (context {m['context'] // 1000}K < needed {needed // 1000}K)")
+    return text + (" Not eligible: " + ", ".join(excluded) + "." if excluded else "")
+
+
 def anthropic_usage(usage):
     """Anthropic SDK usage -> the usage dict we log (input_tokens excludes cache reads and writes)."""
     return {"input_tokens": usage.input_tokens or 0, "output_tokens": usage.output_tokens or 0,

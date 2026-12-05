@@ -166,3 +166,17 @@ def test_usage_summaries_and_purge_keeps_cost_history():
     db.purge_older_than(90)
     rows = db.usage_rows("2000-01-01", "2999-12-31")
     assert len(rows) == 3 and [r["conversation_id"] for r in rows] == [None, None, b]
+
+
+def test_list_feedback_joins_visitor_tokens_cost_and_reason():
+    cid = db.create_conversation("t", client_ip="94.66.12.34", user_agent="Mozilla/5.0 Firefox/133.0")
+    message_id = db.append_messages(cid, [{"role": "assistant", "content": "hi"}], model="claude-haiku-5-5")
+    db.record_usage([_usage(cid, 0.002) | {"message_id": message_id, "reason": "Screen: simple → tier 1 needed."}])
+    db.save_feedback(message_id, cid, "q", "hi", "claude-haiku-5-5", 1)
+    old = db.create_conversation("before the audit columns")  # no IP, UA or usage rows
+    db.save_feedback(db.append_messages(old, [{"role": "assistant", "content": "x"}]), old, "q", "x", None, -1)
+    new, legacy = db.list_feedback()[1], db.list_feedback()[0]
+    assert (new["client_ip"], new["user_agent"], new["tokens"], new["reason"]) == (
+        "94.66.12.34", "Mozilla/5.0 Firefox/133.0", 110, "Screen: simple → tier 1 needed.")
+    assert new["cost_usd"] == pytest.approx(0.002)
+    assert (legacy["client_ip"], legacy["tokens"], legacy["reason"]) == (None, None, None)

@@ -97,6 +97,14 @@ retention purge (its conversation link becomes empty). The **Usage & audit** pag
 and per-model figures for any period, a daily cost chart, a CSV export, and every conversation with its
 transcript, message timestamps and per-reply cost.
 
+Each reply row also stores **why that model was chosen** (`routing.explain`): the screen's verdict, the tier
+needed, the chosen model's estimated cost against the other candidates, the models that weren't eligible and
+why (off, tier too low, context too small), and any fallback after a failure. Each conversation stores the
+visitor's **IP address** (the first `X-Forwarded-For` hop, or the direct address; "as reported", since the
+browser can forge that header) and **browser** (User-Agent). Both pages show these on every reply: the
+Feedback review queue and the audit transcript. IP and browser are for staff only, are never sent to a model,
+and are deleted with the conversation after `RETENTION_DAYS`. Mention them in your privacy notice.
+
 ## Test
 ```
 pytest -q                       # Anthropic client is always mocked; each test gets its own SQLite file

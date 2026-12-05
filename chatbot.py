@@ -88,6 +88,7 @@ class ChatBot:
         self.last_message_id = None
         self.fallbacks = []  # the rest of route()'s ranking, tried if the chosen model fails before replying
         self._usage = []  # this turn's API calls, logged to usage_log once the turn is saved
+        self.reason = None  # why this turn's model was chosen (routing.explain), logged on reply rows
         self._title = ""
         if getattr(self.ss, "lang", None) not in LANGUAGES:
             self.ss.lang = LANGUAGES[0]
@@ -144,8 +145,9 @@ class ChatBot:
 
     def _conversation_id(self, title):
         if self.ss.conversation_id is None:
-            self.ss.conversation_id = db.create_conversation(
-                title[:60], self.ss.lesson_ids, self.ss.content_revision_ids, self.ss.lang)
+            self.ss.conversation_id = db.create_conversation(  # IP and browser: staff audit only, never sent
+                title[:60], self.ss.lesson_ids, self.ss.content_revision_ids, self.ss.lang,
+                getattr(self.ss, "client_ip", None), getattr(self.ss, "user_agent", None))
             self.ss.session_conversation_ids.append(self.ss.conversation_id)
         return self.ss.conversation_id
 
@@ -171,7 +173,8 @@ class ChatBot:
 
     def _log_usage(self, model, purpose, usage):
         self._usage.append({"provider": config.MODELS.get(model, {}).get("provider", "anthropic"), "model": model,
-                            "purpose": purpose, **usage, "cost_usd": routing.cost(model, usage)})
+                            "purpose": purpose, **usage, "cost_usd": routing.cost(model, usage),
+                            "reason": self.reason if purpose == "reply" else None})
 
     def _flush_usage(self, conversation_id, message_id):
         if self._usage:
@@ -207,18 +210,22 @@ class ChatBot:
     def route(self, user_input):
         """The cheapest capable model for this turn (routing.rank), or None if the Haiku screen blocked it.
         The rest of the ranking becomes self.fallbacks."""
-        tier = 1
+        tier, verdict = 1, "screen off"
         if config.SCREEN_INPUTS:
             verdict, usage = screen_input(self.client, self._prepare(user_input))
             if usage:
                 self._log_usage(config.FAST_MODEL, "screen", usage)
             if verdict == "block":
+                if self._usage:
+                    self._usage[-1]["reason"] = "Blocked by the Haiku screen; no model answered."
                 return None
             tier = 1 if verdict == "simple" else 2
         history = self._trimmed()
         tail = history[2:] + [{"role": "user", "content": self._prepare(user_input)}]
-        ranked = routing.rank(tier, routing.estimate_tokens(history[:2]), routing.estimate_tokens(tail),
-                              getattr(self.ss, "last_model", None))
+        seed_tokens, tail_tokens = routing.estimate_tokens(history[:2]), routing.estimate_tokens(tail)
+        last_model = getattr(self.ss, "last_model", None)
+        ranked = routing.rank(tier, seed_tokens, tail_tokens, last_model)
+        self.reason = routing.explain(verdict, tier, seed_tokens, tail_tokens, last_model, ranked)
         self.fallbacks = ranked[1:]
         return ranked[0]
 
@@ -228,6 +235,7 @@ class ChatBot:
         model = model or config.FAST_MODEL
         candidates = [model] + [m for m in self.fallbacks if m != model]
         self.fallbacks = []
+        self.reason = self.reason or f"No routing for this call; {model} was requested directly."
         text = self._prepare(user_input)
         self._title = text
         start = len(self.ss.messages)
@@ -240,13 +248,16 @@ class ChatBot:
                         shown = True
                         yield unmask(chunk, self.ss.pii)
                     break
-                except Exception:
+                except Exception as exc:
                     # Retry only if nothing reached the customer and no tool ran (a retry must not repeat a ticket).
                     if shown or len(self.ss.messages) > start + 1 or number == len(candidates):
                         raise
+                    self.reason += (f" {candidate} failed before replying ({type(exc).__name__}); "
+                                    f"fell back to {candidates[number]}.")
         except BaseException:
             del self.ss.messages[start:]
             self._flush_usage(self.ss.conversation_id, None)  # failed turns still cost tokens
+            self.reason = None
             raise
         turn = self.ss.messages[start:]
         for message in turn:
@@ -257,6 +268,7 @@ class ChatBot:
         self._save(text, turn, model=self.last_model)
         self._flush_usage(self.ss.conversation_id, self.last_message_id)
         self.ss.last_model = self.last_model
+        self.reason = None
 
     def _run_turn(self, start, model):
         # Trim once per turn: a window that shifted between tool rounds would change the prefix

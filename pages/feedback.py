@@ -6,7 +6,7 @@ never reaches another customer's chat unreviewed.
 import streamlit as st
 
 import db
-from staff import require_staff, staff_nav
+from staff import reply_details, require_staff, staff_nav
 
 st.title("Feedback review")
 require_staff()
@@ -28,7 +28,9 @@ if not queue:
     st.caption("Nothing to review.")
 for item in queue:
     with st.container(border=True):
-        st.markdown(f"{'👍' if item['value'] > 0 else '👎'} · {item['model']} · {item['created_at']}")
+        st.markdown("👍 Helpful" if item["value"] > 0 else "👎 Not helpful")
+        reply_details(item["model"], item["created_at"], item["client_ip"], item["user_agent"], item["tokens"],
+                      item["cost_usd"], item["estimated"], item["reason"])
         st.markdown(f"**Customer:** {item['question']}")
         st.markdown(f"**Eva:** {item['reply']}")
         if item["comment"]:

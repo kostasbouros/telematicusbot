@@ -74,7 +74,15 @@ conversation for context: the request lists its conversation number.
 ## 4. Making Eva better (staff)
 On the same page:
 - **Accuracy** shows the share of answers customers rated helpful.
-- **To review** lists rated answers. If an answer was wrong, write a short instruction, for example "We do not sell dashcams; pass the lead to Sales", and click **Approve as lesson**. Every new conversation follows approved lessons.
+- **To review** lists rated answers. Under each rating you see:
+  - the AI model that wrote the answer and when (UTC);
+  - the customer's IP address and browser (hover over the line for the full browser details);
+  - the answer's tokens and estimated cost ("estimated" when the provider didn't report token counts);
+  - **Why this model:** how Eva picked it. For example: the message was rated complex, so a capable model was
+    needed; Claude Sonnet was cheaper than Gemini because its cache was warm; Haiku wasn't eligible (simple
+    messages only); Ollama is off. If the first model failed and another took over, that is noted too.
+
+  If an answer was wrong, write a short instruction, for example "We do not sell dashcams; pass the lead to Sales", and click **Approve as lesson**. Every new conversation follows approved lessons.
 - **Active lessons** lets you retire a lesson that is no longer right.
 
 ## 5. Changing what Eva knows (Content admin)
@@ -118,16 +126,17 @@ Open `/audit` (for example http://localhost:8501/audit) and enter the staff pass
 - **Download usage log (CSV):** every model call with its millisecond timestamp, conversation, model, tokens
   and cost, for accounting.
 - **Conversations:** every chat started in the period, with start and end times, language, outcome, whether
-  the customer deleted it, models used, tokens and cost. Choose one under **Open a conversation** to read
-  the whole transcript. Each message shows its time, the model that answered, and the reply's tokens and
-  cost. Tool calls (support requests) and screened messages are marked.
+  the customer deleted it, the customer's IP address and browser, models used, tokens and cost. Choose one
+  under **Open a conversation** to read the whole transcript. Each message shows its time and the model that
+  answered; each answer also shows the IP and browser, its tokens and cost, and **Why this model**. Tool
+  calls (support requests) and screened messages are marked.
 
 Costs are estimates at the prices set in `.env` and `config.py` when each call was made. Your provider's
 invoice is the final figure. Customer details stay redacted here, as they are everywhere outside the
 support request.
 
 ## 7. Good to know
-- **Privacy:** phone numbers, plates, emails and VINs are hidden from the AI model. The real phone and plate are saved only in the support request, so staff can call back. Conversations are deleted after `RETENTION_DAYS` (90 by default).
+- **Privacy:** phone numbers, plates, emails and VINs are hidden from the AI model. The real phone and plate are saved only in the support request, so staff can call back. Each conversation also records the customer's IP address and browser for staff (never sent to the AI); include this in your privacy notice. Conversations, with their IP and browser, are deleted after `RETENTION_DAYS` (90 by default).
 - **After a restart:** Eva no longer knows numbers typed before the restart. If she needs one again, she asks the customer to retype it.
 - **Messages Eva refuses:** off-topic messages and attempts to trick Eva get a short polite refusal.
 - **Cost:** each answer is a paid API call, except answers from a local Ollama model. The knowledge and manual are cached for Claude, so repeat questions cost much less. Eva picks the cheapest model that can handle each message (see the README); the audit page shows what was spent.

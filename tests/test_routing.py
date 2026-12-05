@@ -41,3 +41,23 @@ def test_cost():
     usage = {"input_tokens": 1_000_000, "output_tokens": 1_000_000, "cache_read_tokens": 1_000_000,
              "cache_write_tokens": 1_000_000}
     assert round(routing.cost("claude-sonnet-5-5", usage), 4) == round(2 + 10 + 0.10 + 2 * 1.25, 4)
+
+
+def test_explain_names_the_choice_costs_and_exclusions(monkeypatch):
+    _enable(monkeypatch, "gemini-test")
+    ranked = routing.rank(2, 50_000, 500)
+    reason = routing.explain("complex", 2, 50_000, 500, None, ranked)
+    assert reason.startswith("Screen: complex → tier 2 needed. Chose gemini-test (est. $0.0164)")
+    assert "over claude-sonnet-5-5 (est. $0.1310)" in reason
+    assert "claude-haiku-5-5 (tier 1)" in reason and "ollama-test (off)" in reason
+
+    warm = routing.explain("complex", 2, 50_000, 500, "claude-sonnet-5-5",
+                           routing.rank(2, 50_000, 500, "claude-sonnet-5-5"))
+    assert "Chose claude-sonnet-5-5 (est. $0.0110 warm cache)" in warm
+
+
+def test_explain_context_exclusion_and_screen_off(monkeypatch):
+    _enable(monkeypatch, "ollama-test")
+    reason = routing.explain("screen off", 1, 50_000, 100, None, routing.rank(1, 50_000, 100))
+    assert reason.startswith("Screen: screen off → tier 1 needed. Chose claude-haiku-5-5")
+    assert "ollama-test (context 32K < needed 52K)" in reason

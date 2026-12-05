@@ -1,0 +1,280 @@
+import json
+from types import SimpleNamespace
+
+import pytest
+
+import config
+import db
+from chatbot import BINDING_BETA, TOOL_LIMIT_REPLY, ChatBot
+from fakes import FakeClient, message, session, text, thinking, tool_use
+from prompts import IDENTITY, seed_messages
+
+REQUEST = {"request_type": "battery", "plate": "[PLATE_1]", "summary": "Low battery alerts every night",
+           "contact_name": "Nikos", "contact_phone": "[PHONE_1]", "preferred_contact_time": "mornings",
+           "language": "en", "urgency": "medium"}
+
+
+def _req(**changes):
+    return REQUEST | changes
+
+
+def _bot(client=None):
+    """A bot whose session already saw the customer type a plate and a phone."""
+    ss = session()
+    bot = ChatBot(ss, client or FakeClient())
+    ss.pii.update({"[PLATE_1]": "ΙΚΧ-1234", "[PHONE_1]": "6912345678"})
+    return ss, bot
+
+
+def test_support_request_runs_tool_loop_and_streams():
+    client = FakeClient(
+        message(text("Let me open a request."), tool_use("create_support_request", REQUEST)),
+        message(text("Your request number is REQ-1.")),
+    )
+    ss = session()
+    bot = ChatBot(ss, client)
+    chunks = list(bot.stream_reply("Battery alerts on IKX-1234, call me on 6912345678", config.MODEL))
+
+    assert "".join(chunks) == "Let me open a request.\n\nYour request number is REQ-1."
+    first, second = client.calls
+    assert first["model"] == config.MODEL
+    assert first["system"] == IDENTITY and first["max_tokens"] == config.MAX_TOKENS
+    assert first["betas"] == [BINDING_BETA]
+    assert first["thinking"]["block_binding"] == {"prefix_mismatch_behavior": "drop_block"}
+    assert first["cache_control"] == {"type": "ephemeral"}
+    assert first["messages"][:2] == seed_messages()
+    assert {t["name"] for t in first["tools"]} == {"create_support_request", "escalate_to_human"}
+    tool_result = second["messages"][-1]["content"][0]
+    assert tool_result["tool_use_id"] == "toolu_1" and not tool_result["is_error"]
+    assert json.loads(tool_result["content"])["request_number"] == "REQ-1"
+    assert ss.handoff_ticket == 1
+    ticket = db.list_tickets(ss.conversation_id)[0]  # real details for staff; the model only saw tokens
+    assert (ticket["kind"], ticket["request_type"], ticket["plate"], ticket["contact_phone"]) == (
+        "request", "battery", "IKX-1234", "6912345678")
+    sent = json.dumps(client.calls, default=str, ensure_ascii=False)
+    assert "IKX-1234" not in sent and "6912345678" not in sent
+
+
+@pytest.mark.parametrize("params, ok", [
+    (_req(), True),
+    (_req(contact_phone=""), False),
+    (_req(contact_phone="  "), False),
+    (_req(plate=""), False),                                                   # battery needs a plate
+    (_req(request_type="billing", plate=""), True),                            # billing does not
+    (_req(request_type="install", plate=""), False),
+    (_req(request_type="install", plate="", summary="New unit, VIN WVWZZZ1JZXW000001"), True),
+    (_req(request_type="install", plate="", summary="New unit, VIN [VIN]"), True),
+    (_req(plate="[PLATE]"), False),                                            # generic token: no real value
+    (_req(contact_phone="[PHONE_2]"), False),                                  # never typed in this session
+    (_req(request_type="deinstall", plate="", summary="VIN [VIN]"), False),   # VIN is enough only for installs
+])
+@pytest.mark.parametrize("language", ["en", "el"])
+def test_support_request_checks_same_in_greek_and_english(params, ok, language):
+    if language == "el":
+        params = params | {"summary": params["summary"].replace("Low battery alerts every night",
+                                                                 "Ειδοποιήσεις χαμηλής μπαταρίας κάθε βράδυ"),
+                           "language": "el", "contact_name": "Νίκος", "preferred_contact_time": "πρωί"}
+    ss, bot = _bot()
+    result = bot.handle_tool_use("create_support_request", params)
+    assert ("request_number" in result) is ok
+    assert len(db.list_tickets()) == (1 if ok else 0)
+    if not ok:
+        assert ss.handoff_ticket is None and "/" in result["error"]  # bilingual error text
+
+
+def test_escalation_requires_phone_and_creates_ticket():
+    _, bot = _bot()
+    assert "error" in bot.handle_tool_use("escalate_to_human", {"reason": "angry", "summary": "s",
+                                                                "urgency": "high", "contact_phone": ""})
+    result = bot.handle_tool_use("escalate_to_human", {"reason": "theft", "summary": "Vehicle stolen",
+                                                       "urgency": "high", "contact_phone": "[PHONE_1]"})
+    assert result["request_number"] == "REQ-1"
+    assert (db.list_tickets()[0]["kind"], db.list_tickets()[0]["contact_phone"]) == ("escalation", "6912345678")
+
+
+def test_removed_tools_are_unknown():
+    assert {t["name"] for t in config.TOOLS} == {"create_support_request", "escalate_to_human"}
+    bot = ChatBot(session(), FakeClient())
+    for name in ("get_quote", "lookup_customer", "get_order_status"):
+        assert "error" in bot.handle_tool_use(name, {})
+
+
+def test_defaults_to_haiku():
+    client = FakeClient(message(text("Hi!")))
+    ChatBot(session(), client).process_user_input("hello")
+    assert client.calls[0]["model"] == config.FAST_MODEL
+
+
+@pytest.mark.parametrize("letter, expected", [("S", "fast"), ("C", "smart"), ("B", None), ("?", "smart")])
+def test_route(letter, expected):
+    client = FakeClient(SimpleNamespace(content=[text(letter)]))
+    model = ChatBot(session(), client).route("my email is jane@example.com, plate ΙΚΧ-1234")
+    assert model == {"fast": config.FAST_MODEL, "smart": config.MODEL, None: None}[expected]
+    sent = client.calls[0]["messages"][0]["content"]
+    assert "jane@example.com" not in sent and "ΙΚΧ-1234" not in sent  # screen sees redacted text
+
+
+def test_all_tool_calls_answered_in_one_user_turn():
+    client = FakeClient(
+        message(tool_use("create_support_request", REQUEST, id="a"),
+                tool_use("create_support_request", _req(plate=""), id="b")),
+        message(text("One request opened; I need the plate for the other.")),
+    )
+    ChatBot(session(), client).process_user_input("two vehicles, IKX-1234, call 6912345678")
+    results = client.calls[1]["messages"][-1]["content"]
+    assert [(r["tool_use_id"], r["is_error"]) for r in results] == [("a", False), ("b", True)]
+
+
+def test_thinking_blocks_kept_and_replayed_next_turn():
+    client = FakeClient(
+        message(thinking(), tool_use("create_support_request", REQUEST)),
+        message(thinking(), text("Request REQ-1 opened.")),
+        message(text("You're welcome.")),
+    )
+    ss = session()
+    bot = ChatBot(ss, client)
+    bot.process_user_input("battery problem")
+    bot.process_user_input("thanks")
+    replayed = client.calls[2]["messages"]
+    thinking_blocks = [b for m in replayed if m["role"] == "assistant" and isinstance(m["content"], list)
+                       for b in m["content"] if b["type"] == "thinking"]
+    assert thinking_blocks == [{"type": "thinking", "thinking": "", "signature": "sig"}] * 2
+
+
+def test_history_is_append_only_across_turns(monkeypatch):
+    monkeypatch.setattr(config, "COMPETITORS", ["RivalTrack"])
+    client = FakeClient(message(text("RivalTrack? Hmm. [CONFIRM: x]")), message(text("ok")))
+    bot = ChatBot(session(), client)
+    bot.process_user_input("Are you better than RivalTrack?")
+    bot.process_user_input("and?")
+    first, second = (c["messages"] for c in client.calls)
+    assert second[: len(first)] == first
+    # Not filtered in history: display filters never edit what was sent.
+    assert second[len(first)]["content"] == [{"type": "text", "text": "RivalTrack? Hmm. [CONFIRM: x]"}]
+
+
+def test_competitor_names_filtered_from_displayed_reply(monkeypatch):
+    monkeypatch.setattr(config, "COMPETITORS", ["RivalTrack"])
+    bot = ChatBot(session(), FakeClient(message(text("We beat RivalTrack."))))
+    assert bot.process_user_input("vs RivalTrack?") == "We beat other providers."
+
+
+CONFIRM_REPLY = ["Call our support line ", "**[CONFIRM: support", " phone number]** during office hours.",
+                 " Hours: [CONFIRM: hours]."]
+
+
+def test_confirm_marker_never_reaches_the_customer():
+    stream_reply = SimpleNamespace(content=[text(t) for t in CONFIRM_REPLY], stop_reason="end_turn")
+    ss = session()
+    bot = ChatBot(ss, FakeClient(stream_reply))
+    chunks = list(bot.stream_reply("What's your phone number?"))
+    for shown in ("".join(chunks), bot.last_reply):
+        assert "CONFIRM" not in shown and "[" not in shown
+    assert bot.last_reply == "Call our support line during office hours. Hours:."
+
+    stored = json.dumps(db.load_messages(ss.conversation_id), ensure_ascii=False)
+    assert "[CONFIRM: support" in stored  # history keeps exactly what the model sent
+
+    fresh = session()
+    ChatBot(fresh, FakeClient()).load_conversation(ss.conversation_id)
+    assert "CONFIRM" not in fresh.display[-1]["content"]
+
+
+def test_confirm_marker_stripped_from_process_user_input_greek():
+    bot = ChatBot(session(), FakeClient(message(text("Καλέστε στο [CONFIRM: τηλέφωνο] αύριο."))))
+    assert bot.process_user_input("Ποιο είναι το τηλέφωνό σας;") == "Καλέστε στο αύριο."
+
+
+@pytest.mark.parametrize("raw, secrets", [
+    ("Battery alerts on IKX-1234, call me on 6912345678 or nikos@example.gr", ["IKX-1234", "6912345678", "nikos@"]),
+    ("Μπαταρία στο ΙΚΧ-1234, καλέστε με στο 6912345678 ή nikos@example.gr", ["ΙΚΧ-1234", "6912345678", "nikos@"]),
+])
+def test_user_text_redacted_before_model_sees_it_in_both_languages(raw, secrets):
+    client = FakeClient(message(tool_use("create_support_request", REQUEST)), message(text("REQ-1")))
+    ss = session()
+    ChatBot(ss, client).process_user_input(raw)
+    sent = client.calls[0]["messages"][-1]["content"]
+    assert not any(s in sent for s in secrets)
+    assert "[PLATE_1]" in sent and "[PHONE_1]" in sent and "[EMAIL]" in sent
+    assert ss.handoff_ticket == 1  # tokens count as present: same tool behaviour in both languages
+    assert db.list_tickets()[0]["plate"] in ("IKX-1234", "ΙΚΧ-1234")
+
+
+def test_tool_round_limit(monkeypatch):
+    monkeypatch.setattr(config, "MAX_TOOL_ROUNDS", 2)
+    client = FakeClient(*[message(tool_use("create_support_request", REQUEST)) for _ in range(3)])
+    ss = session()
+    reply = ChatBot(ss, client).process_user_input("loop forever")
+    assert len(client.calls) == 3
+    assert reply == TOOL_LIMIT_REPLY
+    assert ss.messages[-1] == {"role": "assistant", "content": [{"type": "text", "text": TOOL_LIMIT_REPLY}]}
+
+
+def test_api_error_rolls_back_history():
+    ss = session()
+    bot = ChatBot(ss, FakeClient(error=RuntimeError("boom")))
+    before = list(ss.messages)
+    with pytest.raises(RuntimeError):
+        bot.process_user_input("hello")
+    assert ss.messages == before
+    assert ss.conversation_id is None
+
+
+def test_history_trim_keeps_seed_and_never_starts_on_tool_result(monkeypatch):
+    monkeypatch.setattr(config, "MAX_HISTORY", 4)
+    ss = session()
+    bot = ChatBot(ss, FakeClient())
+    ss.messages += [
+        {"role": "user", "content": "q1"},
+        {"role": "assistant", "content": [{"type": "tool_use", "id": "t", "name": "escalate_to_human", "input": {}}]},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "{}"}]},
+        {"role": "assistant", "content": [{"type": "text", "text": "a1"}]},
+        {"role": "user", "content": "q2"},
+        {"role": "assistant", "content": [{"type": "text", "text": "a2"}]},
+    ]
+    trimmed = bot._trimmed()
+    assert trimmed[:2] == seed_messages()
+    assert trimmed[2:] == ss.messages[-2:]  # the tool_result and orphaned answer were cut
+
+
+def test_trim_fixed_within_a_turn(monkeypatch):
+    """A tool round must resend exactly the same prefix, plus the new messages."""
+    monkeypatch.setattr(config, "MAX_HISTORY", 2)
+    ss = session()
+    client = FakeClient(message(tool_use("create_support_request", REQUEST)), message(text("done")))
+    bot = ChatBot(ss, client)
+    ss.messages += [{"role": "user", "content": "old"}, {"role": "assistant", "content": [{"type": "text", "text": "x"}]}]
+    bot.process_user_input("new")
+    first, second = (c["messages"] for c in client.calls)
+    assert second[: len(first)] == first
+
+
+def test_customer_sees_real_details_history_keeps_tokens():
+    client = FakeClient(message(text("We'll call you on [PHONE_1] about [PLATE_1].")))
+    ss = session()
+    bot = ChatBot(ss, client)
+    chunks = list(bot.stream_reply("IKX-1234 is offline, my number is 6912345678"))
+    shown = "We'll call you on 6912345678 about IKX-1234."
+    assert "".join(chunks) == shown and bot.last_reply == shown
+    stored = json.dumps(db.load_messages(ss.conversation_id))
+    assert "[PHONE_1]" in stored and "6912345678" not in stored and "IKX-1234" not in stored
+
+
+def test_same_value_same_token_new_value_next_number():
+    ss = session()
+    bot = ChatBot(ss, FakeClient())
+    assert bot._prepare("6912345678 or 6987654321, again 6912345678") == "[PHONE_1] or [PHONE_2], again [PHONE_1]"
+
+
+def test_resumed_conversation_asks_again_and_keeps_numbering_unique():
+    ss = session()
+    ChatBot(ss, FakeClient(message(text("ok")))).process_user_input("call 6912345678")
+    fresh = session()  # restart: the real number is gone with the old session
+    bot = ChatBot(fresh, FakeClient())
+    bot.load_conversation(ss.conversation_id)
+    error = bot.handle_tool_use("escalate_to_human", {"reason": "r", "summary": "s", "urgency": "low",
+                                                      "contact_phone": "[PHONE_1]"})
+    assert "type it again" in error["error"] and db.list_tickets() == []
+    assert bot._prepare("new number 6987654321") == "new number [PHONE_2]"
+    assert bot.handle_tool_use("escalate_to_human", {"reason": "r", "summary": "s", "urgency": "low",
+                                                     "contact_phone": "[PHONE_2]"})["request_number"] == "REQ-1"

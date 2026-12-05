@@ -11,6 +11,7 @@ from staff import require_staff, staff_nav
 st.title("Feedback review")
 require_staff()
 staff_nav()
+db.init_db()  # this page may be the first one opened after a restart (empty database)
 
 st.subheader("Accuracy (share of replies rated helpful)")
 stats = db.accuracy_stats()

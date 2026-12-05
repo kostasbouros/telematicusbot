@@ -80,3 +80,11 @@ def test_audit_page_shows_usage_and_transcript(monkeypatch):
 def test_upload_box_is_on_the_content_tab(monkeypatch):  # AppTest cannot drive file_uploader
     at = _logged_in(monkeypatch)
     assert any(m.value == "**:material/upload_file: Upload files**" for m in at.markdown)
+
+
+def test_feedback_page_creates_tables_on_an_empty_database(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "fresh.db"))  # as after a cloud restart
+    monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
+    at = AppTest.from_file(str(Path(__file__).parent.parent / "pages" / "feedback.py")).run(timeout=30)
+    at.text_input[0].set_value("s3cret").run(timeout=30)
+    assert not at.exception

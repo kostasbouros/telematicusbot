@@ -8,11 +8,13 @@ tracking platform from its user manual, and opens support requests for the team 
 2. Run `streamlit run app.py`.
 3. Eva opens in your browser. Customers see a welcome card with four one-tap questions, or can type their own.
 
-To use the staff pages, also set `STAFF_PASSWORD` in `.env`. **Without it the staff pages (`/admin`,
-`/audit`, `/feedback`) only show a notice.** Restart Eva after changing `.env`.
+Staff sign in with their company account. An administrator sets up the sign-in once (README, "Staff sign-in")
+and lists who may use the staff pages: `STAFF_EDITORS` (can change content and approve lessons) and `STAFF_VIEWERS`
+(read-only) in `.env`. **Without the sign-in set up, the staff pages (`/admin`, `/audit`, `/feedback`) stay closed.**
+You are signed out after 30 minutes without a click (`STAFF_IDLE_MINUTES`). Restart Eva after changing `.env`.
 
 Staff pages are not linked from the customer chat. Open one by its address (for example
-http://localhost:8501/admin), enter the password, and use the links at the top of the page
+http://localhost:8501/admin), sign in, and use the links at the top of the page
 (**Content admin · Usage & audit · Feedback**) to move between them.
 
 ## 2. Chatting with Eva (customer view)
@@ -60,7 +62,7 @@ Closing and reopening the panel keeps the conversation while the visitor stays o
   Chat history and the whole-chat rating are only on the full page (the panel's ↗ button opens it).
 
 ## 3. Handling requests (staff)
-1. Open the staff page at `/feedback` (for example http://localhost:8501/feedback) and enter the staff password.
+1. Open the staff page at `/feedback` (for example http://localhost:8501/feedback) and sign in.
    It is not linked from the customer chat.
 2. Under **Support requests** you see every request:
    - number, type and urgency;
@@ -86,10 +88,16 @@ On the same page:
 - **Active lessons** lets you retire a lesson that is no longer right.
 
 ## 5. Changing what Eva knows (Content admin)
-Open `/admin` (for example http://localhost:8501/admin) and enter the staff password.
+Open `/admin` (for example http://localhost:8501/admin) and sign in. Viewers can read the content; only editors
+can change it, and every saved version records who saved it.
+
+If a save looks like an instruction to Eva rather than information (for example "ignore previous instructions",
+a line starting `system:`, or a link to a website no other content mentions), Eva holds it back and shows what
+looked wrong and exactly what changed. Knowledge should describe facts, not give Eva orders. If the text is
+really fine, tick the acknowledgement and click **Save anyway**; otherwise click **Cancel** and rewrite it.
 
 ### Upload files (manuals, price lists, FAQs)
-1. Open `/admin`, enter the staff password, and stay on the **Content** tab.
+1. Open `/admin`, sign in as an editor, and stay on the **Content** tab.
 2. In the **Upload files** box at the top, choose the category (for example Manuals or Products).
 3. Drag in one or more files: `.md`, `.txt`, `.pdf` or `.docx` (Word).
 4. Click **Import**. Each file becomes one item, named after the file. A green message lists what was imported.
@@ -116,7 +124,7 @@ files are only used for a brand-new database.
 Text marked `[CONFIRM: ...]` is not yet verified. Eva will not state it as fact, and customers never see the marker. Replace each one with the confirmed answer when you have it.
 
 ## 6. Usage, cost and conversation audit (staff)
-Open `/audit` (for example http://localhost:8501/audit) and enter the staff password.
+Open `/audit` (for example http://localhost:8501/audit) and sign in.
 
 - **Period (UTC):** the last 30 days by default. Pick any start and end date.
 - **Estimated cost, Tokens, API calls** for the period.

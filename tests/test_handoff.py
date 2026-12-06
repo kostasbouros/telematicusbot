@@ -154,9 +154,9 @@ def test_each_trigger_stores_its_reason(lang, words, trigger, request_type):
 
 
 def test_tool_failure_opens_a_ticket(monkeypatch):
-    def broken(params):
+    def broken(*args):
         raise RuntimeError("ticket system down")
-    monkeypatch.setattr(tools, "validate_request", broken)
+    monkeypatch.setattr(tools, "validate_args", broken)
     ss, bot, _ = _bot("en", message(tool_use("create_support_request", {"summary": "x"})),
                       message(text("Something went wrong on my side.")))
     bot.process_user_input("My unit is offline", config.MODEL)

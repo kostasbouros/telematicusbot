@@ -32,4 +32,11 @@
 - Customer text is redacted (guardrails.redact_pii, REDACT_STORED) BEFORE the model sees it. Stored history
   must equal what was sent, thinking blocks included, and stays append-only: never edit or filter an earlier
   message (replayed thinking blocks are bound to the exact prior history). Filter only what is displayed.
+- Staff pages: staff.require_staff() (OIDC st.login + STAFF_EDITORS/STAFF_VIEWERS allowlist re-checked every run,
+  server-side idle timeout in staff_activity; STAFF_AUTH=password is dev-only and read-only). Content saves go through
+  admin._save (instruction_flags -> diff + acknowledgement, actor recorded). unsafe_allow_html only for app.py's
+  CSS/i18n (tests/test_security.py); customer and model text goes through guardrails.safe_markdown.
+- Every tool call writes one tool_audit row (ChatBot.handle_tool_use). create_support_request needs a code-detected
+  customer yes in a later turn (tools.is_yes), never a model flag; idempotency key per (conversation, summary); cap
+  MAX_TICKETS_PER_CONVERSATION. The output check (guardrails.output_flags) withholds a reply from display only.
 - Secrets in .env / .streamlit/secrets.toml. Never read, print, log or commit them.

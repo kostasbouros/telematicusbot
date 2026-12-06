@@ -13,7 +13,7 @@ QUESTION = "My tracker on IKX-1234 stopped updating, call 6912345678"
 REDACTED = "My tracker on [PLATE_1] stopped updating, call [PHONE_1]"
 
 
-def test_resume_replays_exact_history_with_thinking():
+def test_resume_replays_exact_history_with_thinking(auto_confirm):
     client = FakeClient(
         message(thinking(), tool_use("create_support_request", REQUEST)),
         message(thinking(), text("Request REQ-1 opened. A colleague will call you.")),
@@ -52,7 +52,7 @@ def test_redacted_input_is_what_gets_stored():
     assert client.calls[0]["messages"][-1]["content"] == db.load_messages(ss.conversation_id)[0]["content"]
 
 
-def test_ticket_has_real_phone_and_plate_other_fields_redacted():
+def test_ticket_has_real_phone_and_plate_other_fields_redacted(auto_confirm):
     ss = session()
     bot = ChatBot(ss, FakeClient())
     bot._prepare("ΙΚΧ-1234, 6912345678")  # the customer typed these; the model got [PLATE_1], [PHONE_1]

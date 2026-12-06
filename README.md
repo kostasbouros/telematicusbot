@@ -83,11 +83,48 @@ blocks included, so a resumed conversation continues with its earlier reasoning.
 `RETENTION_DAYS` are purged on startup.
 
 ## Feedback and lessons
-Customers rate each reply (thumbs, optional comment) and the whole conversation. Set `STAFF_PASSWORD`
+Customers rate each reply (thumbs, optional comment) and the whole conversation. Sign in as staff (below)
 and open the **feedback** page (`/feedback`; staff pages link to each other at the top) to see accuracy (share of replies rated helpful, per
 model), review rated replies, and approve a lesson: a short instruction every new conversation receives.
 Lessons are frozen into each conversation when it starts; retiring one affects new conversations only.
 Only staff can approve lessons, so a customer's comment never reaches other customers' chats unreviewed.
+
+## Staff sign-in
+The staff pages (`/admin`, `/audit`, `/feedback`) use Streamlit's OIDC sign-in (`st.login`) against the company
+identity provider. Configure it in two places:
+- `.streamlit/secrets.toml` (git-ignored, or the app's Secrets on Streamlit Cloud), section `[auth]` with the keys
+  `redirect_uri` (`https://<your-app>/oauth2callback`), `cookie_secret` (a long random string), `client_id`,
+  `client_secret` and `server_metadata_url` (the provider's `.well-known/openid-configuration` URL). Register the
+  same redirect URI with the provider.
+- `.env`: `STAFF_EDITORS` and `STAFF_VIEWERS` (email allowlists) and `STAFF_IDLE_MINUTES`.
+
+The allowlist is checked on every page run, so removing an email takes effect on that person's next click. After
+`STAFF_IDLE_MINUTES` without a click on a staff page the person is signed out, even in a new tab (Streamlit's own
+login cookie lasts 30 days). Viewers can read everything but change nothing; editors can also edit content,
+approve or retire lessons and mark reviews done. Every content revision records the editor's email. If `[auth]` is
+missing, the pages say so and stay closed. For local development only, `STAFF_AUTH=password` uses
+`STAFF_PASSWORD` instead: read-only, and nothing is attributed.
+
+A content save that looks like instructions to Eva ("ignore previous instructions", role statements such as
+`system:`, prompt tags, or a link to a website no current content mentions) is held back. The editor sees what was
+flagged and a diff, and must tick an acknowledgement before it is saved; the flags are kept on the revision.
+
+## Tool calls and support requests
+Every tool call the model makes writes one row to `tool_audit` (conversation, tool, a SHA-256 of the arguments,
+outcome, model, time). Append-only; arguments are not stored there. Arguments are checked in code whatever the
+provider: no unknown fields (a customer id included), enum values only, length caps (`config.TOOL_MAX_LEN`). A
+phone or plate must be one the customer typed in this chat (or its token). `create_support_request` files nothing
+until Eva has read the details back and the customer answers with an explicit yes in a later message (matched in
+code, never a model-supplied flag); `escalate_to_human` and the safety pre-check skip that step. The same summary
+twice in one chat returns the same request number, and a chat holds at most `MAX_TICKETS_PER_CONVERSATION`
+model-made requests (the next one is refused and the customer is pointed to a person). Model-written ticket text
+starts with `[AI-generated]`.
+
+Replies are checked before they are shown: one that repeats a run of 12+ words from the system prompt or the
+Guardrails and Escalation policy items, or contains a request number, phone, plate, email or VIN that is not from
+this chat or the knowledge, is replaced on screen by the standard "I can't help with that here" reply. The stored
+history keeps what the model sent (`messages.output_flags` records why). Customer and model text is shown as
+markdown without links, images or auto-linked web addresses.
 
 ## Usage and cost audit
 Every model API call (the screen and each reply round) is logged in `usage_log` with a millisecond UTC
@@ -127,11 +164,11 @@ python evals/run_evals.py --yes # live, costs money: sends each case in evals/ca
 | `uploads.py` | Text extraction for uploaded files. |
 | `static/eva-widget.js` | Website chat widget: launcher button, greeting bubble, chat panel (Eva in an iframe, `?widget=1`). One `<script>` line embeds it; `static/demo.html` shows it. Needs `server.enableStaticServing` (in `.streamlit/config.toml`). |
 | `i18n.py` | Customer-facing text in Greek and English; the customer picks one. |
-| `staff.py` | The `STAFF_PASSWORD` gate and the links between the staff pages. |
+| `staff.py` | Staff sign-in (OIDC allowlist, roles, idle timeout; password mode for development) and the links between the staff pages. |
 | `db.py` | The only module with SQL. Schema changes: append to `db.MIGRATIONS`. |
 | `config.py` | Every setting, overridable from `.env`. |
 
-Change what Eva knows on the **Content admin** page (`/admin`, needs `STAFF_PASSWORD`): upload files in the
+Change what Eva knows on the **Content admin** page (`/admin`, editors only; see Staff sign-in): upload files in the
 **Upload files** box at the top of the Content tab, or edit items. No code changes or restarts needed. Edits reach new conversations; open ones keep the content they started with. A short guide for staff and operators is in `USER_GUIDE.md`.
 
 ## Deploy to Streamlit Community Cloud

@@ -6,10 +6,11 @@ never reaches another customer's chat unreviewed.
 import streamlit as st
 
 import db
+from guardrails import safe_markdown
 from staff import reply_details, require_staff, staff_nav
 
 st.title("Feedback review")
-require_staff()
+EDITOR = require_staff() == "editor"  # approving a lesson changes Eva's prompt: editors only
 staff_nav()
 db.init_db()  # this page may be the first one opened after a restart (empty database)
 
@@ -31,10 +32,12 @@ for item in queue:
         st.markdown("👍 Helpful" if item["value"] > 0 else "👎 Not helpful")
         reply_details(item["model"], item["created_at"], item["client_ip"], item["user_agent"], item["tokens"],
                       item["cost_usd"], item["estimated"], item["reason"])
-        st.markdown(f"**Customer:** {item['question']}")
-        st.markdown(f"**Eva:** {item['reply']}")
+        st.markdown(f"**Customer:** {safe_markdown(item['question'])}")
+        st.markdown(f"**Eva:** {safe_markdown(item['reply'])}")
         if item["comment"]:
-            st.markdown(f"**Comment:** {item['comment']}")
+            st.markdown(f"**Comment:** {safe_markdown(item['comment'])}")
+        if not EDITOR:
+            continue
         lesson = st.text_area(
             "Lesson for Eva (an instruction new conversations will follow)",
             value=item["comment"],
@@ -62,7 +65,7 @@ for item in flagged:
         reply = item["content"] if isinstance(item["content"], str) else "".join(
             b.get("text", "") for b in item["content"] if b.get("type") == "text")
         st.text(reply)  # plain text: model output is never rendered as markdown or HTML here
-        if st.button("Reviewed", key=f"grounding_{item['id']}"):
+        if EDITOR and st.button("Reviewed", key=f"grounding_{item['id']}"):
             db.mark_grounding_reviewed(item["id"])
             st.rerun()
 
@@ -70,8 +73,8 @@ st.subheader("Active lessons")
 st.caption("Each new conversation receives these. Retiring one affects new conversations only.")
 for lesson in db.active_lessons():
     text_col, button_col = st.columns([5, 1])
-    text_col.markdown(f"- {lesson['text']}")
-    if button_col.button("Retire", key=f"retire_{lesson['id']}"):
+    text_col.markdown(f"- {safe_markdown(lesson['text'])}")
+    if EDITOR and button_col.button("Retire", key=f"retire_{lesson['id']}"):
         db.retire_lesson(lesson["id"])
         st.rerun()
 
@@ -93,4 +96,4 @@ else:
 st.subheader("Conversation ratings")
 for rating in db.list_ratings():
     st.markdown(f"{'👍' if rating['value'] > 0 else '👎'} conversation {rating['conversation_id']}"
-                + (f": {rating['comment']}" if rating["comment"] else ""))
+                + (f": {safe_markdown(rating['comment'])}" if rating["comment"] else ""))

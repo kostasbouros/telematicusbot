@@ -6,6 +6,7 @@ bytes and the thinking blocks stay valid. Competitor filtering and [CONFIRM] str
 displayed.
 """
 import functools
+import hashlib
 import json
 import re
 
@@ -17,11 +18,11 @@ import escalation
 import providers
 import routing
 import tools
-from guardrails import (filter_competitors, handoff_category, is_unresolved, known_tokens, parse_safety_keywords,
-                        redact_pii, safety_category, screen_input, strip_confirm, strip_confirm_stream,
-                        ungrounded_figures, unmask)
+from guardrails import (_norm, filter_competitors, handoff_category, is_unresolved, known_tokens, output_flags,
+                        parse_safety_keywords, redact_pii, safety_category, screen_input, strip_confirm,
+                        strip_confirm_stream, ungrounded_figures, unmask)
 from i18n import TEXT
-from prompts import LANGUAGES, identity, safety_keywords, seed_messages
+from prompts import LANGUAGES, PROTECTED_CATEGORIES, identity, safety_keywords, seed_messages
 
 # Lets the API drop (not reject) a replayed thinking block whose history changed, e.g. after a
 # knowledge edit or MAX_HISTORY trimming; the turn then runs without that reasoning.
@@ -52,6 +53,14 @@ ABUSE_LIMIT = 2
 UNRESOLVED = re.compile(r"\[(?:PHONE|PLATE)(?:_\d+)?\]")
 # A tool error for the model, which relays it in the conversation's language.
 FORGOTTEN_DETAIL = "The customer's phone number or plate from earlier is no longer available. Ask them to type it again."
+# C4 / S4 tool results for the model, which relays them in the conversation's language.
+NOT_FROM_CUSTOMER = ("The {field} must be exactly what the customer typed in this chat (or its token, such as "
+                     "[PHONE_1]). Ask the customer for it.")
+TICKET_MESSAGE = "Give the customer this request number. A person will follow up."
+TICKET_CAP = ("This chat already has the most requests allowed ({numbers}). Do not open another. Tell the customer "
+              "a colleague will follow up on the open request, and that they can also use the Talk to a person button.")
+CONFIRM_FIRST = ("Not submitted yet. Read back the request type, plate, short summary and contact phone to the "
+                 "customer and ask them to reply yes to submit. Call the tool again after they confirm.")
 
 
 @functools.cache
@@ -104,6 +113,7 @@ class ChatBot:
         self.reason = None  # why this turn's model was chosen (routing.explain), logged on reply rows
         self._title = ""
         self._tool_failed = False  # a tool raised during this turn (a C2 handoff trigger)
+        self._turn_start = 0  # index in ss.messages where this turn's customer message sits (C4 confirmation)
         if getattr(self.ss, "lang", None) not in LANGUAGES:
             self.ss.lang = LANGUAGES[0]
         if not hasattr(self.ss, "session_conversation_ids"):  # the sidebar history: this session's chats only
@@ -128,6 +138,7 @@ class ChatBot:
         # shortcut: kept in session state only, so reopening a chat restarts the count; store it if that matters.
         self.ss.unresolved_turns = 0
         self.ss.abuse_turns = 0
+        self.ss.confirm_pending_turn = None  # C4: turn in which a create_support_request readback was asked for
         self.ss.last_model = None  # for routing: a warm Claude cache makes staying on that model cheaper
         # token -> real phone or plate, for this browser session only: never stored, never sent to the model.
         self.ss.pii = {}
@@ -153,7 +164,10 @@ class ChatBot:
             if r["role"] == "user" and _is_plain_user(r) and text:
                 self.ss.display.append({"role": "user", "content": text})
             elif r["role"] == "assistant" and text:
-                self.ss.display.append({"role": "assistant", "content": self._display(text),
+                # S3: a withheld reply stays withheld on reload; the stored text is unchanged.
+                shown = FALLBACK_REPLY.get(conversation["language"], FALLBACK_REPLY["el"]) if r["output_flags"] \
+                    else self._display(text)
+                self.ss.display.append({"role": "assistant", "content": shown,
                                         "message_id": None if r["hidden"] else r["id"], "model": r["model"]})
         self.ss.conversation_id = conversation_id
         self.ss.lang = conversation["language"] if conversation["language"] in LANGUAGES else LANGUAGES[0]
@@ -162,6 +176,7 @@ class ChatBot:
         self.ss.handoff_urgency = tickets[0]["urgency"] if tickets else None
         self.ss.unresolved_turns = 0
         self.ss.abuse_turns = 0
+        self.ss.confirm_pending_turn = None
         self.ss.last_model = next((r["model"] for r in reversed(rows) if r["model"]), None)
 
     def _conversation_id(self, title):
@@ -182,9 +197,22 @@ class ChatBot:
         """What the customer sees: competitor names and [CONFIRM] markers removed, their own details shown."""
         return unmask(strip_confirm(filter_competitors(text)), self.ss.pii)
 
-    def _save(self, title, messages, hidden=False, model=None, safety_category=None, grounding_flags=None):
+    def _save(self, title, messages, hidden=False, model=None, safety_category=None, grounding_flags=None,
+              output_flags=None):
         self.last_message_id = db.append_messages(self._conversation_id(title), messages, hidden=hidden, model=model,
-                                                  safety_category=safety_category, grounding_flags=grounding_flags)
+                                                  safety_category=safety_category, grounding_flags=grounding_flags,
+                                                  output_flags=output_flags)
+
+    def _protected_texts(self):
+        """S3: what a reply must not repeat: the system prompt and this conversation's frozen guardrail items."""
+        content = db.content_by_revision_ids(getattr(self.ss, "content_revision_ids", []))
+        return [identity(self.ss.lang)] + [c["body"] for c in content if c["category"] in PROTECTED_CATEGORIES]
+
+    def _withheld(self, reply, protected):
+        """S3 output check: the reasons to withhold this reply from display ([] = show it). Read-only."""
+        cid = self.ss.conversation_id
+        tickets = [t["id"] for t in db.list_tickets(cid)] if cid and "REQ-" in reply else []
+        return output_flags(reply, protected, [self.ss.messages[0]["content"], self._customer_text()], tickets)
 
     def save_hidden_turn(self, user_input, reply):
         """Record a screened-out exchange. It is stored but never sent to the model."""
@@ -282,15 +310,19 @@ class ChatBot:
         text = self._prepare(user_input)
         self._title = text
         self._tool_failed = False
-        start = len(self.ss.messages)
+        start = self._turn_start = len(self.ss.messages)
         self.ss.messages.append({"role": "user", "content": text})
+        protected = self._protected_texts()
         try:
             for number, candidate in enumerate(candidates, start=1):
-                self.last_model, shown = candidate, False
+                self.last_model, shown, streamed = candidate, False, ""
                 try:
                     for chunk in strip_confirm_stream(self._run_turn(start, candidate)):
-                        shown = True
-                        yield unmask(chunk, self.ss.pii)
+                        shown, streamed = True, streamed + chunk
+                        # S3: stop showing the reply as soon as the output check trips; it is still stored as sent.
+                        # shortcut: text before the tripping chunk was already shown; buffer the reply to avoid that.
+                        if not self._withheld(streamed, protected):
+                            yield unmask(chunk, self.ss.pii)
                     break
                 except Exception as exc:
                     # Retry only if nothing reached the customer and no tool ran (a retry must not repeat a ticket).
@@ -308,12 +340,13 @@ class ChatBot:
             if message["role"] == "assistant":
                 message["content"] = [_block_dict(b) for b in message["content"]]
         reply = "\n\n".join(_text_of(m["content"]) for m in turn if m["role"] == "assistant").strip()
-        self.last_reply = self._display(reply)
+        withheld = self._withheld(reply, protected)
+        self.last_reply = FALLBACK_REPLY[self.ss.lang] if withheld else self._display(reply)
         # C3: figures with no source are flagged next to the message for staff review; the stored text is unchanged.
         tool_results = [b["content"] for m in turn if isinstance(m["content"], list) for b in m["content"]
                         if isinstance(b, dict) and b.get("type") == "tool_result"]
         flags = ungrounded_figures(reply, [self.ss.messages[0]["content"], *tool_results])
-        self._save(text, turn, model=self.last_model, grounding_flags=flags)
+        self._save(text, turn, model=self.last_model, grounding_flags=flags, output_flags=withheld)
         self._flush_usage(self.ss.conversation_id, self.last_message_id)
         self.ss.last_model = self.last_model
         self.reason = None
@@ -435,24 +468,62 @@ class ChatBot:
         return self.last_reply
 
     def handle_tool_use(self, func_name, func_params):
-        if func_name not in ("create_support_request", "escalate_to_human"):
-            return {"error": f"Unknown tool: {func_name}"}
+        """S4: every tool call writes exactly one tool_audit row, whatever the outcome (a raised error included)."""
+        cid = self._conversation_id(self._title)
+        args = json.dumps(func_params, sort_keys=True, ensure_ascii=False, default=str)
+        audit = functools.partial(db.record_tool_call, cid, str(func_name)[:100],
+                                  hashlib.sha256(args.encode()).hexdigest(), model=self.last_model)
+        try:
+            status, output = self._dispatch(cid, func_name, func_params)
+        except Exception:
+            audit(status="error")
+            raise
+        audit(status=status)
+        return output
+
+    def _customer_text(self):
+        """Everything the customer typed in this chat, as stored (redacted): the model saw exactly this, so a raw
+        phone or plate it writes that is not in here was not given by the customer."""
+        return "\n".join(_text_of(m["content"]) for m in self.ss.messages[2:] if _is_plain_user(m))
+
+    def _dispatch(self, cid, func_name, func_params):
+        """(audit status, tool output). Order: validate, identity, duplicate, cap, confirmation, create."""
+        error = tools.validate_args(func_name, func_params)
+        if error:
+            return ("unknown_tool" if func_name not in tools.SCHEMAS else "invalid"), {"error": error}
         error = tools.validate_request(func_params)
         if error:
-            return {"error": error}
-        contact = {}
+            return "invalid", {"error": error}
+        contact, said = {}, self._customer_text()
         for field in ("contact_phone", "plate"):
-            value = func_params.get(field, "")
+            value = func_params[field] if field in func_params else ""
             if UNRESOLVED.search(unmask(value, self.ss.pii)):
-                return {"error": FORGOTTEN_DETAIL}
+                return "invalid", {"error": FORGOTTEN_DETAIL}
+            if value.strip() and value.strip() not in said and value.strip() not in self.ss.pii:  # identity comes from the session, never the model
+                return "invalid", {"error": NOT_FROM_CUSTOMER.format(field=field)}
             contact[field] = unmask(value, self.ss.pii)
+        key = hashlib.sha256(" ".join(_norm(func_params["summary"]).split()).encode()).hexdigest()
+        if existing := db.ticket_by_key(cid, key):
+            return "duplicate", {"request_number": f"REQ-{existing}", "message": TICKET_MESSAGE}
+        tickets = db.list_tickets(cid)
+        if len(tickets) >= config.MAX_TICKETS_PER_CONVERSATION:
+            numbers = ", ".join(f"REQ-{t['id']}" for t in sorted(tickets, key=lambda t: t["id"]))
+            return "capped", {"error": TICKET_CAP.format(numbers=numbers)}
+        if func_name == "create_support_request" and not self._confirmed():
+            self.ss.confirm_pending_turn = self._turn_start
+            return "needs_confirmation", {"status": "needs_confirmation", "message": CONFIRM_FIRST}
         kind = "request" if func_name == "create_support_request" else "escalation"
         params = func_params | {"language": self.ss.lang}  # from the session, not the model
-        cid = self._conversation_id(self._title)
+        params |= {f: tools.AI_MARK + params[f] for f in ("summary", "reason") if f in params}
         # shortcut: a code-triggered ticket earlier in the chat does not stop this one, so staff may see two
-        # tickets on one conversation; dedupe here if that becomes a problem.
-        ticket = escalation.create_handoff(cid, kind, params, contact)
+        # tickets on one conversation (the cap above bounds it).
+        ticket = escalation.create_handoff(cid, kind, params, contact, idempotency_key=key)
         db.set_handoff_reason(cid, f"model_{kind}")
         self.ss.handoff_ticket, self.ss.handoff_urgency = ticket, params.get("urgency")
-        return {"request_number": f"REQ-{ticket}",
-                "message": "Give the customer this request number. A person will follow up."}
+        self.ss.confirm_pending_turn = None
+        return "ok", {"request_number": f"REQ-{ticket}", "message": TICKET_MESSAGE}
+
+    def _confirmed(self):
+        """C4: the customer said yes, in this turn, to a readback asked for in an earlier turn. Never model input."""
+        pending = getattr(self.ss, "confirm_pending_turn", None)
+        return pending is not None and pending < self._turn_start and tools.is_yes(self._title)

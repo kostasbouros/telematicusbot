@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 import streamlit as st
 
 import db
+from guardrails import safe_markdown
 from staff import browser, reply_details, require_staff, staff_nav
 
 st.title("Usage & audit")
@@ -84,7 +85,7 @@ def _transcript(conversation):
                 st.caption(" · ".join([m["created_at"] + " UTC", m["role"]] + ([m["model"]] if m["model"] else [])))
             if m["hidden"]:
                 st.caption("Screened: not sent to the model.")
-            st.markdown(text)
+            st.markdown(safe_markdown(text))
 
 
 def _conversations(start, end):

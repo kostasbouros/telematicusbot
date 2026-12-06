@@ -10,7 +10,7 @@ import config
 import db
 import routing
 from chatbot import UNRESOLVED_LIMIT, ChatBot
-from guardrails import redact_pii
+from guardrails import redact_pii, safe_markdown
 from i18n import LANGUAGE_LABELS, SUGGESTIONS, TEXT
 from prompts import LANGUAGES, business_hours_line, ensure_default_content
 
@@ -229,7 +229,7 @@ if ss.handoff_ticket:
 
 for i, entry in enumerate(ss.display):
     with st.chat_message(entry["role"], avatar=AVATARS[entry["role"]]):
-        st.markdown(entry["content"])
+        st.markdown(safe_markdown(entry["content"]))  # S3: no links, images or auto-links from customer or model
         if entry.get("message_id"):
             question = ss.display[i - 1]["content"] if i else ""
             key = f"fb_{entry['message_id']}"
@@ -244,7 +244,7 @@ if ss.get("unresolved_turns", 0) >= UNRESOLVED_LIMIT - 1 and not ss.handoff_tick
 if prompt:
     ss.display.append({"role": "user", "content": prompt})
     with st.chat_message("user", avatar=AVATARS["user"]):
-        st.markdown(prompt)
+        st.markdown(safe_markdown(prompt))
     with st.chat_message("assistant", avatar=AVATARS["assistant"]):
         placeholder = st.empty()
         try:
@@ -257,10 +257,11 @@ if prompt:
                 model = bot.route(prompt)
             if model:
                 with placeholder.container():
-                    streamed = st.write_stream(_with_typing_indicator(bot.stream_reply(prompt, model), t["typing"]))
+                    chunks = (safe_markdown(c) for c in bot.stream_reply(prompt, model))
+                    streamed = st.write_stream(_with_typing_indicator(chunks, t["typing"]))
                 reply = bot.last_reply
-                if reply != streamed:  # display filters changed the text (or rounds were joined)
-                    placeholder.markdown(reply)
+                if safe_markdown(reply) != streamed:  # display filters or the output check changed the text
+                    placeholder.markdown(safe_markdown(reply))
                 ss.display.append({"role": "assistant", "content": reply,
                                    "message_id": bot.last_message_id, "model": bot.last_model})
             else:

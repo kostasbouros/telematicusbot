@@ -13,6 +13,12 @@ def fresh_db(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "FAST_MODEL", "claude-haiku-5-5")
     monkeypatch.setattr(config, "MODEL", "claude-sonnet-5-5")
     monkeypatch.setattr(config, "GEMINI_PAID_TIER_CONFIRMED", False)
+    # Staff sign-in: OIDC with empty allowlists unless a test signs someone in (tests/test_security.py).
+    monkeypatch.setattr(config, "STAFF_AUTH", "oidc")
+    monkeypatch.setattr(config, "STAFF_EDITORS", set())
+    monkeypatch.setattr(config, "STAFF_VIEWERS", set())
+    monkeypatch.setattr(config, "STAFF_IDLE_MINUTES", 30.0)
+    monkeypatch.setattr(config, "MAX_TICKETS_PER_CONVERSATION", 3)
     monkeypatch.setattr(config, "MODELS", config._with_lifecycle({
         "claude-haiku-5-5": config._model("anthropic", 1, (0.10, 0.50, 0.01), 1_000_000),
         "claude-sonnet-5-5": config._model("anthropic", 2, (2.0, 10.0, 0.10), 1_000_000),
@@ -21,3 +27,34 @@ def fresh_db(tmp_path, monkeypatch):
     }))
     db.init_db()
     ensure_default_content()
+
+
+@pytest.fixture
+def auto_confirm(monkeypatch):
+    """For tests where a ticket is incidental: treat every create_support_request as confirmed by the customer.
+    The C4 confirmation itself is tested without this fixture (tests/test_security.py)."""
+    import chatbot
+    monkeypatch.setattr(chatbot.ChatBot, "_confirmed", lambda self: True)
+
+
+class FakeUser(dict):
+    """Stands in for st.user: a signed-in identity-provider user (claims as dict keys), or signed out."""
+    def __init__(self, email=None):
+        super().__init__({"email": email} if email else {})
+        self.is_logged_in = email is not None
+
+
+@pytest.fixture
+def sign_in(monkeypatch):
+    """sign_in(email, role) signs a staff member in with a mocked st.user; returns the list of st.logout calls."""
+    import streamlit
+    logouts = []
+    monkeypatch.setattr(streamlit, "logout", lambda: logouts.append(True))
+    monkeypatch.setattr(streamlit, "login", lambda *a, **k: None)
+
+    def _sign_in(email, role="editor"):
+        monkeypatch.setattr(streamlit, "user", FakeUser(email))
+        if role:
+            monkeypatch.setattr(config, "STAFF_EDITORS" if role == "editor" else "STAFF_VIEWERS", {email.lower()})
+        return logouts
+    return _sign_in

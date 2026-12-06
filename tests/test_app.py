@@ -35,7 +35,7 @@ def _messages(at):
     return [m.markdown[0].value for m in at.chat_message]
 
 
-def test_request_routed_to_sonnet_shows_number_and_reopens_in_same_session(monkeypatch):
+def test_request_routed_to_sonnet_shows_number_and_reopens_in_same_session(monkeypatch, auto_confirm):
     client = _fake(monkeypatch,
                    message(text("C")),  # Haiku screen: complex -> Sonnet
                    message(tool_use("create_support_request", REQUEST)),
@@ -151,16 +151,18 @@ def test_two_unknown_answers_offer_a_person_and_the_third_opens_a_ticket(monkeyp
     assert TEXT["en"]["disclosure"] not in stored and TEXT["en"]["disclosure"] not in sent
 
 
-def test_staff_page_needs_password(monkeypatch):
+def test_staff_page_needs_password_in_password_mode(monkeypatch):
     page = str(Path(APP).parent / "pages" / "feedback.py")
+    monkeypatch.setattr(config, "STAFF_AUTH", "password")
     monkeypatch.setattr(config, "STAFF_PASSWORD", "")
     assert "STAFF_PASSWORD" in AppTest.from_file(page).run(timeout=30).info[0].value
     monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
     at = AppTest.from_file(page).run(timeout=30)
     at.text_input[0].set_value("nope").run(timeout=30)
-    assert at.error and "staff" not in at.session_state
+    assert at.error and "staff_seen" not in at.session_state
     at.text_input[0].set_value("s3cret").run(timeout=30)
     assert at.subheader[0].value.startswith("Accuracy")
+    assert not any(b.label == "Retire" or b.label.startswith("Approve") for b in at.button)  # read-only
 
 
 def test_widget_mode_is_compact_and_takes_the_page_language(monkeypatch):

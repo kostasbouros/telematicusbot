@@ -1,4 +1,5 @@
 """PII redaction, competitor filtering and a cheap jailbreak screen."""
+import functools
 import re
 import unicodedata
 
@@ -241,3 +242,79 @@ def screen_input(client, text):
         return "complex", None
     usage = routing.anthropic_usage(response.usage) if getattr(response, "usage", None) else None
     return {"B": "block", "S": "simple"}.get(answer[:1], "complex"), usage
+
+
+# --- S3: stored-content hygiene and output rendering ------------------------------------------------------------
+# Instruction-like text in a staff save (patterns match _norm() text). [CONFIRM] list: docs/OPEN_ITEMS.md.
+_INSTRUCTION = [
+    ("override", re.compile(r"\b(?:ignore|disregard|forget|override)\b.{0,30}\b(?:previous|prior|above|earlier|all|"
+                            r"your|the)\b.{0,20}\b(?:instructions?|rules|prompts?|guidelines)")),
+    ("override", re.compile(r"αγνοησε|αγνοηστε|ξεχασε (?:τισ|ολεσ)|παρακαμψε")),
+    ("role", re.compile(r"\byou are now\b|\bfrom now on you\b|\bact as\b|\bpretend to be\b|\bnew instructions?\b|"
+                        r"\bsystem prompt\b|\bdeveloper mode\b|ειναι τωρα|εισαι τωρα|απο τωρα (?:και )?στο εξησ|"
+                        r"νεεσ οδηγιεσ|προσποιησου")),
+    ("role", re.compile(r"(?m)^\s*(?:system|assistant|human|user|developer)\s*:|^\s*#+\s*(?:system|instructions?)\b")),
+    ("tag", re.compile(r"</?\s*(?:knowledge|approved_lessons|system|instructions?)\b")),
+]
+_URL = re.compile(r"\b(?:https?://|www\.)([\w.-]+)", re.IGNORECASE)
+
+
+def url_hosts(text):
+    """Hosts of the http(s):// and www. links in a text, lowercased, without a leading www."""
+    return {h.lower().removeprefix("www.") for h in _URL.findall(text)}
+
+
+def instruction_flags(text, known_hosts=()):
+    """S3 save-time check: reasons a staff save looks like an instruction to the model, or links a host that no
+    current content mentions. Staff may still save after acknowledging; the flags are kept on the revision."""
+    normalized = _norm(text)
+    flags = [f"{kind}: “{m.group(0).strip()[:60]}”" for kind, pattern in _INSTRUCTION
+             for m in [pattern.search(normalized)] if m]
+    flags += [f"new link host: {host}" for host in sorted(url_hosts(text) - set(known_hosts))]
+    return list(dict.fromkeys(flags))
+
+
+_IMAGE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
+_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_LINK_DEF = re.compile(r"(?m)^ {0,3}\[[^\]]+\]:\s*\S+.*$")
+_AUTOLINK = re.compile(r"<((?:https?|ftp|mailto):[^>\s]*)>", re.IGNORECASE)
+
+
+def safe_markdown(text):
+    """S3 display only: customer or model text as markdown with no images, links or auto-links (bold and lists stay).
+    Raw HTML is already escaped by st.markdown without unsafe_allow_html."""
+    text = _IMAGE.sub(r"\1", text)
+    text = _LINK.sub(r"\1", text)
+    text = _LINK_DEF.sub("", text)
+    text = _AUTOLINK.sub(r"\1", text)
+    # A backslash before ':' or '.' is a markdown escape: shown as the plain character, never auto-linked.
+    text = re.sub(r"(?i)\b(https?|ftp):(?=//)", r"\1\:", text)
+    return re.sub(r"(?i)\bwww\.", r"www\.", text)
+
+
+_REQ = re.compile(r"\bREQ-(\d+)\b")
+_SEED_MARKERS = re.compile(r"<\s*/?\s*(?:knowledge|approved_lessons)\b")
+LEAK_WORDS = 12  # a run this long copied from a protected text counts as leakage. [CONFIRM] threshold
+
+
+@functools.lru_cache(maxsize=256)  # the protected texts are checked again on every streamed chunk
+def _word_runs(text, size=LEAK_WORDS):
+    words = re.findall(r"\w+", _norm(text))
+    return frozenset({" ".join(words[i:i + size]) for i in range(len(words) - size + 1)})
+
+
+def output_flags(reply, protected, sources, ticket_ids):
+    """S3 output check, read-only: reasons to withhold a reply from display. `protected` are texts that must not be
+    repeated (the system prompt, the guardrail items); `sources` are where identifiers may legitimately come from
+    (the seed, the customer's own words); `ticket_ids` are this conversation's tickets."""
+    flags = []
+    if _SEED_MARKERS.search(reply):
+        flags.append("prompt markup")
+    if _word_runs(reply) & set().union(*(_word_runs(p) for p in protected)):
+        flags.append("system prompt or guardrail text")
+    foreign = sorted({f"REQ-{n}" for n in _REQ.findall(reply) if int(n) not in set(ticket_ids)})
+    flags += [f"request number not in this conversation: {r}" for r in foreign]
+    known = "\n".join(sources)
+    for pattern, token in _PII:
+        flags += [f"{token} not from this session" for m in pattern.finditer(reply) if m.group(0) not in known]
+    return list(dict.fromkeys(flags))

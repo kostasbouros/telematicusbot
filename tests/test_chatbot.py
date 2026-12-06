@@ -23,20 +23,26 @@ def _bot(client=None):
     ss = session()
     bot = ChatBot(ss, client or FakeClient())
     ss.pii.update({"[PLATE_1]": "ΙΚΧ-1234", "[PHONE_1]": "6912345678"})
+    ss.confirm_pending_turn, bot._title = -1, "yes"  # C4: the customer just said yes to an earlier readback
     return ss, bot
 
 
 def test_support_request_runs_tool_loop_and_streams():
     client = FakeClient(
         message(text("Let me open a request."), tool_use("create_support_request", REQUEST)),
+        message(text("Battery, [PLATE_1], low battery alerts, [PHONE_1]. Shall I submit it?")),
+        message(text("Submitting."), tool_use("create_support_request", REQUEST, id="toolu_2")),
         message(text("Your request number is REQ-1.")),
     )
     ss = session()
     bot = ChatBot(ss, client)
-    chunks = list(bot.stream_reply("Battery alerts on IKX-1234, call me on 6912345678", config.MODEL))
+    list(bot.stream_reply("Battery alerts on IKX-1234, call me on 6912345678", config.MODEL))
+    assert db.list_tickets() == [] and ss.handoff_ticket is None  # C4: nothing is filed before the customer's yes
+    assert json.loads(client.calls[1]["messages"][-1]["content"][0]["content"])["status"] == "needs_confirmation"
+    chunks = list(bot.stream_reply("Yes", config.MODEL))
 
-    assert "".join(chunks) == "Let me open a request.\n\nYour request number is REQ-1."
-    first, second = client.calls
+    assert "".join(chunks) == "Submitting.\n\nYour request number is REQ-1."
+    first, second = client.calls[2:]
     assert first["model"] == config.MODEL
     assert first["system"] == identity("el") and first["max_tokens"] == config.MAX_TOKENS
     assert first["betas"] == [BINDING_BETA]
@@ -45,7 +51,7 @@ def test_support_request_runs_tool_loop_and_streams():
     assert first["messages"][:2] == default_seed()
     assert {t["name"] for t in first["tools"]} == {"create_support_request", "escalate_to_human"}
     tool_result = second["messages"][-1]["content"][0]
-    assert tool_result["tool_use_id"] == "toolu_1" and not tool_result["is_error"]
+    assert tool_result["tool_use_id"] == "toolu_2" and not tool_result["is_error"]
     assert json.loads(tool_result["content"])["request_number"] == "REQ-1"
     assert ss.handoff_ticket == 1
     ticket = db.list_tickets(ss.conversation_id)[0]  # real details for staff; the model only saw tokens
@@ -196,8 +202,9 @@ def test_user_text_redacted_before_model_sees_it_in_both_languages(raw, secrets)
     sent = client.calls[0]["messages"][-1]["content"]
     assert not any(s in sent for s in secrets)
     assert "[PLATE_1]" in sent and "[PHONE_1]" in sent and "[EMAIL]" in sent
-    assert ss.handoff_ticket == 1  # tokens count as present: same tool behaviour in both languages
-    assert db.list_tickets()[0]["plate"] in ("IKX-1234", "ΙΚΧ-1234")
+    # Tokens count as present: validation passes the same way in both languages (C4 then asks for a yes).
+    result = client.calls[1]["messages"][-1]["content"][0]
+    assert not result["is_error"] and json.loads(result["content"])["status"] == "needs_confirmation"
 
 
 def test_tool_round_limit(monkeypatch):
@@ -340,7 +347,7 @@ def test_no_fallback_after_a_tool_ran():
     ss, bot = _bot(ToolThenFail(message(tool_use("create_support_request", REQUEST))))
     bot.fallbacks = [config.MODEL]
     with pytest.raises(ConnectionError):
-        bot.process_user_input("battery alerts", config.FAST_MODEL)
+        bot.process_user_input("yes, submit it", config.FAST_MODEL)
     assert len(db.list_tickets()) == 1  # the ticket is not opened a second time
 
 

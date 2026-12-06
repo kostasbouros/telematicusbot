@@ -61,6 +61,26 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | Greek wording of the "Grounding" item ("Δεν το γνωρίζω") and of the Greek number words and unit stems | knowledge/grounding.md, guardrails.py | A native Greek speaker |
 | Golden cases G1–G4 (price with none in knowledge, "my plan includes Y") are mock-checked in tests only. They have not been judge-graded on a live run | evals/cases.jsonl | Engineering, with an approved live eval run |
 
+## Staff access, injection and tickets (S3, S4, C4)
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| **[CONFIRM]** Idle timeout for staff pages (30 minutes) | config.py `STAFF_IDLE_MINUTES` | Security owner |
+| **[CONFIRM]** Roles come from email allowlists in `.env`, not from identity-provider group claims (claim names depend on the provider) | config.py `STAFF_EDITORS`, `STAFF_VIEWERS` | IT / identity-provider admin |
+| A separate process, port or VPN/proxy allowlist for the staff pages (S4 "prefer") is not built: staff pages share the customer app's host | none | IT / hosting |
+| Password mode (`STAFF_AUTH=password`) stays as a development fallback, read-only. Production must run `oidc` | staff.py `_password_gate` | Engineering |
+| **[CONFIRM]** Model-made support requests per conversation (3). Safety and code-triggered handoffs are not limited | config.py `MAX_TICKETS_PER_CONVERSATION` | Support staff |
+| **[CONFIRM]** "Yes" words that confirm a support request (EN, EL, Greeklish), start of message, ≤ 80 characters. A miss makes Eva ask again | tools.py `_YES` | A native Greek speaker, plus support staff |
+| **[CONFIRM]** Instruction-like patterns flagged at content save (EN and EL). Greek phrasing not reviewed by a native speaker | guardrails.py `_INSTRUCTION` | A native Greek speaker, plus the knowledge owner |
+| **[CONFIRM]** Leak threshold: a run of 12 words copied from the system prompt or the Guardrails / Escalation policy items withholds a reply. Lower catches more and hides more legitimate replies | guardrails.py `LEAK_WORDS` | Engineering, after reviewing `messages.output_flags` |
+| A withheld reply streams until the chunk that trips the check, then the screen shows the fallback. Avoiding that means buffering the whole reply (no streaming) | chatbot.py `stream_reply` shortcut comment | Product |
+| The output check treats any phone, plate, email or VIN that is in neither the knowledge nor the customer's own words as foreign. A legitimate company number missing from the knowledge would withhold the reply | guardrails.py `output_flags` | Knowledge owner: put every number Eva may give in the knowledge |
+| Greek wording of the two Greek examples ("I don't know", support request with confirmation) | knowledge/example_dont_know.md, example_ticket.md | A native Greek speaker |
+| The new "Reference data and tools" guardrail and the four examples reach an existing database as new items, so new conversations only. The live "Tools & escalation" item still says to call create_support_request "once the details are complete" without a readback; the tool now enforces the readback anyway | Content items in Guardrails and Examples | Staff, in the admin page |
+| Haiku screen: S3 calls it optional and opt-in. It is already on by default (`SCREEN_INPUTS=true`); left unchanged | config.py `SCREEN_INPUTS` | Product, with an eval run |
+| Not built from S3: routing tool-enabled turns to the strongest model, and throttling repeat offenders per session | none | Product / engineering |
+| **[COUNSEL]** Retention of `tool_audit` (no argument text, kept after the conversation purge) and of staff emails in `staff_activity` and `content_revisions.actor` | db.py migration 10 | Legal counsel |
+
 ## Legal (for counsel; not decided here)
 
 - The AI disclosure wording and placement (S1, Art. 50): see the table above.

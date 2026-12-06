@@ -30,7 +30,15 @@ COMPETITORS = [c.strip() for c in _env("COMPETITORS", "").split(",") if c.strip(
 DB_PATH = _env("DB_PATH", "data/eva.db")
 REDACT_STORED = _bool("REDACT_STORED", True)
 RETENTION_DAYS = int(_env("RETENTION_DAYS", "90"))
-STAFF_PASSWORD = _env("STAFF_PASSWORD", "")  # empty = feedback review page disabled
+STAFF_PASSWORD = _env("STAFF_PASSWORD", "")  # used only when STAFF_AUTH=password (local development)
+# S4 staff sign-in: "oidc" (st.login against the company identity provider, configured in the [auth] section of
+# .streamlit/secrets.toml) or "password" (dev only: STAFF_PASSWORD, read-only, no actor recorded).
+STAFF_AUTH = _env("STAFF_AUTH", "oidc").lower()
+STAFF_EDITORS = {e.strip().lower() for e in _env("STAFF_EDITORS", "").split(",") if e.strip()}
+STAFF_VIEWERS = {e.strip().lower() for e in _env("STAFF_VIEWERS", "").split(",") if e.strip()}
+STAFF_IDLE_MINUTES = float(_env("STAFF_IDLE_MINUTES", "30"))  # [CONFIRM] docs/OPEN_ITEMS.md
+# C4: tickets the model may open in one conversation (code-triggered safety tickets are not limited). [CONFIRM]
+MAX_TICKETS_PER_CONVERSATION = int(_env("MAX_TICKETS_PER_CONVERSATION", "3"))
 
 # --- Model registry: routing.rank() picks the cheapest enabled model that is capable enough (tier) and whose
 # context fits the prompt. Prices are USD per million tokens; each call's cost is frozen into usage_log.
@@ -112,6 +120,9 @@ REQUEST_TYPES = [
 # Requests about one vehicle: a plate (as a token like [PLATE_1]) is required; an install may give a VIN instead.
 PLATE_REQUIRED = {"driver_id", "false_alert", "battery", "no_communication", "device_fault", "install",
                   "deinstall", "cancellation_or_transfer"}
+# S4: longest value accepted per tool argument (tools.validate_args); the schema's strict mode is Anthropic-only.
+TOOL_MAX_LEN = {"summary": 500, "reason": 300, "contact_name": 100, "preferred_contact_time": 100,
+                "contact_phone": 40, "plate": 20}
 _URGENCY = {"type": "string", "enum": ["low", "medium", "high"]}
 _PHONE = {"type": "string", "description": "Contact phone. Pass it exactly as it appears in the chat, "
                                            "including a redaction token such as [PHONE_1]."}

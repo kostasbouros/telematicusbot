@@ -16,11 +16,11 @@ def test_defaults_imported_once_in_order():
     names = [c["name"] for c in db.list_categories()]
     assert names == [name for name, _ in DEFAULT_CONTENT]
     content = db.current_content()
-    assert [c["category"] for c in content] == ["General", "FAQ", "Manuals", "Examples"] + ["Guardrails"] * 5 + [
-        "Escalation policy", "Escalation policy"]
+    assert [c["category"] for c in content] == ["General", "FAQ", "Manuals"] + ["Examples"] * 5 + [
+        "Guardrails"] * 6 + ["Escalation policy", "Escalation policy"]
     assert content[1]["body"] == (KNOWLEDGE_DIR / "faq.md").read_text(encoding="utf-8").strip()
     ensure_default_content()  # idempotent: never re-imports or duplicates
-    assert len(db.list_categories()) == len(DEFAULT_CONTENT) and len(db.current_content()) == 11
+    assert len(db.list_categories()) == len(DEFAULT_CONTENT) and len(db.current_content()) == 16
 
 
 def test_migration_4_from_version_3_keeps_conversations(tmp_path, monkeypatch):
@@ -124,7 +124,7 @@ def test_session_history_and_language_saved_with_conversation():
 
 
 @pytest.mark.parametrize("lang", ["el", "en"])
-def test_fixed_replies_and_ticket_language_follow_the_chat(lang):
+def test_fixed_replies_and_ticket_language_follow_the_chat(lang, auto_confirm):
     ss = session()
     ss.lang = lang
     bot = ChatBot(ss, FakeClient(message(stop_reason="refusal")))

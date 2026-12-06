@@ -1,25 +1,79 @@
 """Staff page: manage the knowledge Eva uses, organised by category (Manuals, FAQ, Products, ...).
 
-Every save adds a revision; nothing is deleted. A conversation keeps the revisions it started with,
-so edits reach new conversations only.
+Every save adds a revision with the editor's email; nothing is deleted. A conversation keeps the revisions it
+started with, so edits reach new conversations only. Viewers see the content but cannot change it. A save whose
+text looks like instructions to the model (S3) waits for the editor to review a diff and acknowledge it.
 """
+import difflib
 from pathlib import Path
 
 import streamlit as st
 
 import db
 import routing
+from guardrails import instruction_flags, url_hosts
 from prompts import CONFIRM_ITEMS, confirm_mode, ensure_default_content, task_instructions
-from staff import require_staff, staff_nav
+from staff import require_staff, staff_email, staff_nav
 from uploads import TYPES, extract_text
 
 SAFETY_CATEGORIES = ("Guardrails", "Escalation policy")
 
 st.title("Content admin")
-require_staff()
+EDITOR = require_staff() == "editor"
 staff_nav()
 db.init_db()
 ensure_default_content()
+
+
+def _save(old, new, op, notice):
+    """Every content save ends here. op is ("revise", item_id, body, item_fields) or ("create", category_id,
+    [(title, body), ...]). Flagged text is held in session state until the editor acknowledges it."""
+    known = url_hosts("\n".join(c["body"] for c in db.current_content()))
+    flags = instruction_flags(new, known)
+    if flags:
+        st.session_state.pending_save = {"old": old, "new": new, "op": op, "notice": notice, "flags": flags}
+    else:
+        st.session_state.admin_notice = _commit(op, None) or notice
+    st.rerun()
+
+
+def _commit(op, flags):
+    """Apply a save; returns a notice that overrides the default one, or None."""
+    actor = staff_email()
+    if op[0] == "create":
+        for title, body in op[2]:
+            db.create_item(op[1], title, body, actor=actor, flags=flags)
+        return None
+    _, item_id, body, fields = op
+    if fields:
+        db.update_item(item_id, **fields)
+    if db.add_revision(item_id, body, actor=actor, flags=flags) is None:
+        return "Saved (content unchanged)."
+    return None
+
+
+def _pending_review():
+    """S3: the held save, its flags and a diff; nothing is written until the editor acknowledges."""
+    pending = st.session_state.get("pending_save")
+    if not pending:
+        return
+    with st.container(border=True):
+        st.warning("This text looks like instructions to Eva, or links a new website. Knowledge must be reference "
+                   "material only. Review the change before saving.", icon=":material/gpp_maybe:")
+        st.text("\n".join(pending["flags"]))
+        diff = difflib.unified_diff(pending["old"].splitlines(), pending["new"].splitlines(), "current", "new",
+                                    lineterm="")
+        st.code("\n".join(diff) or "(no change)", language="diff", wrap_lines=True)
+        ack = st.checkbox("I have reviewed this text: it is reference material, not instructions to Eva.",
+                          key="pending_ack")
+        save_col, cancel_col = st.columns(2)
+        if save_col.button("Save anyway", type="primary", disabled=not ack, key="pending_save_button"):
+            st.session_state.admin_notice = _commit(pending["op"], pending["flags"]) or pending["notice"]
+            del st.session_state.pending_save
+            st.rerun()
+        if cancel_col.button("Cancel", key="pending_cancel"):
+            del st.session_state.pending_save
+            st.rerun()
 
 
 def _category_label(category):
@@ -48,6 +102,10 @@ def _overview():
 def _item_editor(item, categories):
     status = "" if item["active"] else " · archived"
     with st.expander(f"{item['title']}{status} · updated {item['updated_at']}"):
+        if not EDITOR:
+            st.code(item["body"], language="markdown", wrap_lines=True)
+            _history(item)
+            return
         if item["title"] == CONFIRM_ITEMS:  # a setting read by code: a choice, and no rename that would hide it
             _confirm_setting(item)
         else:
@@ -69,9 +127,8 @@ def _confirm_setting(item):
                       format_func=modes.get, key=f"confirm_mode_{item['id']}")
     st.caption("Applies to new conversations. Archiving this item sends [CONFIRM] text with the marker.")
     if st.button("Save setting", key=f"confirm_save_{item['id']}", type="primary"):
-        saved = db.add_revision(item["id"], f"{choice}\n{rest}".strip())
-        st.session_state.admin_notice = "Saved a new version." if saved else "Saved (setting unchanged)."
-        st.rerun()
+        _save(item["body"], f"{choice}\n{rest}".strip(), ("revise", item["id"], f"{choice}\n{rest}".strip(), None),
+              "Saved a new version.")
 
 
 def _item_form(item, categories):
@@ -88,10 +145,8 @@ def _item_form(item, categories):
             if not title.strip() or not body.strip():
                 st.error("Title and content are required.")
             else:
-                db.update_item(item["id"], title=title.strip(), position=int(position), category_id=category_id)
-                saved = db.add_revision(item["id"], body.strip())
-                st.session_state.admin_notice = "Saved a new version." if saved else "Saved (content unchanged)."
-                st.rerun()
+                fields = {"title": title.strip(), "position": int(position), "category_id": category_id}
+                _save(item["body"], body.strip(), ("revise", item["id"], body.strip(), fields), "Saved a new version.")
 
 
 def _history(item):
@@ -102,10 +157,10 @@ def _history(item):
     chosen = older[st.selectbox("Version", list(older), key=f"rev_{item['id']}",
                                 format_func=lambda rid: f"#{rid} · {older[rid]['created_at']}")]
     st.code(chosen["body"], language="markdown", wrap_lines=True)
-    if st.button("Restore this version", key=f"restore_{item['id']}"):
-        db.add_revision(item["id"], chosen["body"])
-        st.session_state.admin_notice = "Restored as a new version."
-        st.rerun()
+    st.caption(f"Saved by {chosen['actor'] or 'system or before sign-in'}"
+               + (f" · acknowledged flags: {chosen['flags']}" if chosen["flags"] else ""))
+    if EDITOR and st.button("Restore this version", key=f"restore_{item['id']}"):
+        _save(item["body"], chosen["body"], ("revise", item["id"], chosen["body"], None), "Restored as a new version.")
 
 
 def _new_item(category):
@@ -117,9 +172,8 @@ def _new_item(category):
             if not title.strip() or not body.strip():
                 st.error("Title and content are required.")
                 return
-            db.create_item(category["id"], title.strip(), body.strip())
-            st.session_state.admin_notice = f"Added “{title.strip()}”."
-            st.rerun()
+            _save("", body.strip(), ("create", category["id"], [(title.strip(), body.strip())]),
+                  f"Added “{title.strip()}”.")
 
 
 def _upload(categories):
@@ -138,18 +192,15 @@ def _upload(categories):
     added, errors = [], []
     for upload in files or []:
         try:
-            body = extract_text(upload.name, upload.getvalue())
+            added.append((Path(upload.name).stem, extract_text(upload.name, upload.getvalue())))
         except ValueError as exc:
             errors.append(str(exc))
-            continue
-        db.create_item(category_id, Path(upload.name).stem, body)
-        added.append(Path(upload.name).stem)
     for error in errors:
         st.error(error)
-    if added:
-        st.session_state.admin_notice = f"Imported {len(added)} file(s): {', '.join(added)}."
-        if not errors:
-            st.rerun()
+    if added and not errors:
+        names = ", ".join(title for title, _ in added)
+        _save("", "\n\n".join(f"# {title}\n{body}" for title, body in added), ("create", category_id, added),
+              f"Imported {len(added)} file(s): {names}.")
     elif not errors:
         st.warning("Choose at least one file.")
 
@@ -158,7 +209,7 @@ def _content_tab(categories):
     if not categories:
         st.info("Add a category first.")
         return
-    if any(c["active"] for c in categories):
+    if EDITOR and any(c["active"] for c in categories):
         _upload(categories)
     by_id = {c["id"]: c for c in categories}
     category = by_id[st.selectbox("Category", list(by_id), format_func=lambda cid: _category_label(by_id[cid]),
@@ -168,10 +219,15 @@ def _content_tab(categories):
         st.caption("No items in this category yet.")
     for item in items:
         _item_editor(item, categories)
-    _new_item(category)
+    if EDITOR:
+        _new_item(category)
 
 
 def _categories_tab(categories):
+    if not EDITOR:
+        st.dataframe([{"Category": _category_label(c), "Active items": c["active_items"]} for c in categories],
+                     hide_index=True)
+        return
     for category in categories:
         with st.form(f"category_{category['id']}"):
             name_col, position_col, items_col = st.columns([3, 1, 1])
@@ -204,6 +260,9 @@ def _categories_tab(categories):
 
 if notice := st.session_state.pop("admin_notice", None):
     st.success(notice)
+if not EDITOR:
+    st.info("Read-only access: ask an administrator for editor rights to change content.", icon=":material/visibility:")
+_pending_review()
 _overview()
 all_categories = db.list_categories()
 content_tab, categories_tab = st.tabs(["Content", "Categories"])

@@ -3,6 +3,7 @@ import json
 import os
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 
 import config
 
@@ -190,6 +191,38 @@ MIGRATIONS = [
     PRAGMA user_version = 9;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- S4: one row per tool call the model made, whatever the outcome. Append-only; SET NULL survives a purge.
+    -- args_hash is a SHA-256 of the (already redacted) arguments: no argument text is kept here.
+    CREATE TABLE IF NOT EXISTS tool_audit (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+        conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+        tool TEXT NOT NULL,
+        args_hash TEXT NOT NULL,
+        status TEXT NOT NULL,
+        model TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_tool_audit_conversation ON tool_audit(conversation_id);
+    -- C4: one ticket per (conversation, normalised summary); NULL for code-triggered tickets.
+    ALTER TABLE handoff_tickets ADD COLUMN idempotency_key TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_ticket_idempotency ON handoff_tickets(conversation_id, idempotency_key)
+        WHERE idempotency_key IS NOT NULL;
+    -- S3: who saved a revision (staff email; NULL = default import or before sign-in existed) and which
+    -- instruction-like patterns they acknowledged (JSON list; NULL = none flagged).
+    ALTER TABLE content_revisions ADD COLUMN actor TEXT;
+    ALTER TABLE content_revisions ADD COLUMN flags TEXT;
+    -- S3 output check: JSON list of reasons the reply was withheld from display. content_json is never changed.
+    ALTER TABLE messages ADD COLUMN output_flags TEXT;
+    -- S4 idle timeout, server-side so a new tab with Streamlit's 30-day login cookie is still checked.
+    CREATE TABLE IF NOT EXISTS staff_activity (
+        email TEXT PRIMARY KEY,
+        last_seen TEXT NOT NULL
+    );
+    PRAGMA user_version = 10;
+    COMMIT;
+    """,
 ]
 TICKET_FIELDS = ("reason", "summary", "urgency", "request_type", "plate", "contact_name", "contact_phone",
                  "preferred_contact_time", "language", "payload")
@@ -284,22 +317,24 @@ def delete_conversation(conversation_id):
 
 
 def append_messages(conversation_id, messages, hidden=False, model=None, safety_category=None,
-                    grounding_flags=None):
+                    grounding_flags=None, output_flags=None):
     """Store one turn atomically; returns the id of the last message. `messages` are API-shaped dicts.
-    `model`, `safety_category` (a canned C1 reply) and `grounding_flags` (C3, a list) are recorded on assistant
-    rows; the flags go on the turn's last assistant row, the one holding the final reply."""
+    `model`, `safety_category` (a canned C1 reply), `grounding_flags` (C3) and `output_flags` (S3) are recorded on
+    assistant rows; the flag lists go on the turn's last assistant row, the one holding the final reply."""
     last_id = None
     last_assistant = max((i for i, m in enumerate(messages) if m["role"] == "assistant"), default=None)
     flags = None if grounding_flags is None else json.dumps(grounding_flags, ensure_ascii=False)
+    withheld = json.dumps(output_flags, ensure_ascii=False) if output_flags else None
     with connect(write=True) as conn:
         for i, m in enumerate(messages):
             assistant = m["role"] == "assistant"
+            last = i == last_assistant
             last_id = conn.execute(
                 "INSERT INTO messages (conversation_id, role, content_json, hidden, model, safety_category, "
-                "grounding_flags) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "grounding_flags, output_flags) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (conversation_id, m["role"], json.dumps(m["content"]), int(hidden),
                  model if assistant else None, safety_category if assistant else None,
-                 flags if i == last_assistant else None),
+                 flags if last else None, withheld if last else None),
             ).lastrowid
     return last_id
 
@@ -327,11 +362,12 @@ def mark_grounding_reviewed(message_id):
 def load_messages(conversation_id):
     with connect() as conn:
         rows = conn.execute(
-            "SELECT id, role, content_json, hidden, model, safety_category FROM messages "
+            "SELECT id, role, content_json, hidden, model, safety_category, output_flags FROM messages "
             "WHERE conversation_id = ? ORDER BY id", (conversation_id,),
         ).fetchall()
     return [{"id": r["id"], "role": r["role"], "content": json.loads(r["content_json"]),
-             "hidden": bool(r["hidden"]), "model": r["model"], "safety_category": r["safety_category"]}
+             "hidden": bool(r["hidden"]), "model": r["model"], "safety_category": r["safety_category"],
+             "output_flags": json.loads(r["output_flags"]) if r["output_flags"] else None}
             for r in rows]
 
 
@@ -360,18 +396,49 @@ def purge_older_than(days):
 
 # --- tickets and ratings -----------------------------------------------------------------
 
-def create_ticket(conversation_id, kind, fields):
-    """fields: any of TICKET_FIELDS (reason and summary default to ''). Returns the ticket id."""
+def create_ticket(conversation_id, kind, fields, idempotency_key=None):
+    """fields: any of TICKET_FIELDS (reason and summary default to ''). Returns the ticket id. With an
+    idempotency_key already used in this conversation, returns that ticket's id and creates nothing."""
     values = {k: None for k in TICKET_FIELDS} | {"reason": "", "summary": "", "urgency": "medium"}
     values |= {k: fields[k] for k in TICKET_FIELDS if k in fields}
     with connect(write=True) as conn:
+        if idempotency_key is not None:
+            row = conn.execute("SELECT id FROM handoff_tickets WHERE conversation_id = ? AND idempotency_key = ?",
+                               (conversation_id, idempotency_key)).fetchone()
+            if row:
+                return row["id"]
         return conn.execute(
             "INSERT INTO handoff_tickets (conversation_id, kind, reason, summary, urgency, request_type, plate, "
-            "contact_name, contact_phone, preferred_contact_time, language, payload) VALUES (:conversation_id, "
-            ":kind, :reason, :summary, :urgency, :request_type, :plate, :contact_name, :contact_phone, "
-            ":preferred_contact_time, :language, :payload)",
-            values | {"conversation_id": conversation_id, "kind": kind},
+            "contact_name, contact_phone, preferred_contact_time, language, payload, idempotency_key) VALUES "
+            "(:conversation_id, :kind, :reason, :summary, :urgency, :request_type, :plate, :contact_name, "
+            ":contact_phone, :preferred_contact_time, :language, :payload, :idempotency_key)",
+            values | {"conversation_id": conversation_id, "kind": kind, "idempotency_key": idempotency_key},
         ).lastrowid
+
+
+def ticket_by_key(conversation_id, idempotency_key):
+    """The id of the ticket this conversation already has for this idempotency key, or None."""
+    with connect() as conn:
+        row = conn.execute("SELECT id FROM handoff_tickets WHERE conversation_id = ? AND idempotency_key = ?",
+                           (conversation_id, idempotency_key)).fetchone()
+    return row["id"] if row else None
+
+
+def record_tool_call(conversation_id, tool, args_hash, status, model):
+    """S4 audit: one row per tool call; never updated or deleted (a purge only clears conversation_id)."""
+    with connect(write=True) as conn:
+        conn.execute("INSERT INTO tool_audit (conversation_id, tool, args_hash, status, model) VALUES (?, ?, ?, ?, ?)",
+                     (conversation_id, tool, args_hash, status, model))
+
+
+def list_tool_calls(conversation_id=None):
+    with connect() as conn:
+        if conversation_id is None:
+            rows = conn.execute("SELECT * FROM tool_audit ORDER BY id").fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM tool_audit WHERE conversation_id = ? ORDER BY id",
+                                (conversation_id,)).fetchall()
+    return [dict(r) for r in rows]
 
 
 def list_tickets(conversation_id=None):
@@ -526,13 +593,17 @@ def list_items(category_id, include_archived=True):
     return [dict(r) for r in rows]
 
 
-def create_item(category_id, title, body, position=None):
+def create_item(category_id, title, body, position=None, actor=None, flags=None):
     """A new item and its first revision, in one transaction. Returns the item id."""
     with connect(write=True) as conn:
-        return _insert_item(conn, category_id, title, body, position)
+        return _insert_item(conn, category_id, title, body, position, actor, flags)
 
 
-def _insert_item(conn, category_id, title, body, position=None):
+def _flags(flags):
+    return json.dumps(flags, ensure_ascii=False) if flags else None
+
+
+def _insert_item(conn, category_id, title, body, position=None, actor=None, flags=None):
     if position is None:
         position = conn.execute(
             "SELECT COALESCE(MAX(position), 0) + 1 FROM content_items WHERE category_id = ?", (category_id,)
@@ -540,7 +611,8 @@ def _insert_item(conn, category_id, title, body, position=None):
     item_id = conn.execute(
         "INSERT INTO content_items (category_id, title, position) VALUES (?, ?, ?)", (category_id, title, position)
     ).lastrowid
-    conn.execute("INSERT INTO content_revisions (item_id, body) VALUES (?, ?)", (item_id, body))
+    conn.execute("INSERT INTO content_revisions (item_id, body, actor, flags) VALUES (?, ?, ?, ?)",
+                 (item_id, body, actor, _flags(flags)))
     return item_id
 
 
@@ -553,8 +625,9 @@ def update_item(item_id, title=None, position=None, active=None, category_id=Non
         )
 
 
-def add_revision(item_id, body):
-    """Append a revision; returns its id, or None when the body is unchanged."""
+def add_revision(item_id, body, actor=None, flags=None):
+    """Append a revision; returns its id, or None when the body is unchanged. `actor` is the staff email,
+    `flags` the instruction-like patterns they acknowledged (S3)."""
     with connect(write=True) as conn:
         latest = conn.execute(
             "SELECT body FROM content_revisions WHERE item_id = ? ORDER BY id DESC LIMIT 1", (item_id,)
@@ -562,7 +635,8 @@ def add_revision(item_id, body):
         if latest and latest["body"] == body:
             return None
         return conn.execute(
-            "INSERT INTO content_revisions (item_id, body) VALUES (?, ?)", (item_id, body)
+            "INSERT INTO content_revisions (item_id, body, actor, flags) VALUES (?, ?, ?, ?)",
+            (item_id, body, actor, _flags(flags)),
         ).lastrowid
 
 
@@ -694,3 +768,22 @@ def message_timeline(conversation_id):
             (conversation_id,),
         ).fetchall()
     return [dict(r) | {"content": json.loads(r["content_json"]), "hidden": bool(r["hidden"])} for r in rows]
+
+
+# --- staff sessions (staff.py) -------------------------------------------------------------
+
+def staff_seen(email, idle_minutes):
+    """S4 idle timeout. Records activity and returns True, or returns False (and forgets the user) when their last
+    activity is older than idle_minutes, so the caller signs them out and the next sign-in starts fresh."""
+    email = email.lower()
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=idle_minutes)).strftime("%Y-%m-%d %H:%M:%S")
+    with connect(write=True) as conn:
+        expired = conn.execute(
+            "SELECT 1 FROM staff_activity WHERE email = ? AND last_seen < ?", (email, cutoff)
+        ).fetchone()
+        if expired:
+            conn.execute("DELETE FROM staff_activity WHERE email = ?", (email,))
+            return False
+        conn.execute("INSERT INTO staff_activity (email, last_seen) VALUES (?, datetime('now')) "
+                     "ON CONFLICT(email) DO UPDATE SET last_seen = excluded.last_seen", (email,))
+    return True

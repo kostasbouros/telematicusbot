@@ -6,12 +6,12 @@ import config
 import db
 
 PAGE = str(Path(__file__).parent.parent / "pages" / "admin.py")
+FEEDBACK = str(Path(__file__).parent.parent / "pages" / "feedback.py")
 
 
-def _logged_in(monkeypatch):
-    monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
-    at = AppTest.from_file(PAGE).run(timeout=30)
-    at.text_input[0].set_value("s3cret").run(timeout=30)
+def _logged_in(sign_in, page=PAGE, role="editor"):
+    sign_in("ana@example.com", role)
+    at = AppTest.from_file(page).run(timeout=30)
     assert not at.exception
     return at
 
@@ -20,15 +20,16 @@ def _category_id(name):
     return next(c["id"] for c in db.list_categories() if c["name"] == name)
 
 
-def test_admin_needs_password(monkeypatch):
+def test_password_mode_needs_the_password(monkeypatch):
+    monkeypatch.setattr(config, "STAFF_AUTH", "password")
     monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
     at = AppTest.from_file(PAGE).run(timeout=30)
     at.text_input[0].set_value("wrong").run(timeout=30)
     assert at.error and not at.tabs
 
 
-def test_add_category_and_item(monkeypatch):
-    at = _logged_in(monkeypatch)
+def test_add_category_and_item(monkeypatch, sign_in):
+    at = _logged_in(sign_in)
     new_category = next(t for t in at.text_input if t.label.startswith("New category"))
     new_category.set_value("Price list")
     next(b for b in at.button if b.label == "Add category").click().run(timeout=30)
@@ -43,9 +44,9 @@ def test_add_category_and_item(monkeypatch):
     assert any(c["title"] == "Tracker X1" and c["category"] == "Products" for c in db.current_content())
 
 
-def test_edit_adds_revision_and_archive_hides_item(monkeypatch):
+def test_edit_adds_revision_and_archive_hides_item(monkeypatch, sign_in):
     item = db.create_item(_category_id("Products"), "Tracker X1", "Battery backup: 8 hours.")
-    at = _logged_in(monkeypatch)
+    at = _logged_in(sign_in)
     at.selectbox(key="admin_category").set_value(_category_id("Products")).run(timeout=30)
     [a for a in at.text_area if a.value == "Battery backup: 8 hours."][0].set_value("Battery backup: 12 hours.")
     next(b for b in at.button if b.label == "Save").click().run(timeout=30)
@@ -55,10 +56,10 @@ def test_edit_adds_revision_and_archive_hides_item(monkeypatch):
     assert not any(c["title"] == "Tracker X1" for c in db.current_content())
 
 
-def test_confirm_setting_is_a_radio_that_adds_a_revision(monkeypatch):
+def test_confirm_setting_is_a_radio_that_adds_a_revision(monkeypatch, sign_in):
     from prompts import CONFIRM_ITEMS, confirm_mode
     item = next(i for i in db.list_items(_category_id("Guardrails")) if i["title"] == CONFIRM_ITEMS)
-    at = _logged_in(monkeypatch)
+    at = _logged_in(sign_in)
     at.selectbox(key="admin_category").set_value(_category_id("Guardrails")).run(timeout=30)
     at.radio(key=f"confirm_mode_{item['id']}").set_value("mark").run(timeout=30)
     at.button(key=f"confirm_save_{item['id']}").click().run(timeout=30)
@@ -67,13 +68,11 @@ def test_confirm_setting_is_a_radio_that_adds_a_revision(monkeypatch):
     assert body.startswith("mark\n") and confirm_mode([{"title": CONFIRM_ITEMS, "body": body}]) == "mark"
 
 
-def test_feedback_page_lists_unsupported_figures_until_reviewed(monkeypatch):
+def test_feedback_page_lists_unsupported_figures_until_reviewed(monkeypatch, sign_in):
     cid = db.create_conversation("t")
     db.append_messages(cid, [{"role": "assistant", "content": [{"type": "text", "text": "It costs €89."}]}],
                        grounding_flags=["€89"])
-    monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
-    at = AppTest.from_file(str(Path(__file__).parent.parent / "pages" / "feedback.py")).run(timeout=30)
-    at.text_input[0].set_value("s3cret").run(timeout=30)
+    at = _logged_in(sign_in, FEEDBACK)
     assert any("€89" in m.value for m in at.markdown) and any("It costs €89." in t.value for t in at.text)
     next(b for b in at.button if b.label == "Reviewed").click().run(timeout=30)
     assert not at.exception and db.list_grounding_flags() == []
@@ -82,7 +81,7 @@ def test_feedback_page_lists_unsupported_figures_until_reviewed(monkeypatch):
 AUDIT = str(Path(__file__).parent.parent / "pages" / "audit.py")
 
 
-def test_audit_page_shows_usage_and_transcript(monkeypatch):
+def test_audit_page_shows_usage_and_transcript(monkeypatch, sign_in):
     cid = db.create_conversation("Battery alerts")
     message_id = db.append_messages(cid, [{"role": "user", "content": "battery?"},
                                           {"role": "assistant", "content": [{"type": "text", "text": "Checking."}]}],
@@ -90,9 +89,7 @@ def test_audit_page_shows_usage_and_transcript(monkeypatch):
     db.record_usage([{"conversation_id": cid, "message_id": message_id, "provider": "anthropic",
                       "model": "claude-haiku-5-5", "purpose": "reply", "input_tokens": 100, "output_tokens": 20,
                       "cache_read_tokens": 0, "cache_write_tokens": 0, "cost_usd": 0.0012, "estimated": False}])
-    monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
-    at = AppTest.from_file(AUDIT).run(timeout=30)
-    at.text_input[0].set_value("s3cret").run(timeout=30)
+    at = _logged_in(sign_in, AUDIT)
     assert not at.exception
     assert at.metric[0].value == "$0.0012"
     at.selectbox[0].set_value(cid).run(timeout=30)
@@ -101,20 +98,18 @@ def test_audit_page_shows_usage_and_transcript(monkeypatch):
     assert any("claude-haiku-5-5" in c.value and "UTC" in c.value for c in at.caption)
 
 
-def test_upload_box_is_on_the_content_tab(monkeypatch):  # AppTest cannot drive file_uploader
-    at = _logged_in(monkeypatch)
+def test_upload_box_is_on_the_content_tab(monkeypatch, sign_in):  # AppTest cannot drive file_uploader
+    at = _logged_in(sign_in)
     assert any(m.value == "**:material/upload_file: Upload files**" for m in at.markdown)
 
 
-def test_feedback_page_creates_tables_on_an_empty_database(monkeypatch, tmp_path):
+def test_feedback_page_creates_tables_on_an_empty_database(monkeypatch, tmp_path, sign_in):
     monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "fresh.db"))  # as after a cloud restart
-    monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
-    at = AppTest.from_file(str(Path(__file__).parent.parent / "pages" / "feedback.py")).run(timeout=30)
-    at.text_input[0].set_value("s3cret").run(timeout=30)
+    at = _logged_in(sign_in, FEEDBACK)
     assert not at.exception
 
 
-def test_feedback_item_shows_model_visitor_cost_and_reason(monkeypatch):
+def test_feedback_item_shows_model_visitor_cost_and_reason(monkeypatch, sign_in):
     cid = db.create_conversation("t", client_ip="94.66.12.34",
                                  user_agent="Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Version/18.0 Mobile Safari/604.1")
     message_id = db.append_messages(cid, [{"role": "assistant", "content": "hi"}], model="claude-haiku-5-5")
@@ -123,9 +118,7 @@ def test_feedback_item_shows_model_visitor_cost_and_reason(monkeypatch):
                       "cache_read_tokens": 0, "cache_write_tokens": 0, "cost_usd": 0.0012, "estimated": False,
                       "reason": "Screen: simple → tier 1 needed. Chose claude-haiku-5-5."}])
     db.save_feedback(message_id, cid, "q", "hi", "claude-haiku-5-5", -1, "wrong")
-    monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
-    at = AppTest.from_file(str(Path(__file__).parent.parent / "pages" / "feedback.py")).run(timeout=30)
-    at.text_input[0].set_value("s3cret").run(timeout=30)
+    at = _logged_in(sign_in, FEEDBACK)
     captions = " | ".join(c.value for c in at.caption)
     for expected in ("claude-haiku-5-5", "IP 94.66.12.34", "Safari on iOS", "1,234 tokens", "$0.0012",
                      "**Why this model:** Screen: simple"):
@@ -143,11 +136,11 @@ def test_browser_labels():
     assert browser(None) == "—" and browser("curl/8.4") == "curl/8.4"
 
 
-def test_overview_warns_about_a_model_near_retirement(monkeypatch):
+def test_overview_warns_about_a_model_near_retirement(monkeypatch, sign_in):
     import datetime
     soon = (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
     models = {k: dict(v) for k, v in config.MODELS.items()}
     models["claude-haiku-5-5"]["retire_after"] = soon
     monkeypatch.setattr(config, "MODELS", models)
-    at = _logged_in(monkeypatch)
+    at = _logged_in(sign_in)
     assert any("claude-haiku-5-5" in w.value and soon in w.value for w in at.warning)

@@ -57,8 +57,15 @@ _PII = [
 _CONFIRM = re.compile(r"[ \t]*\**\[CONFIRM[^\]]*\]\**")
 
 
-_NUMBERED = ("[PHONE]", "[PLATE]", "[NAME]")
-_TOKEN = re.compile(r"\[(?:PHONE|PLATE|NAME)_\d+\]")
+_NUMBERED = ("[PHONE]", "[PLATE]", "[NAME]", "[DEVICE_ID]")  # C5: numbered so the confirmation can echo them
+_TOKEN = re.compile(r"\[(?:PHONE|PLATE|NAME|DEVICE_ID)_\d+\]")
+# C5: the 14 Greek plate letters -> their Latin look-alikes (after casefold), so ΙΚΧ-1234 and ikx 1234 are one plate.
+_PLATE_LATIN = str.maketrans("αβεζηικμνορτυχ", "abezhikmnoptyx", " -")
+
+
+def plate_key(value):
+    """Plate as a script-insensitive key: 'ΙΚΧ-1234' and 'ikx 1234' -> 'IKX1234'. Computed on read, never stored."""
+    return (value or "").casefold().translate(_PLATE_LATIN).upper()
 _NOT_OUTPUT_CHECKED = ("[NAME]", "[ADDRESS]")  # Eva may say her own name or the company's address
 
 
@@ -80,7 +87,7 @@ def _numbered(mapping, token, value):
     prefix = token[:-1] + "_"
     same_kind = [k for k in mapping if k.startswith(prefix)]
     for key in same_kind:
-        if mapping[key] == value:
+        if mapping[key] == value or (token == "[PLATE]" and plate_key(mapping[key]) == plate_key(value)):
             return key
     key = f"{prefix}{len(same_kind) + 1}]"
     mapping[key] = value
@@ -218,7 +225,7 @@ def known_tokens(text):
 
 
 def unmask(text, mapping):
-    """Display only: put the customer's real phone numbers and plates back in place of their tokens."""
+    """Display only: put the customer's real phones, plates, names and device ids back in place of their tokens."""
     return _TOKEN.sub(lambda m: mapping.get(m.group(0)) or m.group(0), text)
 
 

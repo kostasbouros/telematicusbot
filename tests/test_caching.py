@@ -62,6 +62,17 @@ def test_same_revision_ids_render_byte_identically():
         assert _sha(first) == _sha(second)
 
 
+def test_glossary_and_language_items_render_deterministically_in_the_seed():
+    """C5: the default glossary, language rule and register items are staff content in the seed, byte-stable."""
+    first, second = (seed_text(seed_messages(_content())[0]) for _ in range(2))
+    assert first == second
+    for title in ("Glossary (EL/EN)", "Language, Greeklish and mixed input", "Register"):
+        assert f'title="{title}"' in first
+    glossary = first.split('title="Glossary (EL/EN)">', 1)[1].split("</knowledge>", 1)[0]
+    assert "Use exactly the term" in glossary and "| EN | EL |" in glossary
+    assert "[CONFIRM" not in glossary  # default exclude mode: unconfirmed Greek terms stay out until staff confirm
+
+
 def test_knowledge_precedes_lessons_and_carries_breakpoint_1():
     seed = seed_messages(_content(), ["Never promise dates."], 2)
     knowledge, lessons = seed[0]["content"]

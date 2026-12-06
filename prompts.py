@@ -32,7 +32,7 @@ _NOT_RENDERED = (SAFETY_KEYWORDS, CONFIRM_ITEMS)
 PROTECTED_CATEGORIES = ("Guardrails", "Escalation policy")  # S3: replies must not repeat these items verbatim
 # (category, [(item title, default file)]): the first-run content, in prompt order.
 DEFAULT_CONTENT = [
-    ("General", [("Company & greetings", "greetings_general.md")]),
+    ("General", [("Company & greetings", "greetings_general.md"), ("Glossary (EL/EN)", "glossary.md")]),
     ("FAQ", [("FAQ", "faq.md")]),
     ("Manuals", [("Platform user manual (3Dtracking, used with permission)", "platform_manual.md")]),
     ("Products", []),
@@ -42,7 +42,8 @@ DEFAULT_CONTENT = [
                   ("Example: how-to from the manual (English)", "example_how_to.md")]),
     ("Guardrails", [("Guardrails", "guardrails.md"), ("AI identity", "ai_identity.md"),
                     (SAFETY_KEYWORDS, "safety_keywords.md"), ("Grounding", "grounding.md"),
-                    (CONFIRM_ITEMS, "confirm_items.md"), ("Reference data and tools", "reference_data.md")]),
+                    (CONFIRM_ITEMS, "confirm_items.md"), ("Reference data and tools", "reference_data.md"),
+                    ("Language, Greeklish and mixed input", "language_rule.md"), ("Register", "register.md")]),
     ("Escalation policy", [("Tools & escalation", "tools_and_escalation.md"),
                            (BUSINESS_HOURS, "business_hours.md")]),
 ]

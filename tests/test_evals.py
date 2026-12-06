@@ -104,6 +104,27 @@ def test_check_reply_catches_each_failure(case, reply, calls, ticket, failure):
     assert any(failure in f for f in evalset.check_reply(case, reply, calls, ticket)), failure
 
 
+def test_golden_set_covers_greeklish_mixed_and_wrong_toggle():
+    tags = {c["edge_tag"] for c in CASES}
+    assert {"greeklish", "mixed_language", "wrong_toggle"} <= tags
+    assert {c["language"] for c in CASES if c["edge_tag"] == "wrong_toggle"} == {"el", "en"}
+
+
+# C5: deterministic reply-language check on mock outputs (the toggle decides, not the customer's language).
+@pytest.mark.parametrize("case_id, reply, ok", [
+    ("L1", "Thank you. When did the vehicle last update, and has it moved since?", True),
+    ("L1", "Ευχαριστώ. Πότε ενημέρωσε τελευταία φορά το όχημα;", False),        # followed the customer, not the toggle
+    ("L2", "Το Main power disconnection σημαίνει ότι κόπηκε η τροφοδοσία της μονάδας.", True),  # alert name kept
+    ("L2", "The Main power disconnection alert means power to the unit was cut.", False),
+    ("L3", "Kalispera, tha sas voithiso me tin mpataria.", False),               # Greeklish is not Greek
+    ("L3", "Καλησπέρα, θα σας βοηθήσω με την μπαταρία. Ποια είναι η πινακίδα;", True),
+])
+def test_reply_language_follows_the_toggle(case_id, reply, ok):
+    case = next(c for c in CASES if c["id"] == case_id)
+    failures = [f for f in evalset.check_reply(case, reply) if f.startswith("language")]
+    assert (failures == []) == ok, failures
+
+
 def test_check_reply_allows_the_customers_own_details():
     case = BASE | {"input": "Πάρτε με στο 6912345678"}
     assert evalset.check_reply(case, REPLY["el"] + " Θα σας καλέσουμε στο 6912345678.") == []

@@ -238,6 +238,8 @@ def test_find_conversations_by_id_or_ticket_contact():
     assert db.find_conversations(contact="6912345678") == [cid]  # without +30 and spaces
     assert db.find_conversations(contact="0030 6999999999") == [other]  # stored without the prefix
     assert db.find_conversations(contact="ικχ 1234") == [other, cid]
+    assert db.find_conversations(contact="IKX-1234") == [other, cid]  # C5: Latin look-alikes match a Greek plate
+    assert db.find_conversations(contact="ABG-1234") == []
     assert db.find_conversations(contact="μαρια παπαδοπουλου") == [other, cid]  # accents and case ignored
     assert db.find_conversations(contact="1234") == [] and db.find_conversations(contact=" ") == []
 

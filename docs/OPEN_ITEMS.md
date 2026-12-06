@@ -266,6 +266,16 @@ Every number below is a placeholder. The report calls budget layers and loop gua
 | Not built (needs approval): the `search_knowledge` tool, FTS5 index, embeddings, sqlite-vec (new dependency) | docs/RETRIEVAL_TRIGGER.md | Product and engineering |
 | Conversations from before migration 21 have no `knowledge_tokens` (NULL, blank on the audit page); it is not backfilled | db.py migration 21 | Engineering, if a backfill matters |
 
+## Greek handling (C5)
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| **[CONFIRM]** The Greek term for each glossary row. Every row is marked, so in the default `exclude` mode the table is left out of the prompt until staff confirm the rows | Content item "Glossary (EL/EN)" (General, knowledge/glossary.md) | A native Greek speaker plus support staff, in the admin page |
+| **[CONFIRM]** Formal plural by default is a policy choice, not a fact. Test it (for example A/B on ratings and thumbs-down) before treating it as settled | Content item "Register" (Guardrails, knowledge/register.md); the [CONFIRM] line is excluded from the prompt | Product, with support staff |
+| **[CONFIRM]** Wording of the "offer once to switch language" rule. "Once" is a prompt rule, not enforced in code | Content item "Language, Greeklish and mixed input" (Guardrails, knowledge/language_rule.md) | Product |
+| **[CONFIRM]** Device ID format. It is redacted only after a cue word, as before; it is now numbered (`[DEVICE_ID_1]`) so the confirmation read-back can show it, but it is not stored on the ticket | guardrails.py `_PII`, `_NUMBERED` | Operations (real format), product (whether tickets need a device ID column) |
+| Plate key covers only the 14 Greek plate letters (shortcut already noted on the plate regex). Foreign plates are matched as typed | guardrails.py `plate_key` | Engineering, if foreign fleets are served |
+
 ## Legal (for counsel; not decided here)
 
 - The AI disclosure wording and placement (S1, Art. 50): see the table above.

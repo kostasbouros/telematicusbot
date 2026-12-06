@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 import config
+import guardrails
 
 # Append new migrations; never edit an old one. Each ends by setting its own user_version.
 MIGRATIONS = [
@@ -763,7 +764,9 @@ def find_conversations(conversation_id=None, contact=None):
     key = _contact_key(contact)
     if not key:
         return []
+    plate = guardrails.plate_key(contact)  # C5: a plate typed in Greek or Latin letters is the same plate
     ids = {r[0] for r in rows for value in map(_contact_key, r[1:]) if value and _same_contact(key, value)}
+    ids |= {r["conversation_id"] for r in rows if r["plate"] and guardrails.plate_key(r["plate"]) == plate}
     return sorted(ids, reverse=True)
 
 

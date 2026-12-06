@@ -69,8 +69,9 @@ NOT_FROM_CUSTOMER = ("The {field} must be exactly what the customer typed in thi
 TICKET_MESSAGE = "Give the customer this request number. A person will follow up."
 TICKET_CAP = ("This chat already has the most requests allowed ({numbers}). Do not open another. Tell the customer "
               "a colleague will follow up on the open request, and that they can also use the Talk to a person button.")
-CONFIRM_FIRST = ("Not submitted yet. Read back the request type, plate, short summary and contact phone to the "
-                 "customer and ask them to reply yes to submit. Call the tool again after they confirm.")
+CONFIRM_FIRST = ("Not submitted yet. Read back the request type, plate, device ID (if the customer gave one), short "
+                 "summary and contact phone to the customer and ask them to reply yes to submit. Call the tool again "
+                 "after they confirm.")
 
 
 log = logging.getLogger(__name__)

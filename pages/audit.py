@@ -2,6 +2,7 @@
 
 Costs are estimates at the prices in config.MODELS when each call was made (frozen in usage_log).
 Times are UTC. Customer-deleted chats stay here until RETENTION_DAYS purges them; their cost rows stay for good.
+A customer's delete is a soft delete, not erasure: the "Erasure request" section at the end is the hard purge (S2).
 """
 import csv
 import io
@@ -12,10 +13,10 @@ import streamlit as st
 
 import db
 from guardrails import safe_markdown
-from staff import browser, reply_details, require_staff, staff_nav
+from staff import browser, reply_details, require_staff, staff_email, staff_nav
 
 st.title("Usage & audit")
-require_staff()
+ROLE = require_staff()
 staff_nav()
 db.init_db()
 
@@ -100,6 +101,8 @@ def _conversations(start, end):
                    "Browser": browser(c["user_agent"]), "Messages": c["messages"], "Models": c["models"],
                    "Tokens": c["tokens"], "Cost (USD)": round(c["cost_usd"], 4)} for c in conversations],
                  hide_index=True)
+    st.caption("“Deleted by customer” is a soft delete: the chat is hidden from them but kept here. It is not "
+               "erasure; use “Erasure request” below.")
     by_id = {c["id"]: c for c in conversations}
     chosen = st.selectbox("Open a conversation", list(by_id), index=None, placeholder="Choose a conversation",
                           format_func=lambda cid: f"#{cid} · {by_id[cid]['created_at']} · {by_id[cid]['title']}")
@@ -116,3 +119,35 @@ if isinstance(picked, (tuple, list)) and len(picked) == 2:
     _conversations(*period)
 else:
     st.caption("Pick a start and an end date.")
+
+
+def _erasure():
+    """S2 DSAR: find a customer's conversations, export them, then erase them for good (editors only)."""
+    st.subheader("Erasure request (DSAR)")
+    if ROLE != "editor":
+        st.info("Read-only: only editors (signed in with OIDC) can export or erase a customer's data.")
+        return
+    st.caption("Finds conversations by number, or by the phone, plate or name on their tickets (chat text is stored "
+               "redacted). Export first, then erase. Usage and tool-audit rows stay, without text.")
+    by = st.radio("Find by", ["Conversation #", "Phone, plate or name"], horizontal=True)
+    query = st.text_input("Conversation number" if by == "Conversation #" else "Phone, plate or name").strip()
+    if not query:
+        return
+    if by == "Conversation #":
+        ids = db.find_conversations(conversation_id=int(query)) if query.isdigit() else []
+    else:
+        ids = db.find_conversations(contact=query)
+    if not ids:
+        st.caption("No conversations found.")
+        return
+    st.write("Conversations: " + ", ".join(f"#{i}" for i in ids))
+    export = json.dumps(db.export_conversations(ids), ensure_ascii=False, indent=2, default=str)
+    st.download_button("Download export (JSON)", export, "eva-dsar-export.json", "application/json",
+                       icon=":material/download:")
+    sure = st.checkbox(f"Erase these {len(ids)} conversation(s) permanently. This cannot be undone.")
+    if st.button("Erase permanently", type="primary", disabled=not sure, icon=":material/delete_forever:"):
+        counts = db.erase_conversations(ids, staff_email())
+        st.success("Erased: " + ", ".join(f"{n} {table}" for table, n in counts.items()))
+
+
+_erasure()

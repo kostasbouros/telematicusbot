@@ -393,10 +393,10 @@ class ChatBot:
         return ticket
 
     def _session_contact(self):
-        """The latest real phone and plate the customer typed in this session (identity from session state)."""
+        """The latest real phone, plate and name the customer typed in this session (identity from session state)."""
         def latest(kind):
             return next((v for k, v in reversed(list(self.ss.pii.items())) if k.startswith(f"[{kind}_") and v), None)
-        return {"contact_phone": latest("PHONE"), "plate": latest("PLATE")}
+        return {"contact_phone": latest("PHONE"), "plate": latest("PLATE"), "contact_name": latest("NAME")}
 
     def _run_turn(self, start, model):
         # Trim once per turn: a window that shifted between tool rounds would change the prefix
@@ -502,7 +502,9 @@ class ChatBot:
             if value.strip() and value.strip() not in said and value.strip() not in self.ss.pii:  # identity comes from the session, never the model
                 return "invalid", {"error": NOT_FROM_CUSTOMER.format(field=field)}
             contact[field] = unmask(value, self.ss.pii)
-        key = hashlib.sha256(" ".join(_norm(func_params["summary"]).split()).encode()).hexdigest()
+        if "contact_name" in func_params:  # a name is not identity: no "from the customer" check, only its token
+            contact["contact_name"] = unmask(func_params["contact_name"], self.ss.pii)
+        key =hashlib.sha256(" ".join(_norm(func_params["summary"]).split()).encode()).hexdigest()
         if existing := db.ticket_by_key(cid, key):
             return "duplicate", {"request_number": f"REQ-{existing}", "message": TICKET_MESSAGE}
         tickets = db.list_tickets(cid)

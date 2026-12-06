@@ -344,3 +344,30 @@ def test_escalation_needs_no_confirmation():
     ss, bot = _bot()
     assert bot.handle_tool_use("escalate_to_human", ESCALATION)["request_number"] == "REQ-1"
     assert db.list_tickets()[0]["reason"] == tools.AI_MARK + "theft"
+
+
+# --- S2 (d): the erasure section on the audit page ------------------------------------------------------------
+AUDIT = str(ROOT / "pages" / "audit.py")
+
+
+def test_editor_finds_exports_and_erases_a_customer(sign_in):
+    sign_in("ana@example.com", "editor")
+    cid = db.create_conversation("hi")
+    db.create_ticket(cid, "request", {"summary": "x", "contact_phone": "6912345678"})
+    at = AppTest.from_file(AUDIT).run(timeout=30)
+    at.radio[0].set_value("Phone, plate or name").run(timeout=30)
+    at.text_input[0].set_value("+30 691 234 5678").run(timeout=30)
+    assert not at.exception and f"#{cid}" in at.markdown[-1].value
+    erase = next(b for b in at.button if b.label == "Erase permanently")
+    assert erase.disabled  # until the checkbox is ticked
+    at.checkbox[0].check().run(timeout=30)
+    next(b for b in at.button if b.label == "Erase permanently").click().run(timeout=30)
+    assert db.get_conversation(cid) is None and db.list_erasures()[0]["actor"] == "ana@example.com"
+
+
+def test_viewer_cannot_erase(sign_in):
+    sign_in("vic@example.com", "viewer")
+    at = AppTest.from_file(AUDIT).run(timeout=30)
+    assert not at.exception and not at.radio
+    assert not {b.label for b in at.button} & {"Erase permanently"}
+    assert any("only editors" in i.value for i in at.info)

@@ -1,4 +1,7 @@
+import json
 import re
+import sqlite3
+
 import pytest
 from pathlib import Path
 
@@ -150,6 +153,7 @@ def test_soft_delete_hides_from_customer_but_not_from_staff():
     today = db.admin_conversations("2000-01-01", "2999-12-31")
     assert today[0]["id"] == cid and today[0]["deleted_at"]
     assert len(db.message_timeline(cid)) == 1
+    assert db.get_conversation(cid)["deleted_at"]  # S2: a soft delete is not erasure; the row stays until purge
 
 
 def test_usage_summaries_and_purge_keeps_cost_history():
@@ -180,3 +184,83 @@ def test_list_feedback_joins_visitor_tokens_cost_and_reason():
         "94.66.12.34", "Mozilla/5.0 Firefox/133.0", 110, "Screen: simple → tier 1 needed.")
     assert new["cost_usd"] == pytest.approx(0.002)
     assert (legacy["client_ip"], legacy["tokens"], legacy["reason"]) == (None, None, None)
+
+
+# --- S2 (d): erasure ------------------------------------------------------------------------------------------
+MARKER = "ERASE-ME-7f3a91"
+
+
+def _customer_chat(phone="+30 691 234 5678"):
+    cid = db.create_conversation(f"title {MARKER}")
+    mid = db.append_messages(cid, [{"role": "user", "content": f"hi {MARKER}"},
+                                   {"role": "assistant", "content": [{"type": "thinking", "thinking": "x",
+                                                                       "signature": "s"},
+                                                                      {"type": "text", "text": "Hello"}]}])
+    db.create_ticket(cid, "request", {"summary": MARKER, "contact_phone": phone, "plate": "ΙΚΧ-1234",
+                                      "contact_name": "Μαρία Παπαδοπούλου"})
+    db.save_rating(cid, 1, MARKER)
+    db.save_feedback(mid, cid, MARKER, "Hello", "m", 1)
+    db.record_usage([_usage(cid, 0.25) | {"message_id": mid}])
+    db.record_tool_call(cid, "create_support_request", "abc", "ok", "m")
+    return cid
+
+
+def test_find_conversations_by_id_or_ticket_contact():
+    cid, other = _customer_chat(), _customer_chat(phone="6999999999")
+    db.delete_conversation(cid)  # customer-deleted chats are still found
+    assert db.find_conversations(conversation_id=cid) == [cid]
+    assert db.find_conversations(contact="6912345678") == [cid]  # without +30 and spaces
+    assert db.find_conversations(contact="0030 6999999999") == [other]  # stored without the prefix
+    assert db.find_conversations(contact="ικχ 1234") == [other, cid]
+    assert db.find_conversations(contact="μαρια παπαδοπουλου") == [other, cid]  # accents and case ignored
+    assert db.find_conversations(contact="1234") == [] and db.find_conversations(contact=" ") == []
+
+
+def test_export_is_readable_and_complete():
+    cid = _customer_chat()
+    [export] = db.export_conversations([cid])
+    assert export["conversation"]["id"] == cid
+    assert [m["text"] for m in export["messages"]] == [f"hi {MARKER}", "Hello"]  # thinking left out
+    assert export["tickets"][0]["contact_phone"] == "+30 691 234 5678"
+    assert export["ratings"][0]["comment"] == MARKER and export["feedback"][0]["question"] == MARKER
+
+
+def test_erasure_removes_every_row_keeps_cost_and_truncates_the_wal(tmp_path):
+    keep = _customer_chat(phone="6999999999")
+    cid = _customer_chat()
+    db.delete_conversation(cid)
+    assert db.get_conversation(cid)  # soft-deleted: still there until erased
+    cost_before = sum(r["cost_usd"] for r in db.usage_by_model("2000-01-01", "2999-12-31"))
+    reader = sqlite3.connect(db.config.DB_PATH)  # an idle reader keeps the -wal file open, as Streamlit threads do
+    reader.execute("SELECT 1").fetchone()
+    try:
+        counts = db.erase_conversations([cid], actor="ana@example.com")
+        wal = Path(db.config.DB_PATH + "-wal")
+        assert not wal.exists() or wal.stat().st_size == 0  # wal_checkpoint(TRUNCATE) ran
+    finally:
+        reader.close()
+    assert counts == {"conversations": 1, "messages": 2, "handoff_tickets": 1, "ratings": 1, "feedback": 1}
+    with db.connect() as conn:
+        for table in ("messages", "handoff_tickets", "ratings", "feedback"):
+            assert conn.execute(f"SELECT COUNT(*) FROM {table} WHERE conversation_id = ?", (cid,)).fetchone()[0] == 0
+        tables = [r[0] for r in conn.execute("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL")]
+    assert not any("fts" in t.lower() or "vec" in t.lower() for t in tables)  # no search index to purge as well
+    assert db.get_conversation(cid) is None and db.get_conversation(keep)
+    assert sum(r["cost_usd"] for r in db.usage_by_model("2000-01-01", "2999-12-31")) == cost_before
+    assert [r["conversation_id"] for r in db.list_tool_calls()] == [keep, None]
+    [log] = db.list_erasures()
+    assert (log["actor"], json.loads(log["conversation_ids"])) == ("ana@example.com", [cid])
+    assert MARKER not in log["row_counts"]
+    db.erase_conversations([keep])
+    raw = b"".join(p.read_bytes() for p in tmp_path.glob("eva.db*"))
+    assert MARKER.encode() not in raw  # secure_delete: not left in free pages either
+
+
+def test_purge_checkpoints_the_wal(monkeypatch):
+    calls = []
+    monkeypatch.setattr(db, "checkpoint", lambda: calls.append(1))
+    assert db.purge_older_than(90) == 0 and calls == []
+    cid = db.create_conversation("old")
+    with db.connect(write=True) as conn:
+        conn.execute("UPDATE conversations SET created_at = datetime('now', '-100 days') WHERE id = ?", (cid,))
+    assert db.purge_older_than(90) == 1 and calls == [1]

@@ -1,0 +1,75 @@
+# Data map: Eva support chatbot
+
+For legal counsel. This file lists the personal data Eva handles, where it is kept, who receives it, how long it is kept and how it is erased. It describes the code as it is today. Anything marked **[COUNSEL]** or **[CONFIRM]** is not decided; docs/OPEN_ITEMS.md lists all of them.
+
+## How customer text flows
+
+1. A customer types a message in the chat (Greek or English). There is no login. A browser session is the only identity.
+2. Before any model sees the message, the code replaces personal details with placeholders such as `[PHONE_1]`, `[NAME_1]`, `[COORDS]` (guardrails.redact_pii). The placeholder-to-real-value list stays in the browser session's memory only. It is never stored and never sent to a model.
+3. The redacted text goes to the model provider and is stored in the database exactly as sent.
+4. If the customer asks for a callback, the code puts the real phone, plate and name back on the support ticket, so staff can call. These are the only real contact details stored.
+
+What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI numbers, device serials (after words like "device id" or "serial"), MAC addresses, map coordinates, street addresses (after a cue such as "οδός", "address:" or an English street name) and names (after a cue such as "my name is" or "με λένε"). Pattern-based redaction misses things. A bare name or address without a cue is not caught **[CONFIRM]**.
+
+## Data classes
+
+| Data | Where | Real or redacted | Who can see it | Sent to a model? | Erased by |
+|---|---|---|---|---|---|
+| Chat messages (customer and Eva) | `messages`; first words also as `conversations.title` | Redacted | Staff (audit page) | Yes, redacted | Retention purge; erasure routine |
+| Callback phone, plate, name | `handoff_tickets.contact_phone`, `plate`, `contact_name` | **Real** | Staff (feedback page) | No | Retention purge; erasure routine |
+| Ticket summary and handoff details (the customer's words, what Eva said) | `handoff_tickets.summary`, `reason`, `payload` | Redacted | Staff | No (written from the chat) | Retention purge; erasure routine |
+| IP address and browser string | `conversations.client_ip`, `user_agent` | Real | Staff (audit) | **Never** | Retention purge; erasure routine |
+| Chat rating and comment | `ratings` | Comment redacted | Staff | No | Retention purge; erasure routine |
+| Reply feedback (question, reply, comment) | `feedback` | Redacted | Staff | No | Retention purge; erasure routine |
+| Lessons (staff-written rules drawn from feedback) | `lessons` | Staff text, which may quote a customer | Staff; sent in new chats | **Yes**, to every new chat | **Not erased** (see open items) |
+| Model usage log (tokens, cost, model, routing reason) | `usage_log` | No text | Staff | No | Kept for good; the link to the conversation is cleared |
+| Tool-call audit (tool name, status, a hash of the redacted arguments) | `tool_audit` | No text | Staff | No | Kept for good; the link to the conversation is cleared |
+| Erasure log (who erased which conversation numbers, row counts) | `erasure_log` | No text | Staff | No | Kept for good |
+| Staff sign-in activity (staff email, last seen) | `staff_activity` | Real (staff) | System | No | Kept while active; deleted at the first visit after the idle timeout |
+| Staff email on content edits | `content_revisions.actor` | Real (staff) | Staff | No | Kept (content is never deleted) |
+| Placeholder list | Browser session memory | Real | Nobody (code only) | **Never** | Gone when the session ends |
+
+## Processors and recipients
+
+| Recipient | What it receives | Condition | Terms |
+|---|---|---|---|
+| Anthropic (Claude API) | Redacted chat text, Eva's instructions and knowledge | Always (main provider) | Retained data not used for training without permission. 30-day retention, longer for flagged content. No EU inference region listed **[COUNSEL]: DPA and transfer mechanism** |
+| Google (Gemini API) | Same as above | Only if `GEMINI_PAID_TIER_CONFIRMED` is true (off by default) | Paid-service terms only. Free-tier terms allow human review and product use **[COUNSEL]: DPA** |
+| Ollama (self-hosted model) | Same as above | Only if `OLLAMA_HOST` is set | Runs on our own machine **[CONFIRM]: where it is hosted** |
+| Staff identity provider (OIDC) | Staff sign-in only, no customer data | Staff pages | **[CONFIRM]: which provider** |
+| Hosting provider for the app and its database | Everything in the database | Always | **[CONFIRM]: provider, region, backups** |
+
+## Retention
+
+| Data | Today | Decision |
+|---|---|---|
+| Conversations and everything tied to them | Deleted after `RETENTION_DAYS` (default 90) by `db.purge_older_than`, run at app start | **[COUNSEL]: retention period per class** |
+| Usage log, tool audit, erasure log | Kept indefinitely, no text | **[COUNSEL]** |
+| Lessons, knowledge content | Kept indefinitely (needed to rebuild old chats exactly) | **[COUNSEL]** |
+| Backups | Not handled in this code | **[CONFIRM]: backup copies and their lifecycle (O5)** |
+
+**Lawful basis** for each processing purpose (answering support questions, callbacks, staff audit of IP and browser, quality review through feedback and lessons): **[COUNSEL]**.
+
+## Deletion versus erasure
+
+- **Customer's delete button: soft delete.** The chat disappears from the customer's list, but stays in the database for staff until the retention purge. The tooltip says this is not erasure **[COUNSEL]: wording**.
+- **Erasure (DSAR):** staff editors use the "Erasure request" section on the Usage & audit page:
+  1. Find the customer's conversations by conversation number, or by the phone, plate or name on their tickets. Chat text is stored redacted, so it cannot be searched.
+  2. Download a readable JSON export: conversation details including IP and browser, messages, tickets, ratings and feedback.
+  3. Tick the confirmation box and erase. This permanently deletes the conversations with their messages, tickets, ratings and feedback. Deleted database pages are overwritten (`secure_delete`), and the write-ahead log is truncated (`wal_checkpoint(TRUNCATE)`), so the data is not left in the database files.
+  4. An `erasure_log` row records who erased which conversation numbers, and how many rows. It holds no text.
+- What erasure does **not** reach: lessons that quote the customer, backup copies, and anything copied out of the app (exports, emails).
+
+## Open items for counsel
+
+These are also in docs/OPEN_ITEMS.md under S2.
+
+- Retention period for each data class, and lawful basis for each purpose.
+- How staff verify a requester's identity before export or erasure. There is no customer login, so a phone or plate match is weak proof.
+- DPAs and transfer mechanisms with Anthropic and, if enabled, Google.
+- Whether keeping conversation numbers in the erasure log, and usage and tool-audit rows without text, is acceptable after erasure.
+- Lessons that may quote a customer, which outlive erasure.
+- Backup copies and how erasure reaches them.
+- The customer-facing wording of the delete tooltip.
+- Whether staff seeing IP address and browser needs a separate basis or a shorter retention.
+- Whether a DPIA is needed. The EDPB treats vehicle location as high risk, and customers may type locations.

@@ -20,7 +20,9 @@ TEXT = {
         "history": "Ιστορικό",
         "history_empty": "Οι συνομιλίες σας σε αυτή τη σύνδεση θα εμφανίζονται εδώ.",
         "untitled": "Συνομιλία {id}",
-        "delete_help": "Διαγραφή συνομιλίας",
+        # [COUNSEL] wording (docs/OPEN_ITEMS.md, S2): a soft delete, not erasure.
+        "delete_help": ("Αφαίρεση από αυτή τη λίστα. Δεν είναι οριστική διαγραφή: για διαγραφή των δεδομένων σας, "
+                        "επικοινωνήστε με την υποστήριξη."),
         "rate_chat": "Πώς ήταν η συνομιλία;",
         "improve": "Τι να βελτιώσουμε;",
         "end_chat": "Τέλος συνομιλίας",
@@ -63,7 +65,8 @@ TEXT = {
         "history": "History",
         "history_empty": "Your chats from this visit will appear here.",
         "untitled": "Conversation {id}",
-        "delete_help": "Delete this conversation",
+        # [COUNSEL] wording (docs/OPEN_ITEMS.md, S2): a soft delete, not erasure.
+        "delete_help": "Remove from this list. This does not erase your data: to have it erased, contact support.",
         "rate_chat": "How was this chat?",
         "improve": "What could be better?",
         "end_chat": "End chat",

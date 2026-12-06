@@ -81,8 +81,25 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | Not built from S3: routing tool-enabled turns to the strongest model, and throttling repeat offenders per session | none | Product / engineering |
 | **[COUNSEL]** Retention of `tool_audit` (no argument text, kept after the conversation purge) and of staff emails in `staff_activity` and `content_revisions.actor` | db.py migration 10 | Legal counsel |
 
+## Data minimisation and erasure (S2 b–e)
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| **[COUNSEL]** Retention period for each data class (docs/DATA_MAP.md). Today: conversations and everything tied to them after `RETENTION_DAYS` (90); usage, tool audit and erasure log kept for good | `RETENTION_DAYS=90` | Legal counsel |
+| **[COUNSEL]** Lawful basis for each purpose: support answers, callbacks, staff audit of IP and browser, feedback and lessons | none | Legal counsel |
+| **[COUNSEL]** How staff verify who is asking before an export or erasure. There is no customer login, so a phone or plate match is weak proof | none (the page trusts the editor) | Legal counsel, then support staff |
+| **[COUNSEL]** The tooltip on the customer's delete button, which says it is not erasure | i18n.py `delete_help` (EL and EN) | Legal counsel |
+| **[COUNSEL]** Is it acceptable to keep conversation numbers in `erasure_log`, and usage and tool-audit rows (no text) after an erasure? | db.py migration 11, `erase_conversations` | Legal counsel |
+| Lessons drawn from feedback may quote a customer. They outlive erasure, because old chats need them to rebuild their exact history | db.py `erase_conversations` docstring | Legal counsel and product: retire and reword a lesson by hand if it quotes someone |
+| Backups and other copies of the database (O5). Erasure overwrites the live file and truncates the WAL, but not copies | none | Engineering and hosting |
+| A theft report's location (coordinates, address) is redacted before it reaches the model and the ticket. Staff learn it by phone | guardrails.py `_PII` | Operations |
+| The telematics device serial format. Today a serial is caught only after a cue word ("device id", "serial", "συσκευή") | guardrails.py `[DEVICE_ID]` pattern | Engineering, from the device vendor |
+| Name and address coverage. These patterns are cue-based ("my name is", "με λένε", "οδός", "address:"), so a bare name or "Πατησίων 12" is missed. Needs a native Greek reviewer | guardrails.py `_NAME_CUE`, `_ADDRESS_CUE` | A native Greek speaker, plus support staff |
+| Erasure finds conversations by conversation number or by ticket phone, plate or name. It does not follow the other chats of the same browser session (`payload.session_conversation_ids`). Staff add those numbers by hand | db.py `find_conversations` shortcut | Support staff, if it is missed in practice |
+
 ## Legal (for counsel; not decided here)
 
 - The AI disclosure wording and placement (S1, Art. 50): see the table above.
 - The DPA with Anthropic and the transfer impact. The documents read list no EU inference region.
+- The data map for counsel: docs/DATA_MAP.md.
 - Everything in the "Items for legal counsel to confirm" table in docs/BEST_PRACTICES.md, which this file does not repeat.

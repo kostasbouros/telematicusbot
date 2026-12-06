@@ -1,7 +1,10 @@
 """The only module that touches SQLite. Parameterized queries only."""
 import json
+import logging
 import os
+import re
 import sqlite3
+import unicodedata
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -223,6 +226,19 @@ MIGRATIONS = [
     PRAGMA user_version = 10;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- S2 erasure (DSAR): who erased which conversation ids and how many rows per table. Ids and counts, never text.
+    CREATE TABLE IF NOT EXISTS erasure_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+        actor TEXT,
+        conversation_ids TEXT NOT NULL,
+        row_counts TEXT NOT NULL
+    );
+    PRAGMA user_version = 11;
+    COMMIT;
+    """,
 ]
 TICKET_FIELDS = ("reason", "summary", "urgency", "request_type", "plate", "contact_name", "contact_phone",
                  "preferred_contact_time", "language", "payload")
@@ -240,6 +256,7 @@ def connect(write=False):
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("PRAGMA busy_timeout = 5000")
         conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute("PRAGMA secure_delete = ON")  # S2: deleted rows are overwritten, not left in free pages
         if write:
             conn.execute("BEGIN IMMEDIATE")
         yield conn
@@ -389,9 +406,114 @@ def outcome_stats():
 
 def purge_older_than(days):
     with connect(write=True) as conn:
-        return conn.execute(
+        purged = conn.execute(
             "DELETE FROM conversations WHERE created_at < datetime('now', ?)", (f"-{int(days)} days",)
         ).rowcount
+    if purged:
+        checkpoint()
+    return purged
+
+
+def checkpoint():
+    """S2: copy the WAL into the database and truncate it, so deleted rows do not linger in the -wal file.
+    Returns False when another connection was reading (the WAL is then truncated at a later checkpoint)."""
+    with connect() as conn:
+        busy = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+    if busy:
+        logging.getLogger(__name__).warning("WAL checkpoint was busy; the -wal file will be truncated later.")
+    return not busy
+
+
+# --- S2 erasure (DSAR): pages/audit.py ------------------------------------------------------
+
+def _contact_key(value):
+    """Case, accents, spaces and punctuation ignored: '+30 691-234 5678' -> '306912345678'."""
+    decomposed = unicodedata.normalize("NFD", (value or "").casefold())
+    return re.sub(r"[\W_]", "", "".join(c for c in decomposed if not unicodedata.combining(c)))
+
+
+def find_conversations(conversation_id=None, contact=None):
+    """Conversation ids (newest first), customer-deleted ones included: one id, or every conversation with a ticket
+    whose phone, plate or name matches `contact` (a phone matches with or without its country prefix)."""
+    with connect() as conn:
+        if conversation_id is not None:
+            return [r["id"] for r in conn.execute("SELECT id FROM conversations WHERE id = ?", (conversation_id,))]
+        # shortcut: compared in Python (SQLite's lower() is ASCII-only); move to SQL if tickets reach many thousands.
+        rows = conn.execute("SELECT conversation_id, contact_phone, plate, contact_name FROM handoff_tickets").fetchall()
+    key = _contact_key(contact)
+    if not key:
+        return []
+    def same(value):  # a phone of 8+ digits also matches with or without a country prefix
+        short, long_ = sorted((key, value), key=len)
+        return value == key or (len(short) >= 8 and long_.endswith(short))
+    ids = {r[0] for r in rows for value in map(_contact_key, r[1:]) if value and same(value)}
+    return sorted(ids, reverse=True)
+
+
+def _readable(content):
+    """A stored message as plain text: text, tool calls and tool results; thinking blocks left out."""
+    if isinstance(content, str):
+        return content
+    parts = []
+    for b in content:
+        if b.get("type") == "text":
+            parts.append(b["text"])
+        elif b.get("type") == "tool_use":
+            parts.append(f"[tool call {b['name']}] {json.dumps(b['input'], ensure_ascii=False)}")
+        elif b.get("type") == "tool_result":
+            parts.append(f"[tool result] {b.get('content', '')}")
+    return "\n\n".join(parts)
+
+
+def export_conversations(ids):
+    """DSAR export: everything stored for these conversations, readable. Stored text is as the model saw it
+    (redacted); the real phone, plate and name are on the tickets."""
+    out = []
+    with connect() as conn:
+        for c in conn.execute("SELECT * FROM conversations WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id",
+                              (json.dumps(list(ids)),)).fetchall():
+            cid = c["id"]
+            messages = conn.execute("SELECT role, content_json, hidden, created_at FROM messages "
+                                    "WHERE conversation_id = ? ORDER BY id", (cid,)).fetchall()
+            tickets = conn.execute("SELECT * FROM handoff_tickets WHERE conversation_id = ? ORDER BY id", (cid,))
+            ratings = conn.execute("SELECT * FROM ratings WHERE conversation_id = ?", (cid,))
+            feedback = conn.execute("SELECT * FROM feedback WHERE conversation_id = ? ORDER BY id", (cid,))
+            out.append({"conversation": dict(c),
+                        "messages": [{"role": m["role"], "created_at": m["created_at"], "hidden": bool(m["hidden"]),
+                                      "text": _readable(json.loads(m["content_json"]))} for m in messages],
+                        "tickets": [dict(r) for r in tickets], "ratings": [dict(r) for r in ratings],
+                        "feedback": [dict(r) for r in feedback]})
+    return out
+
+
+_ERASE_COUNTS = [  # rows that go with the conversations (CASCADE), counted for the erasure_log
+    ("conversations", "SELECT COUNT(*) FROM conversations WHERE id IN (SELECT value FROM json_each(?))"),
+    ("messages", "SELECT COUNT(*) FROM messages WHERE conversation_id IN (SELECT value FROM json_each(?))"),
+    ("handoff_tickets", "SELECT COUNT(*) FROM handoff_tickets WHERE conversation_id IN (SELECT value FROM json_each(?))"),
+    ("ratings", "SELECT COUNT(*) FROM ratings WHERE conversation_id IN (SELECT value FROM json_each(?))"),
+    ("feedback", "SELECT COUNT(*) FROM feedback WHERE conversation_id IN (SELECT value FROM json_each(?))"),
+]
+
+
+def erase_conversations(ids, actor=None):
+    """S2 hard erasure: delete the conversations and every row derived from them (messages, tickets, ratings,
+    feedback), overwrite the freed pages (secure_delete) and truncate the WAL. usage_log and tool_audit rows stay
+    with conversation_id cleared: they hold counts, cost and hashes, no text. One erasure_log row records it.
+    Returns the row counts. Lessons written from feedback are staff text and stay (docs/OPEN_ITEMS.md)."""
+    ids_json = json.dumps(sorted({int(i) for i in ids}))
+    with connect(write=True) as conn:
+        counts = {table: conn.execute(sql, (ids_json,)).fetchone()[0] for table, sql in _ERASE_COUNTS}
+        conn.execute("DELETE FROM conversations WHERE id IN (SELECT value FROM json_each(?))", (ids_json,))
+        conn.execute("INSERT INTO erasure_log (actor, conversation_ids, row_counts) VALUES (?, ?, ?)",
+                     (actor, ids_json, json.dumps(counts)))
+    checkpoint()
+    return counts
+
+
+def list_erasures(limit=50):
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM erasure_log ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(r) for r in rows]
 
 
 # --- tickets and ratings -----------------------------------------------------------------

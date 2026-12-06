@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import config
 import db
@@ -127,3 +128,45 @@ def test_new_conversation_resets_state():
     bot.process_user_input("hello")
     bot.new_conversation()
     assert ss.messages == default_seed() and ss.conversation_id is None and ss.display == []
+
+
+ALL_PII = ("My name is Nikos Papadopoulos, nikos@example.gr, plate IKX-1234, call 6912345678. The car is at "
+           "38.0123, 23.7456, IMEI 356938035643809, device id TRK-55A912, VIN WVWZZZ1JZXW000001, "
+           "card 4111 1111 1111 1111, address: 12 Baker Street")
+
+
+def test_model_never_receives_pii_or_the_placeholder_map(auto_confirm, monkeypatch):
+    """S2 (b): neither the Haiku screen nor the reply model gets a raw value; tool arguments carry only tokens."""
+    import guardrails
+    monkeypatch.setattr(config, "SCREEN_INPUTS", True)
+    request = REQUEST | {"contact_name": "[NAME_1]"}
+    client = FakeClient(SimpleNamespace(content=[text("C")]),  # the screen
+                        message(tool_use("create_support_request", request)), message(text("Request REQ-1 opened.")))
+    ss = session()
+    bot = ChatBot(ss, client)
+    bot.process_user_input(ALL_PII, bot.route(ALL_PII))
+    assert len(client.calls) == 3 and ss.pii
+    for call in client.calls:
+        sent = json.dumps([call.get("system", ""), call["messages"][2:] if len(call["messages"]) > 2 else
+                           call["messages"]], ensure_ascii=False, default=vars)  # the seed is staff content, not customer text
+        assert not any(p.search(sent) for p, _ in guardrails._PII), sent
+        assert not any(v and v in sent for v in ss.pii.values())
+    ticket = db.list_tickets()[0]
+    assert (ticket["contact_name"], ticket["contact_phone"], ticket["plate"]) == (
+        "Nikos Papadopoulos", "6912345678", "IKX-1234")
+
+
+def test_usage_log_holds_counts_and_cost_never_text(monkeypatch):
+    """S2 (c): usage_log columns are numbers, ids, model names and the routing reason, with no customer text."""
+    monkeypatch.setattr(config, "SCREEN_INPUTS", True)
+    ss = session()
+    client = FakeClient(SimpleNamespace(content=[text("S")]), message(text("Thanks.")))
+    bot = ChatBot(ss, client)
+    bot.process_user_input(ALL_PII, bot.route(ALL_PII))
+    rows = db.usage_rows("2000-01-01", "2999-12-31")
+    assert rows and set(rows[0]) == {"id", "created_at", "conversation_id", "message_id", "provider", "model",
+                                     "purpose", "input_tokens", "output_tokens", "cache_read_tokens",
+                                     "cache_write_tokens", "cost_usd", "estimated", "reason"}
+    dumped = json.dumps(rows, ensure_ascii=False)
+    for value in [*ss.pii.values(), *ss.pii, "nikos@", "38.0123", "Baker"]:
+        assert value not in dumped

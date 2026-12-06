@@ -6,10 +6,25 @@ import unicodedata
 import config
 import routing
 
-# Order matters: longer and more specific patterns first.
+_UP = "A-ZΑ-ΩΆΈΉΊΌΎΏ"
+_LO = "a-zα-ωάέήίόύώϊϋΐΰ"
+_NAME_CUE = (r"my name is|my name's|i am called|name:|με λένε|με λενε|ονομάζομαι|ονομαζομαι|λέγομαι|λεγομαι|"
+             r"το όνομά μου είναι|το ονομα μου ειναι|όνομα:|ονομα:|ονοματεπώνυμο:|ονοματεπωνυμο:")
+_ADDRESS_CUE = (r"my address is|the address is|address:|η διεύθυνσή μου είναι|η διευθυνση μου ειναι|"
+                r"διεύθυνσή μου είναι|διευθυνση μου ειναι|η διεύθυνση είναι|διεύθυνση:|διευθυνση:")
+
+# Order matters: longer and more specific patterns first. A pattern with a `keep` group (a cue such as "my name
+# is") keeps that text and replaces only what follows. S2 [CONFIRM] coverage list: docs/OPEN_ITEMS.md.
 _PII = [
     (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"), "[EMAIL]"),
     (re.compile(r"\b(?=[A-HJ-NPR-Z0-9]*\d)(?=[A-HJ-NPR-Z0-9]*[A-HJ-NPR-Z])[A-HJ-NPR-Z0-9]{17}\b"), "[VIN]"),
+    # "38.0123, 23.7456", "38,0123 23,7456", "@38.0123,23.7456": 3+ decimals each, so "11.5 V" is left alone.
+    (re.compile(r"(?<![\w.,])-?\d{1,2}[.,]\d{3,}°?\s*[NSΒΝ]?\s*[,;/]?\s*-?\d{1,3}[.,]\d{3,}°?(?:\s*[EWΑΔ](?!\w))?"),
+     "[COORDS]"),
+    (re.compile(r"\d{1,3}°\s*\d{1,2}['′’]\s*(?:\d{1,2}(?:[.,]\d+)?\s*(?:[\"″”]|'')?)?\s*(?:[NSEWΒΝΑΔ](?!\w))?"),
+     "[COORDS]"),
+    (re.compile(r"(?<!\d)\d{2}[ -]?\d{6}[ -]?\d{6}[ -]?\d(?!\d)"), "[IMEI]"),  # 15 digits, before [CARD]
+    (re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b"), "[DEVICE_ID]"),  # MAC address
     # Greek mobiles (69x) and landlines (2xx), optional +30 / 0030 prefix.
     (re.compile(r"(?<!\d)(?:(?:\+|00)30[ -]?)?(?:69\d|2\d{2})[ -]?\d{3}[ -]?\d{4}(?!\d)"), "[PHONE]"),
     (re.compile(r"\+\d[\d -]{7,15}\d"), "[PHONE]"),  # any other international number
@@ -19,23 +34,41 @@ _PII = [
     # (?!REQ-): REQ-1234 is our own request number, not a plate.
     (re.compile(r"\b(?!REQ-)[A-ZΑ-Ω]{3}[- ]?\d{4}\b"), "[PLATE]"),
     (re.compile(r"\b(?![Rr][Ee][Qq]-)[a-zα-ωA-ZΑ-Ω]{3}-?\d{4}\b"), "[PLATE]"),
+    # Device serials only after a cue word (the real format is [CONFIRM]); must contain a digit.
+    (re.compile(r"(?P<keep>(?i:\b(?:device|serial|s/n|sn|unit|tracker|συσκευ\w*|σειριακ\w*))"
+                r"(?:\s+(?i:id|no\.?|number|αριθμ\w*))?\s*[:#]?\s*)(?=[A-Za-z0-9-]*\d)[A-Za-z0-9][A-Za-z0-9-]{5,}"),
+     "[DEVICE_ID]"),
+    # Addresses: after a cue (to the end of the clause), Greek street cue + name + number, English
+    # "12 Baker Street", postcode after a cue. A bare "Πατησίων 12" is not caught ([CONFIRM]).
+    (re.compile(rf"(?P<keep>(?i:\b(?:{_ADDRESS_CUE}))\s*)[^\n.;!?\[]{{3,80}}"), "[ADDRESS]"),
+    (re.compile(rf"(?i:\b(?:οδός|οδος|οδού|οδου|οδό|οδο|οδ\.|λεωφόρος|λεωφορος|λεωφόρου|λεωφορου|λεωφ\.|πλατεία|πλατεια|"
+                rf"πλ\.))(?:\s+|(?<=\.)\s*)[{_UP}{_LO}.\- ]{{2,40}}?\s+\d{{1,4}}[α-γΑ-Γa-cA-C]?(?![\d\w])"), "[ADDRESS]"),
+    (re.compile(rf"\b\d{{1,5}}\s+(?:[A-Z][a-z]+\s+){{1,3}}(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|"
+                rf"Drive|Dr)\b\.?"), "[ADDRESS]"),
+    (re.compile(r"(?i:\b(?:τ\.?\s?κ\.?|t\.?\s?k\.?|ταχ\.?\s*κωδ\w*|post\s?code|postal code|zip(?: code)?))\s*:?\s*"
+                r"\d{3}\s?\d{2}(?!\d)"), "[ADDRESS]"),
+    # Names only after a cue: one word in any case (Greek is often typed in lowercase), then up to two capitalised.
+    (re.compile(rf"(?P<keep>(?i:\b(?:{_NAME_CUE}))\s*)[{_UP}{_LO}]+(?:\s+[{_UP}][{_LO}]+){{0,2}}"), "[NAME]"),
 ]
 _CONFIRM = re.compile(r"[ \t]*\**\[CONFIRM[^\]]*\]\**")
 
 
-_NUMBERED = ("[PHONE]", "[PLATE]")
-_TOKEN = re.compile(r"\[(?:PHONE|PLATE)_\d+\]")
+_NUMBERED = ("[PHONE]", "[PLATE]", "[NAME]")
+_TOKEN = re.compile(r"\[(?:PHONE|PLATE|NAME)_\d+\]")
+_NOT_OUTPUT_CHECKED = ("[NAME]", "[ADDRESS]")  # Eva may say her own name or the company's address
 
 
 def redact_pii(text, mapping=None):
-    """Replace PII with tokens. With a mapping (a dict kept in session state, never stored or sent), phones and
-    plates get numbered tokens like [PHONE_1] and the mapping records token -> real value, so a ticket can hold
-    the real value while the model only ever sees the token."""
+    """Replace PII with tokens. With a mapping (a dict kept in session state, never stored or sent), phones,
+    plates and names get numbered tokens like [PHONE_1] and the mapping records token -> real value, so a ticket
+    can hold the real value while the model only ever sees the token."""
     for pattern, token in _PII:
-        if mapping is not None and token in _NUMBERED:
-            text = pattern.sub(lambda m, token=token: _numbered(mapping, token, m.group(0)), text)
-        else:
-            text = pattern.sub(token, text)
+        def sub(m, token=token):
+            keep = m.groupdict().get("keep") or ""
+            if mapping is not None and token in _NUMBERED:
+                return keep + _numbered(mapping, token, m.group(0)[len(keep):])
+            return keep + token
+        text = pattern.sub(sub, text)
     return text
 
 
@@ -316,5 +349,7 @@ def output_flags(reply, protected, sources, ticket_ids):
     flags += [f"request number not in this conversation: {r}" for r in foreign]
     known = "\n".join(sources)
     for pattern, token in _PII:
+        if token in _NOT_OUTPUT_CHECKED:
+            continue
         flags += [f"{token} not from this session" for m in pattern.finditer(reply) if m.group(0) not in known]
     return list(dict.fromkeys(flags))

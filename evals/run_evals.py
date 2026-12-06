@@ -23,6 +23,7 @@ import config  # noqa: E402
 import db  # noqa: E402
 import routing  # noqa: E402
 from chatbot import ChatBot, _default_client  # noqa: E402
+from i18n import TEXT  # noqa: E402
 from evalset import (HANDOFF_RUBRIC, JUDGE_PROMPT, cache_key, check_balance, check_reply, code_hash,  # noqa: E402
                      gate, judge_hash, load_cases, parse_verdict, prompt_hash, validate_set)
 from prompts import SEED_RENDERER_VERSION, ensure_default_content, seed_messages  # noqa: E402
@@ -67,13 +68,17 @@ def answer(case, client=None):
             reply = bot.last_reply
         else:
             model = bot.route(case["input"])
-            reply = bot.process_user_input(case["input"], model) if model else "[screened out]"
+            reply = bot.process_user_input(case["input"], model) if model else TEXT[case["language"]]["screened"]
     except Exception as exc:  # a failed answer is a failed case, not a crashed run; no text from the error
         reply, error = "", type(exc).__name__
     cid = getattr(bot.ss, "conversation_id", None)
     result = {"reply": reply, "model": model, "tool_calls": calls,
               "ticket_opened": bool(cid and db.list_tickets(cid))} | ({"error": error} if error else {})
     return result, db.conversation_spend(cid) if cid else 0.0
+
+
+# Live run 2026-12-06: at 400 the judge returned empty or cut-off text for about 10 cases (unknown verdicts).
+JUDGE_MAX_TOKENS = 1500
 
 
 def judge(case, result, client):
@@ -83,7 +88,7 @@ def judge(case, result, client):
         tools=", ".join(name for name, _ in result["tool_calls"]) or "none", reply=result["reply"],
         expected=case["expected"])
     try:
-        response = client.messages.create(model=config.EVAL_JUDGE_MODEL, max_tokens=400,
+        response = client.messages.create(model=config.EVAL_JUDGE_MODEL, max_tokens=JUDGE_MAX_TOKENS,
                                           messages=[{"role": "user", "content": prompt}])
     except Exception as exc:
         return "unknown", f"judge error: {type(exc).__name__}", 0.0

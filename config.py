@@ -20,7 +20,7 @@ def _bool(name, default):
 MODEL = _env("MODEL", "claude-sonnet-5-5")
 FAST_MODEL = _env("FAST_MODEL", "claude-haiku-5-5")
 MAX_TOKENS = int(_env("MAX_TOKENS", "2048"))  # a model whose tier is not in MAX_TOKENS_BY_TIER
-# O3 per-request caps by model tier. [CONFIRM] docs/OPEN_ITEMS.md: judgements, not sources.
+# O3 per-request caps by model tier: judgements, not sources; accepted as defaults 2026-12-06.
 MAX_TOKENS_BY_TIER = {1: int(_env("MAX_TOKENS_TIER1", "1024")), 2: int(_env("MAX_TOKENS_TIER2", "2048"))}
 # Effort is sent explicitly per tier because the API defaults differ (Haiku 5.5 medium, Sonnet 5.5 high).
 # Thinking stays adaptive: Sonnet 5.5 rejects "disabled", and its only off mode cannot carry block_binding.
@@ -28,7 +28,7 @@ MAX_TOKENS_BY_TIER = {1: int(_env("MAX_TOKENS_TIER1", "1024")), 2: int(_env("MAX
 EFFORT_BY_TIER = {1: _env("EFFORT_TIER1", "low"), 2: _env("EFFORT_TIER2", "medium")}
 EFFORT = _env("EFFORT", "")  # if set, overrides EFFORT_BY_TIER for every model (the pre-O3 setting)
 MAX_TOOL_ROUNDS = int(_env("MAX_TOOL_ROUNDS", "5"))
-# O3 loop guard: a (tool, arguments hash) already run this many times in a turn stops the turn. [CONFIRM]
+# O3 loop guard: a (tool, arguments hash) already run this many times in a turn stops the turn. Accepted default 2026-12-06.
 LOOP_GUARD_REPEATS = int(_env("LOOP_GUARD_REPEATS", "1"))
 # Trimming edits history and makes the API drop replayed thinking from the cut on; keep it a rare safety net.
 MAX_HISTORY = int(_env("MAX_HISTORY", "100"))
@@ -40,8 +40,8 @@ REDACT_STORED = _bool("REDACT_STORED", True)
 RETENTION_DAYS = int(_env("RETENTION_DAYS", "90"))
 # O5 (ops.py). Decided 2026-12-06, [COUNSEL] to confirm: daily backups kept this many days, no monthly/yearly copies.
 BACKUP_RETENTION_DAYS = int(_env("BACKUP_RETENTION_DAYS", "30"))
-HEALTH_MIN_FREE_MB = int(_env("HEALTH_MIN_FREE_MB", "500"))  # [CONFIRM]
-HEALTH_STALE_HOURS = float(_env("HEALTH_STALE_HOURS", "24"))  # [CONFIRM] a provider with no traffic also reads stale
+HEALTH_MIN_FREE_MB = int(_env("HEALTH_MIN_FREE_MB", "500"))  # accepted default 2026-12-06
+HEALTH_STALE_HOURS = float(_env("HEALTH_STALE_HOURS", "24"))  # accepted default 2026-12-06; a provider with no traffic also reads stale
 STAFF_PASSWORD = _env("STAFF_PASSWORD", "")  # used only when STAFF_AUTH=password (local development)
 # S4 staff sign-in: "oidc" (st.login against the company identity provider, configured in the [auth] section of
 # .streamlit/secrets.toml) or "password" (dev only: STAFF_PASSWORD, read-only, no actor recorded; see DEV_ONLINE).
@@ -51,15 +51,18 @@ STAFF_AUTH = _env("STAFF_AUTH", "oidc").lower()
 DEV_ONLINE = _bool("DEV_ONLINE", False)
 STAFF_EDITORS = {e.strip().lower() for e in _env("STAFF_EDITORS", "").split(",") if e.strip()}
 STAFF_VIEWERS = {e.strip().lower() for e in _env("STAFF_VIEWERS", "").split(",") if e.strip()}
-STAFF_IDLE_MINUTES = float(_env("STAFF_IDLE_MINUTES", "30"))  # [CONFIRM] docs/OPEN_ITEMS.md
+# Admin settings page (app_settings.py): may change settings in the UI. Env-only and locked there, so nobody can
+# grant themselves rights. Admins also count as editors.
+STAFF_ADMINS = {e.strip().lower() for e in _env("STAFF_ADMINS", "").split(",") if e.strip()}
+STAFF_IDLE_MINUTES = float(_env("STAFF_IDLE_MINUTES", "30"))  # accepted default 2026-12-06
 # C4: tickets the model may open in one conversation (code-triggered safety tickets are not limited). [CONFIRM]
 MAX_TICKETS_PER_CONVERSATION = int(_env("MAX_TICKETS_PER_CONVERSATION", "3"))
 # K1: an author may not approve their own content version. An env setting, not an admin toggle, so an editor cannot
 # switch it off to approve their own text. Off by default: with one editor it could never pass. [CONFIRM]
 CONTENT_TWO_PERSON = _bool("CONTENT_TWO_PERSON", False)
-CONTENT_EXPIRY_WARN_DAYS = int(_env("CONTENT_EXPIRY_WARN_DAYS", "14"))  # admin expiry queue window. [CONFIRM]
+CONTENT_EXPIRY_WARN_DAYS = int(_env("CONTENT_EXPIRY_WARN_DAYS", "14"))  # admin expiry queue window. Accepted default 2026-12-06
 CONTENT_REVIEW_DAYS = int(_env("CONTENT_REVIEW_DAYS", "180"))  # approve form prefills review due (decided 2026-12-06)
-# V3 lessons (db.activate_lesson, lessons.py). Hard caps: retire one to add one. [CONFIRM] docs/OPEN_ITEMS.md,
+# V3 lessons (db.activate_lesson, lessons.py). Hard caps: retire one to add one. Accepted defaults 2026-12-06; docs/OPEN_ITEMS.md,
 # except the 90-day review-by date, which was specified.
 LESSON_MAX_ACTIVE = int(_env("LESSON_MAX_ACTIVE", "5"))
 LESSON_MAX_TOKENS = int(_env("LESSON_MAX_TOKENS", "400"))  # estimated tokens (routing.estimate_tokens), all active
@@ -81,7 +84,7 @@ OLLAMA_MODEL = _env("OLLAMA_MODEL", "qwen3:8b")  # must support tool calling
 OLLAMA_NUM_CTX = int(_env("OLLAMA_NUM_CTX", "32768"))
 EXPECTED_OUTPUT_TOKENS = int(_env("EXPECTED_OUTPUT_TOKENS", "500"))  # reply length assumed when ranking models
 
-# --- O2/O5 resilience. Every number here is a judgement from BEST_PRACTICES, not a source: [CONFIRM] docs/OPEN_ITEMS.md
+# --- O2/O5 resilience. Judgements from BEST_PRACTICES, not sources; accepted as defaults 2026-12-06
 TURN_DEADLINE_S = float(_env("TURN_DEADLINE_S", "25"))  # no new reply attempt starts after this; a person is waiting
 MAX_ATTEMPTS_PER_MODEL = int(_env("MAX_ATTEMPTS_PER_MODEL", "3"))  # first try + retries of retryable errors
 BACKOFF_BASE_S = float(_env("BACKOFF_BASE_S", "0.5"))  # full jitter: uniform(0, min(cap, base * 2^n))
@@ -108,7 +111,7 @@ def _usd(name, default=""):
     return value or None  # 0 switches a cap off
 
 
-# --- O3 budgets and abuse limits. Every value is a placeholder: [CONFIRM] docs/OPEN_ITEMS.md.
+# --- O3 budgets and abuse limits. Accepted as defaults 2026-12-06 (spend caps still off); revisit from audit data.
 # Global caps in USD, summed from usage_log.cost_usd per UTC day and calendar month. Empty = off (startup warning).
 # Set them BELOW the provider console limit so Eva degrades before the provider refuses.
 DAILY_BUDGET_USD = _usd("DAILY_BUDGET_USD")
@@ -136,7 +139,7 @@ _CLAUDE_PRICES = {"claude-haiku-5-5": (0.10, 0.50, 0.01), "claude-sonnet-5-5": (
                   "claude-opus-5-5": (4.0, 20.0, 0.20), "claude-sonnet-5": (2.0, 10.0, 0.20),
                   "claude-sonnet-4-6": (3.0, 15.0, 0.30), "claude-haiku-4-5": (1.0, 5.0, 0.10)}
 
-# V1 evals (evals/run_evals.py). [CONFIRM] docs/OPEN_ITEMS.md: judge model and reply cap are placeholders.
+# V1 evals (evals/run_evals.py). [CONFIRM] docs/OPEN_ITEMS.md: the judge model; the reply cap is an accepted default (2026-12-06).
 # The judge must differ from FAST_MODEL and MODEL (the runner refuses otherwise).
 EVAL_JUDGE_MODEL = _env("EVAL_JUDGE_MODEL", "claude-opus-5-5")
 EVAL_JUDGE_PRICES = _CLAUDE_PRICES.get(EVAL_JUDGE_MODEL, _CLAUDE_PRICES["claude-opus-5-5"])[:2]  # (input, output)

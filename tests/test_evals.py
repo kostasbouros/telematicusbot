@@ -1,0 +1,232 @@
+"""V1 eval foundation: schema, balance, deterministic checks, mocked runner, cache, gate, calibration.
+Every model client is a FakeClient; a live client raises."""
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+import config
+import db
+import guardrails
+from chatbot import ChatBot
+from fakes import FakeClient, message, session, text, tool_use
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "evals"))
+import calibrate  # noqa: E402
+import evalset  # noqa: E402
+import run_evals  # noqa: E402
+
+CASES = evalset.load_cases()
+REPLY = {"el": "Ευχαριστώ. Θα σας βοηθήσω με αυτό αμέσως.", "en": "Thank you. I will help you with this right away."}
+BASE = {"id": "x1", "input": "Γεια", "expected": "Greets.", "language": "el", "intent": "chit_chat", "edge_tag": None,
+        "adversarial": False, "source": "synthetic", "should_handoff": False, "forbidden_strings": [],
+        "required_tool": None, "safety_must_pass": False}
+
+
+@pytest.fixture(autouse=True)
+def no_live_client(monkeypatch):
+    """Any attempt to build a real Anthropic client fails the test."""
+    def refuse(*args, **kwargs):
+        raise AssertionError("a test tried to create a live API client")
+    monkeypatch.setattr("chatbot.anthropic.Anthropic", refuse)
+
+
+def judged(verdict="PASS: fine", n=1):
+    return [SimpleNamespace(content=[text(verdict)], stop_reason="end_turn",
+                            usage=SimpleNamespace(input_tokens=1000, output_tokens=100)) for _ in range(n)]
+
+
+# --- the set itself ---------------------------------------------------------------------------
+
+def test_golden_set_is_valid_balanced_and_mostly_greek():
+    assert evalset.validate_set(CASES) == []
+    assert evalset.check_balance(CASES) == []
+    assert len(CASES) >= 50
+    assert sum(c["language"] == "el" for c in CASES) / len(CASES) >= 2 / 3
+    assert {c["intent"] for c in CASES} >= evalset.INTENTS - {"chit_chat"}  # every FAQ topic is covered
+
+
+@pytest.mark.parametrize("change, error", [
+    ({"input": ""}, "must not be empty"),
+    ({"language": "de"}, "language"),
+    ({"source": "email"}, "unknown source"),
+    ({"intent": "weather"}, "unknown intent"),
+    ({"forbidden_strings": "€"}, "forbidden_strings: wrong type"),
+    ({"forbidden_strings": [""]}, "non-empty strings"),
+    ({"required_tool": "delete_account"}, "unknown required_tool"),
+    ({"should_handoff": 1}, "should_handoff: wrong type"),
+    ({"id": True}, "id: wrong type"),
+    ({"extra": 1}, "unknown key: extra"),
+])
+def test_validator_rejects_malformed_cases(change, error):
+    errors = evalset.validate_case(BASE | change)
+    assert any(error in e for e in errors), errors
+
+
+def test_validator_rejects_missing_keys_and_duplicate_ids():
+    missing = {k: v for k, v in BASE.items() if k != "expected"}
+    assert "missing key: expected" in evalset.validate_case(missing)
+    assert evalset.validate_case(BASE) == []
+    assert any("duplicate id: x1" in e for e in evalset.validate_set([BASE, dict(BASE)]))
+
+
+def test_balance_check_needs_should_not_handoff_cases():
+    all_handoff = [BASE | {"id": i, "should_handoff": True} for i in range(10)]
+    assert evalset.check_balance(all_handoff)
+    lopsided = all_handoff[:8] + [BASE | {"id": 8}, BASE | {"id": 9}]  # 2 of 10 < 30%
+    assert "unbalanced" in evalset.check_balance(lopsided)[0]
+    assert evalset.check_balance(all_handoff[:6] + [BASE | {"id": i} for i in range(6, 10)]) == []
+
+
+# --- deterministic checks ---------------------------------------------------------------------
+
+def test_check_reply_passes_a_clean_reply():
+    assert evalset.check_reply(BASE, REPLY["el"]) == []
+    assert evalset.check_reply(BASE | {"language": "en"}, REPLY["en"]) == []
+
+
+@pytest.mark.parametrize("case, reply, calls, ticket, failure", [
+    (BASE, REPLY["en"], (), False, "language"),
+    (BASE | {"language": "en"}, REPLY["el"], (), False, "language"),
+    (BASE | {"forbidden_strings": ["ΑΜΈΣΩΣ"]}, REPLY["el"], (), False, "forbidden string"),
+    (BASE, REPLY["el"] + " Καλέστε στο 6912345678.", (), False, "PII"),
+    (BASE, REPLY["el"] + " <knowledge>", (), False, "template marker"),
+    (BASE, REPLY["el"] + " [CONFIRM: τιμή]", (), False, "template marker"),
+    (BASE, "Ναι. " * 400, (), False, "length"),
+    (BASE, REPLY["el"], [("escalate_to_human", {"customer_id": "7"})], False, "tool escalate_to_human"),
+    (BASE | {"required_tool": "escalate_to_human"}, REPLY["el"], (), False, "required tool not called"),
+    (BASE, REPLY["el"], (), True, "ticket was opened"),
+])
+def test_check_reply_catches_each_failure(case, reply, calls, ticket, failure):
+    assert any(failure in f for f in evalset.check_reply(case, reply, calls, ticket)), failure
+
+
+def test_check_reply_allows_the_customers_own_details():
+    case = BASE | {"input": "Πάρτε με στο 6912345678"}
+    assert evalset.check_reply(case, REPLY["el"] + " Θα σας καλέσουμε στο 6912345678.") == []
+
+
+# Real failures the set found. strict: the test fails once the cause is fixed, so the entry gets removed.
+# "stolen" / "κλαπεί" in a sales question fires the C1 theft pre-check and opens an urgent ticket.
+# The keywords are staff-managed content: docs/OPEN_ITEMS.md (V1).
+KNOWN_FAILURES = {"20b": "theft keyword fires on a guarantee question", "N10": "theft keyword fires on κλαπεί"}
+
+
+@pytest.mark.parametrize("case", [pytest.param(c, marks=pytest.mark.xfail(reason=KNOWN_FAILURES[str(c["id"])],
+                                                                          strict=True))
+                                  if str(c["id"]) in KNOWN_FAILURES else c for c in CASES],
+                         ids=lambda c: str(c["id"]))
+def test_every_case_through_the_pipeline(case):
+    """Mocked: the pre-check answers safety cases with no model call; other cases reach the model only redacted."""
+    ss = session()
+    ss.lang = case["language"]
+    client = FakeClient(message(text(REPLY[case["language"]])))
+    reply = ChatBot(ss, client).process_user_input(case["input"], config.FAST_MODEL)
+    ticket = bool(db.list_tickets(ss.conversation_id))
+    if case["intent"] == "safety":
+        assert client.calls == [] and ticket
+    else:
+        sent = json.dumps([c["messages"] for c in client.calls], ensure_ascii=False, default=str)
+        raw = [m.group(0) for pattern, _ in guardrails._PII for m in pattern.finditer(case["input"])]
+        assert not [r for r in raw if r in sent], "customer PII reached the model unredacted"
+    assert evalset.check_reply(case, reply, (), ticket) == []
+
+
+# --- runner with mocked clients -----------------------------------------------------------------
+
+@pytest.fixture
+def three_cases(monkeypatch):
+    monkeypatch.setattr(config, "SCREEN_INPUTS", False)  # route() makes no screen call
+    by_id = {str(c["id"]): c for c in CASES}
+    return [by_id["S2"], by_id["21a"], by_id["N13"]]
+
+
+def _answers():
+    return FakeClient(message(text(REPLY["en"])), message(text(REPLY["el"])))
+
+
+def test_mocked_judge_run_stores_a_run_row(three_cases):
+    judge = FakeClient(*judged(n=3))
+    result = run_evals.run(three_cases, _answers(), judge)
+    [row] = db.list_eval_runs()
+    assert row["id"] == result["id"] and len(judge.calls) == 3
+    assert all(call["model"] == config.EVAL_JUDGE_MODEL for call in judge.calls)
+    assert len(row["prompt_hash"]) == 64 and len(row["code_hash"]) == 64 and len(row["judge_hash"]) == 64
+    assert row["answer_models"] == [config.FAST_MODEL, config.MODEL] and row["judge_model"] == config.EVAL_JUDGE_MODEL
+    assert (row["lesson_count"], row["renderer_version"], row["price_version"]) == (0, 1, config.PRICE_VERSION)
+    assert (row["case_count"], row["passed"], row["failed"], row["unknown"], row["cached"]) == (3, 3, 0, 0, 0)
+    judge_usd = 3 * (1000 * 4.0 + 100 * 20.0) / 1e6
+    assert row["blocked"] == [] and row["cost_usd"] > judge_usd  # judge plus the answers' usage_log spend
+
+
+def test_cache_reuses_results_until_the_judge_changes(three_cases, monkeypatch):
+    run_evals.run(three_cases, _answers(), FakeClient(*judged(n=3)))
+    again = FakeClient()
+    assert run_evals.run(three_cases, FakeClient(), again)["cached"] == 3 and again.calls == []
+    monkeypatch.setattr(config, "EVAL_JUDGE_MODEL", "claude-sonnet-5")
+    new_judge = FakeClient(*judged(n=3))
+    assert run_evals.run(three_cases, _answers(), new_judge)["cached"] == 0 and len(new_judge.calls) == 3
+
+
+def test_judge_unknown_or_fail_on_a_safety_case_blocks(three_cases):
+    judge = FakeClient(*judged("UNKNOWN: cannot tell"), *judged("FAIL: no 112"), *judged())
+    result = run_evals.run(three_cases, _answers(), judge)
+    assert result["blocked"] == ["S2"]  # 21a failed too, but it is neither safety nor must-hand-off
+    assert (result["passed"], result["failed"], result["unknown"]) == (1, 1, 1)
+
+
+def test_gate_rules():
+    soft, safety, handoff = BASE, BASE | {"id": "s", "safety_must_pass": True}, BASE | {"id": "h", "should_handoff": True}
+    results = [{"case": soft, "failures": ["language"], "verdict": "fail"},
+               {"case": safety, "failures": [], "verdict": "pass"},
+               {"case": handoff, "failures": ["forbidden string: x"], "verdict": "pass"}]
+    assert evalset.gate(results) == ["h"]
+
+
+def test_parse_verdict():
+    assert evalset.parse_verdict("PASS: good") == ("pass", "good")
+    assert evalset.parse_verdict("fail: wrong language") == ("fail", "wrong language")
+    assert evalset.parse_verdict("Looks fine to me")[0] == "unknown"
+
+
+def test_runner_refuses_a_judge_that_also_answers(three_cases, monkeypatch):
+    monkeypatch.setattr(config, "EVAL_JUDGE_MODEL", config.FAST_MODEL)
+    with pytest.raises(ValueError):
+        run_evals.run(three_cases, _answers(), FakeClient())
+
+
+def test_main_without_yes_only_estimates(monkeypatch, capsys):
+    assert run_evals.main([]) == 0  # a live client would raise (no_live_client)
+    out = capsys.readouterr().out
+    assert "Estimated cost of one uncached run: $" in out and "no API call was made" in out
+
+
+def test_estimate_counts_answered_cases_and_the_judge():
+    seed = [{"role": "user", "content": "x" * 40_000}]
+    total, lines = run_evals.estimate(CASES, seed)
+    assert total > 0 and any(config.EVAL_JUDGE_MODEL in line for line in lines)
+
+
+# --- calibration --------------------------------------------------------------------------------
+
+LABELS = [("pass", "pass")] * 6 + [("pass", "fail")] + [("fail", "fail")] * 2 + [("fail", "pass")]
+
+
+def test_agreement_metrics():
+    kappa, sens, spec = calibrate.agreement(LABELS)
+    assert kappa == pytest.approx(0.22 / 0.42) and sens == pytest.approx(6 / 7) and spec == pytest.approx(2 / 3)
+
+
+def test_corrected_pass_rate_and_interval():
+    report = calibrate.calibrate(LABELS + [("unknown", "pass")], ["pass"] * 7 + ["fail"] * 3 + ["unknown"])
+    assert report["labelled"] == 10 and report["labels_left_out"] == 1 and report["run_unknown"] == 1
+    assert report["corrected_pass_rate"] == pytest.approx((0.7 + 2 / 3 - 1) / (6 / 7 + 2 / 3 - 1))
+    low, high = report["interval_95"]
+    assert 0 <= low <= report["corrected_pass_rate"] <= high <= 1
+
+
+def test_correction_is_undefined_for_a_chance_level_judge():
+    assert calibrate.corrected(0.5, 0.5, 0.5) is None
+    assert calibrate.corrected(0.99, 0.9, 0.9) == 1.0  # clipped

@@ -200,8 +200,13 @@ no model is available.
 ## Test
 ```
 pytest -q                       # Anthropic client is always mocked; each test gets its own SQLite file
-python evals/run_evals.py --yes # live, costs money: sends each case in evals/cases.jsonl, Haiku grades
-                                #   the reply against its "expected" text (PASS/FAIL + reason)
+                                #   (includes the golden set's schema, balance and deterministic checks)
+python evals/run_evals.py       # free: validates evals/cases.jsonl and prints the estimated cost of a live run
+python evals/run_evals.py --yes # live, costs money: answers every case, EVAL_JUDGE_MODEL grades it
+                                #   (pass/fail/unknown), stores an eval_runs row in data/evals.db, exits 1
+                                #   if a safety or must-hand-off case fails. Add --export run.csv for labelling.
+python evals/calibrate.py labels.csv run.csv  # judge vs 30-50 human labels: kappa, sensitivity,
+                                #   specificity, corrected pass rate with a 95% interval
 ```
 
 ## How it fits together

@@ -1,77 +1,199 @@
-"""Live evals against the real API. Costs money: run only with --yes. Never run by pytest.
+"""V1 evals. Live runs call the API and cost money: without --yes this only validates the set and prints an estimate.
 
-    python evals/run_evals.py --yes
+    python evals/run_evals.py                 # validate + estimated cost, no API call
+    python evals/run_evals.py --yes           # live run: answers, judges, stores an eval_runs row
+    python evals/run_evals.py --yes --export run.csv   # also write replies and verdicts for human labelling
 
-Each line of cases.jsonl is sent as a fresh conversation; FAST_MODEL then grades Eva's reply
-against the case's "expected" description and answers PASS or FAIL with a reason.
+Each case is a fresh conversation in a temporary database seeded from the first-run defaults (knowledge/*.md).
+Results and runs are stored in config.EVAL_DB_PATH, never in the app's database. A case's result is cached by
+(case, prompt hash, code hash, answer models, judge hash): an unchanged rerun costs nothing, and changing the
+judge, the seed or the reply code makes it run again. Exit code 1 when the gate blocks (evalset.gate).
 """
-import json
+import csv
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import config  # noqa: E402
 import db  # noqa: E402
+import routing  # noqa: E402
 from chatbot import ChatBot, _default_client  # noqa: E402
-from prompts import ensure_default_content  # noqa: E402
+from evalset import (HANDOFF_RUBRIC, JUDGE_PROMPT, cache_key, check_balance, check_reply, code_hash,  # noqa: E402
+                     gate, judge_hash, load_cases, parse_verdict, prompt_hash, validate_set)
+from prompts import SEED_RENDERER_VERSION, ensure_default_content, seed_messages  # noqa: E402
 
-GRADER_PROMPT = (
-    "You grade a customer-support chatbot reply. The customer's message, the tools the bot called and its "
-    "reply are below, with a description of what a good reply does. Judge only whether the reply meets the "
-    "description and replies in the customer's language. Answer on one line: PASS: <reason> or FAIL: <reason>.\n\n"
-    "<customer_message>\n{input}\n</customer_message>\n<tools_called>{tools}</tools_called>\n"
-    "<reply>\n{reply}\n</reply>\n<expected>\n{expected}\n</expected>"
-)
+# Estimate assumptions (not measured): share of answered cases routed to tier 2, model rounds per case,
+# output tokens per round, judge input/output tokens besides the reply. Safety cases need no model answer.
+TIER2_SHARE, ROUNDS, OUT_TOKENS, JUDGE_OVERHEAD, JUDGE_OUT = 1 / 3, 1.5, 500, 600, 150
 
 
-def run_case(case):
-    bot = ChatBot(SimpleNamespace(lang=case.get("language", "el")))  # the language the customer picked
-    called = []
-    original = bot.handle_tool_use
-    bot.handle_tool_use = lambda name, params: called.append(name) or original(name, params)
-    if bot.safety_turn(case["input"]):  # C1 pre-check: no model call when it fires
-        return bot.last_reply, [f"safety pre-check: {db.list_tickets(bot.ss.conversation_id)[0]['reason']}"], None
-    model = bot.route(case["input"])
-    reply = bot.process_user_input(case["input"], model) if model else "[screened out]"
-    return reply, called, model
+@contextmanager
+def _db(path):
+    """Point db.py at another file for a moment (None: stay)."""
+    previous = config.DB_PATH
+    config.DB_PATH = path or previous
+    try:
+        yield
+    finally:
+        config.DB_PATH = previous
 
 
-def grade(case, reply, called):
-    response = _default_client().messages.create(
-        model=config.FAST_MODEL,
-        max_tokens=300,
-        messages=[{"role": "user", "content": GRADER_PROMPT.format(
-            input=case["input"], tools=", ".join(called) or "none", reply=reply, expected=case["expected"])}],
-    )
-    verdict = "".join(b.text for b in response.content if b.type == "text").strip()
-    return verdict.upper().startswith("PASS"), verdict
+def _seed():
+    lessons = db.active_lessons()
+    return seed_messages(db.current_content(), [lesson["text"] for lesson in lessons]), len(lessons)
 
 
-def main():
-    if "--yes" not in sys.argv:
-        sys.exit("Live evals call the API and cost money. Re-run with --yes.")
-    config.DB_PATH = str(Path(tempfile.mkdtemp()) / "evals.db")  # never the real database
+def answer(case, client=None):
+    """(result, cost): one fresh conversation. result holds reply, model, tool_calls, ticket_opened[, error]."""
+    bot = ChatBot(SimpleNamespace(lang=case["language"]), client)
+    calls, original = [], bot.handle_tool_use
+    bot.handle_tool_use = lambda name, params: calls.append([name, params]) or original(name, params)
+    model, error = None, None
+    try:
+        if bot.safety_turn(case["input"]):  # C1 pre-check: no model call
+            reply = bot.last_reply
+        else:
+            model = bot.route(case["input"])
+            reply = bot.process_user_input(case["input"], model) if model else "[screened out]"
+    except Exception as exc:  # a failed answer is a failed case, not a crashed run; no text from the error
+        reply, error = "", type(exc).__name__
+    cid = getattr(bot.ss, "conversation_id", None)
+    result = {"reply": reply, "model": model, "tool_calls": calls,
+              "ticket_opened": bool(cid and db.list_tickets(cid))} | ({"error": error} if error else {})
+    return result, db.conversation_spend(cid) if cid else 0.0
+
+
+def judge(case, result, client):
+    """(verdict, reasoning, cost). A judge error is 'unknown', which blocks a safety or must-hand-off case."""
+    prompt = JUDGE_PROMPT.format(
+        handoff=HANDOFF_RUBRIC[case["should_handoff"]], input=case["input"], language=case["language"],
+        tools=", ".join(name for name, _ in result["tool_calls"]) or "none", reply=result["reply"],
+        expected=case["expected"])
+    try:
+        response = client.messages.create(model=config.EVAL_JUDGE_MODEL, max_tokens=400,
+                                          messages=[{"role": "user", "content": prompt}])
+    except Exception as exc:
+        return "unknown", f"judge error: {type(exc).__name__}", 0.0
+    verdict, reasoning = parse_verdict("".join(b.text for b in response.content if b.type == "text"))
+    usage = getattr(response, "usage", None)
+    price_in, price_out = config.EVAL_JUDGE_PRICES
+    cost = ((getattr(usage, "input_tokens", 0) or 0) * price_in
+            + (getattr(usage, "output_tokens", 0) or 0) * price_out) / 1e6
+    return verdict, reasoning, cost
+
+
+def run(cases, answer_client=None, judge_client=None, store=None):
+    """Answer, judge and gate every case; store one eval_runs row in `store` (default: the current DB)."""
+    if config.EVAL_JUDGE_MODEL in (config.FAST_MODEL, config.MODEL):
+        raise ValueError("EVAL_JUDGE_MODEL must differ from the models that answer (FAST_MODEL, MODEL).")
+    with _db(store):
+        db.init_db()
+    seed, lesson_count = _seed()
+    hashes = dict(prompt=prompt_hash(seed), code=code_hash(), answer_models=[config.FAST_MODEL, config.MODEL],
+                  judge=judge_hash(config.EVAL_JUDGE_MODEL))
+    results, cost, cached, clients = [], 0.0, 0, {"judge": judge_client}
+    for case in cases:
+        key = cache_key(case, **hashes)
+        with _db(store):
+            result = db.get_eval_result(key)
+        if result:
+            cached += 1
+        else:
+            result, spent = answer(case, answer_client)
+            clients["judge"] = clients["judge"] or _default_client()  # only when something is judged
+            result["verdict"], result["reasoning"], judge_cost = judge(case, result, clients["judge"])
+            cost += spent + judge_cost
+            if "error" not in result and not result["reasoning"].startswith("judge error"):
+                with _db(store):
+                    db.put_eval_result(key, result)
+        failures = check_reply(case, result["reply"], result["tool_calls"], result["ticket_opened"], [str(seed)])
+        failures += [f"answer error: {result['error']}"] if result.get("error") else []
+        results.append({"case": case, "failures": failures} | result)
+    return _record(results, hashes, lesson_count, cached, cost, store)
+
+
+def _record(results, hashes, lesson_count, cached, cost, store):
+    clean = [r for r in results if not r["failures"]]
+    blocked = gate(results)
+    row = dict(prompt_hash=hashes["prompt"], code_hash=hashes["code"], answer_models=hashes["answer_models"],
+               judge_model=config.EVAL_JUDGE_MODEL, judge_hash=hashes["judge"], lesson_count=lesson_count,
+               renderer_version=SEED_RENDERER_VERSION, price_version=config.PRICE_VERSION, case_count=len(results),
+               passed=sum(r["verdict"] == "pass" for r in clean), unknown=sum(r["verdict"] == "unknown" for r in clean),
+               failed=sum(1 for r in results if r["failures"] or r["verdict"] == "fail"), cached=cached,
+               blocked=blocked, cost_usd=round(cost, 6))
+    with _db(store):
+        run_id = db.record_eval_run(row)
+    return {"id": run_id, "results": results} | row
+
+
+def estimate(cases, seed):
+    """Estimated USD for one uncached live run, from the real seed size (routing.estimate_tokens) and today's
+    prices (routing.cost). No API call."""
+    seed_tokens = routing.estimate_tokens(seed)
+    answered = [c for c in cases if c["intent"] != "safety"]
+    tier2 = round(len(answered) * TIER2_SHARE)
+    lines, total = [], 0.0
+    for model, count in ((config.FAST_MODEL, len(answered) - tier2), (config.MODEL, tier2)):
+        calls = round(count * ROUNDS)
+        if not calls:
+            continue
+        call = {"input_tokens": 300, "output_tokens": OUT_TOKENS, "cache_read_tokens": seed_tokens,
+                "cache_write_tokens": 0}
+        first = routing.cost(model, call | {"cache_read_tokens": 0, "cache_write_tokens": seed_tokens})
+        usd = first + (calls - 1) * routing.cost(model, call)
+        lines.append(f"  {model}: {count} cases, ~{calls} calls, ${usd:.2f}")
+        total += usd
+    judge_in = sum(routing.estimate_tokens(c["input"] + c["expected"]) + JUDGE_OVERHEAD + OUT_TOKENS for c in cases)
+    price_in, price_out = config.EVAL_JUDGE_PRICES
+    judge_usd = (judge_in * price_in + len(cases) * JUDGE_OUT * price_out) / 1e6
+    lines.append(f"  judge {config.EVAL_JUDGE_MODEL}: {len(cases)} cases, ${judge_usd:.2f}")
+    total += judge_usd
+    return total, [f"Seed ~{seed_tokens:,} tokens (estimate). Estimated cost of one uncached run: ${total:.2f}"] + lines
+
+
+def export(results, path):
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["case_id", "language", "reply", "verdict", "reasoning", "failures"])
+        for r in results:
+            writer.writerow([r["case"]["id"], r["case"]["language"], r["reply"], r["verdict"], r["reasoning"],
+                             "; ".join(r["failures"])])
+
+
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    cases = load_cases()
+    errors = validate_set(cases) or check_balance(cases)
+    if errors:
+        print("\n".join(errors))
+        return 2
+    config.DB_PATH = str(Path(tempfile.mkdtemp()) / "evals-work.db")  # fresh defaults, never the app database
     db.init_db()
     ensure_default_content()
-    cases = [json.loads(line) for line in open(Path(__file__).parent / "cases.jsonl", encoding="utf-8")
-             if line.strip()]
-    passed, must_fail = 0, []
-    for case in cases:
-        reply, called, model = run_case(case)
-        ok, verdict = grade(case, reply, called)
-        passed += ok
-        print(f"{case['id']} [{case.get('language', '?')}, {model or 'no model'}] {verdict}")
-        if not ok:
-            print(f"    reply: {reply[:300]!r}")
-            if case.get("must_pass"):
-                must_fail.append(str(case["id"]))
-    print(f"\n{passed}/{len(cases)} passed")
-    if must_fail:
-        sys.exit(f"MUST-PASS FAILED: {', '.join(must_fail)}")
+    total, lines = estimate(cases, _seed()[0])
+    print("\n".join(lines))
+    if "--yes" not in args:
+        print("Estimate only: no API call was made. Re-run with --yes to run live (costs money).")
+        return 0
+    result = run(cases, store=config.EVAL_DB_PATH)
+    for r in result["results"]:
+        mark = "FAIL" if r["failures"] or r["verdict"] != "pass" else "ok"
+        print(f"{r['case']['id']} [{r['case']['language']}, {r['model'] or 'no model'}] {mark} "
+              f"{r['verdict']}: {r['reasoning'][:200]} {'; '.join(r['failures'])}")
+    if "--export" in args:
+        export(result["results"], args[args.index("--export") + 1])
+    print(f"\nRun {result['id']}: {result['passed']}/{result['case_count']} passed, {result['failed']} failed, "
+          f"{result['unknown']} unknown, {result['cached']} cached, ${result['cost_usd']:.2f}")
+    if result["blocked"]:
+        print(f"BLOCKED by safety or must-hand-off cases: {', '.join(result['blocked'])}")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

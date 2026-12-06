@@ -10,6 +10,9 @@ import db
 from guardrails import strip_confirm
 
 KNOWLEDGE_DIR = Path(__file__).parent / "knowledge"
+# Bump on any change to how seed_messages renders content. Recorded on eval runs (V1); K2 will also freeze it
+# per conversation. [CONFIRM] docs/OPEN_ITEMS.md: owner until K2.
+SEED_RENDERER_VERSION = 1
 LANGUAGES = ("el", "en")
 
 _IDENTITY = (

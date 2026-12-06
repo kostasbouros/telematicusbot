@@ -109,6 +109,13 @@ PRICE_VERSION = "2026-12-06"
 _CLAUDE_PRICES = {"claude-haiku-5-5": (0.10, 0.50, 0.01), "claude-sonnet-5-5": (2.0, 10.0, 0.10),
                   "claude-opus-5-5": (4.0, 20.0, 0.20), "claude-sonnet-5": (2.0, 10.0, 0.20),
                   "claude-sonnet-4-6": (3.0, 15.0, 0.30), "claude-haiku-4-5": (1.0, 5.0, 0.10)}
+
+# V1 evals (evals/run_evals.py). [CONFIRM] docs/OPEN_ITEMS.md: judge model and reply cap are placeholders.
+# The judge must differ from FAST_MODEL and MODEL (the runner refuses otherwise).
+EVAL_JUDGE_MODEL = _env("EVAL_JUDGE_MODEL", "claude-opus-5-5")
+EVAL_JUDGE_PRICES = _CLAUDE_PRICES.get(EVAL_JUDGE_MODEL, _CLAUDE_PRICES["claude-opus-5-5"])[:2]  # (input, output)
+EVAL_DB_PATH = _env("EVAL_DB_PATH", "data/evals.db")  # never DB_PATH: eval conversations stay out of eva.db
+EVAL_MAX_REPLY_CHARS = int(_env("EVAL_MAX_REPLY_CHARS", "1500"))
 # Long-prompt step: (prompt tokens above which every category is billed at the long rates, input, output).
 # [CONFIRM] docs/OPEN_ITEMS.md: whether cache tokens count toward the threshold and how cache rates scale.
 _CLAUDE_LONG = {"claude-haiku-5-5": (100_000, 0.50, 2.50)}

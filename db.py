@@ -317,7 +317,40 @@ MIGRATIONS = [
     PRAGMA user_version = 15;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- V1: one row per eval run (evals/run_evals.py), and the cache of per-case results it reuses.
+    CREATE TABLE IF NOT EXISTS eval_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        prompt_hash TEXT NOT NULL,
+        code_hash TEXT NOT NULL,
+        answer_models TEXT NOT NULL,
+        judge_model TEXT NOT NULL,
+        judge_hash TEXT NOT NULL,
+        lesson_count INTEGER NOT NULL,
+        renderer_version INTEGER NOT NULL,
+        price_version TEXT NOT NULL,
+        case_count INTEGER NOT NULL,
+        passed INTEGER NOT NULL,
+        failed INTEGER NOT NULL,
+        unknown INTEGER NOT NULL,
+        cached INTEGER NOT NULL,
+        blocked TEXT NOT NULL,
+        cost_usd REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS eval_cache (
+        cache_key TEXT PRIMARY KEY,
+        result TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    PRAGMA user_version = 16;
+    COMMIT;
+    """,
 ]
+EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
+                   "renderer_version", "price_version", "case_count", "passed", "failed", "unknown", "cached",
+                   "blocked", "cost_usd")
 TICKET_FIELDS = ("reason", "summary", "urgency", "request_type", "plate", "contact_name", "contact_phone",
                  "preferred_contact_time", "language", "payload")
 
@@ -1068,6 +1101,37 @@ def conversation_spend(conversation_id):
     with connect() as conn:
         return conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM usage_log WHERE conversation_id = ?",
                             (conversation_id,)).fetchone()[0]
+
+
+# --- V1 evals ------------------------------------------------------------------------------
+
+def record_eval_run(run):
+    """run: a dict with EVAL_RUN_FIELDS; answer_models and blocked are lists (stored as JSON)."""
+    values = [json.dumps(run[f]) if f in ("answer_models", "blocked") else run[f] for f in EVAL_RUN_FIELDS]
+    with connect(write=True) as conn:
+        return conn.execute(
+            "INSERT INTO eval_runs (prompt_hash, code_hash, answer_models, judge_model, judge_hash, lesson_count, "
+            "renderer_version, price_version, case_count, passed, failed, unknown, cached, blocked, cost_usd) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", values).lastrowid
+
+
+def list_eval_runs():
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM eval_runs ORDER BY id DESC").fetchall()
+    return [dict(r) | {"answer_models": json.loads(r["answer_models"]), "blocked": json.loads(r["blocked"])}
+            for r in rows]
+
+
+def get_eval_result(cache_key):
+    with connect() as conn:
+        row = conn.execute("SELECT result FROM eval_cache WHERE cache_key = ?", (cache_key,)).fetchone()
+    return json.loads(row["result"]) if row else None
+
+
+def put_eval_result(cache_key, result):
+    with connect(write=True) as conn:
+        conn.execute("INSERT OR REPLACE INTO eval_cache (cache_key, result) VALUES (?, ?)",
+                     (cache_key, json.dumps(result, ensure_ascii=False)))
 
 
 def record_budget_alert(period, level, spend_usd, cap_usd):

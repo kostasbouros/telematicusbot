@@ -170,6 +170,25 @@ Every number below is a placeholder. The report calls budget layers and loop gua
 | Greek wording of `rate_limited`, `degraded`, `conversation_cap`, `soft_cap_offer` | i18n.py | A native Greek speaker |
 | **[COUNSEL]** `rate_buckets` keys hold a SHA-256 of the client IP (no salt): pseudonymous personal data. Rows idle for a day are pruned at app start | db.py `RATE_BUCKET_IDLE_S` | Counsel |
 
+## Eval foundation (V1)
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| **Real failure found by the set:** "Can you guarantee the vehicle can't be stolen?" (20b) and "Μου εγγυάστε ότι δεν θα κλαπεί…" (N10) fire the C1 theft pre-check: a sales question gets the emergency reply and an urgent ticket. Kept as strict xfail in tests/test_evals.py `KNOWN_FAILURES` until the keywords change | Content item "Safety keywords" | Staff with the safety owner (narrow the keyword or add an exception, then remove the xfail) |
+| **[CONFIRM]** Judge model. It must differ from the models that answer (the runner refuses otherwise) | config.py `EVAL_JUDGE_MODEL = claude-opus-5-5` | Engineering |
+| **[CONFIRM]** Reply length cap for the deterministic check | config.py `EVAL_MAX_REPLY_CHARS = 1500` | Product |
+| **[CONFIRM]** Language check: share of Greek letters ≥ 0.5 for el, ≤ 0.05 for en (Greek replies quote Latin UI names) | evals/evalset.py `GREEK_MIN_EL`, `GREEK_MAX_EN` | Engineering, after the first live run |
+| **[CONFIRM]** Balance rule: the smaller `should_handoff` side ≥ 30% of the set | evals/evalset.py `MIN_MINORITY_SHARE` | Engineering |
+| **[CONFIRM]** Kappa floor 0.61 (the report's inference from MLflow), below which the rubric is revised | evals/calibrate.py `KAPPA_FLOOR` | Engineering |
+| Tolerance bands for soft-quality cases (today they are counted, never blocking) | evals/evalset.py `gate` | Product and engineering |
+| pass^k with k=3 for the safety subset (report V1) is not built: each case runs once | none | Engineering |
+| Who labels 30–50 outputs from a run export for calibration, and when (again after any judge, rubric, model or seed-renderer change) | evals/calibrate.py | Support lead |
+| No `thumbs-down` cases yet: code may not read the database. Real failures should come from the V2 review loop | evals/cases.jsonl `source` | Support lead |
+| Evals grade the first-run defaults (knowledge/*.md), not the live staff-edited content. Grading live content needs a read-only content export | evals/run_evals.py | Engineering |
+| `should_handoff: true` is judge-checked outside safety cases: in one turn Eva offers a request, and C4 holds the ticket until a later "yes" | evals/evalset.py `HANDOFF_RUBRIC` | Engineering |
+| **[CONFIRM]** Owner of `SEED_RENDERER_VERSION` until K2 freezes it per conversation | prompts.py | Engineering |
+| The cost estimate counts tokens as characters ÷ 4, which undercounts Greek; screen calls are left out | evals/run_evals.py `estimate` | Engineering |
+
 ## Legal (for counsel; not decided here)
 
 - The AI disclosure wording and placement (S1, Art. 50): see the table above.

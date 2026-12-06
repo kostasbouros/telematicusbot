@@ -1,5 +1,5 @@
 # CLAUDE.md
-- Run: `streamlit run app.py` | Tests: `pytest -q` (Anthropic client always mocked) | Live evals: `python evals/run_evals.py` (costs money; ask first)
+- Run: `streamlit run app.py` | Tests: `pytest -q` (Anthropic client always mocked) | Eval estimate: `python evals/run_evals.py` (free) | Live evals: `--yes` (costs money; ask first)
 - Python 3.11+. Deps pinned with minimums in requirements.txt (google-genai, ollama, pypdf, python-docx approved
   2026-12-05). No new deps without asking. Tests mock every model client; conftest pins config.MODELS.
 - Prompt architecture (from Anthropic's customer support guide): system prompt = short IDENTITY only

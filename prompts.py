@@ -7,6 +7,7 @@ from html import escape
 from pathlib import Path
 
 import db
+from guardrails import strip_confirm
 
 KNOWLEDGE_DIR = Path(__file__).parent / "knowledge"
 LANGUAGES = ("el", "en")
@@ -21,6 +22,8 @@ _REPLY_IN = {"el": "Always reply in Greek only, whatever language the customer w
 
 BUSINESS_HOURS = "Business hours"  # the item the handoff banner reads (business_hours_line)
 SAFETY_KEYWORDS = "Safety keywords"  # C1 pre-check list: read by code, never rendered into the seed
+CONFIRM_ITEMS = "Unverified [CONFIRM] items"  # C3 setting (exclude | mark): read by code, never rendered
+_NOT_RENDERED = (SAFETY_KEYWORDS, CONFIRM_ITEMS)
 # (category, [(item title, default file)]): the first-run content, in prompt order.
 DEFAULT_CONTENT = [
     ("General", [("Company & greetings", "greetings_general.md")]),
@@ -29,7 +32,8 @@ DEFAULT_CONTENT = [
     ("Products", []),
     ("Examples", [("Example interactions", "examples.md")]),
     ("Guardrails", [("Guardrails", "guardrails.md"), ("AI identity", "ai_identity.md"),
-                    (SAFETY_KEYWORDS, "safety_keywords.md")]),
+                    (SAFETY_KEYWORDS, "safety_keywords.md"), ("Grounding", "grounding.md"),
+                    (CONFIRM_ITEMS, "confirm_items.md")]),
     ("Escalation policy", [("Tools & escalation", "tools_and_escalation.md"),
                            (BUSINESS_HOURS, "business_hours.md")]),
 ]
@@ -76,12 +80,32 @@ def safety_keywords():
     return item["body"] if item else _default_body("safety_keywords.md")
 
 
+def confirm_mode(content):
+    """The C3 setting frozen in this content: 'exclude' or 'mark'. None when the content has no setting item (older
+    conversations), which renders exactly as before. An unrecognised value means 'exclude'."""
+    item = next((c for c in content if c["title"] == CONFIRM_ITEMS), None)
+    if item is None:
+        return None
+    words = strip_confirm(item["body"]).split()
+    return "mark" if words and words[0].lower() == "mark" else "exclude"
+
+
+def _rendered_body(body, mode):
+    body = body.strip()
+    if mode == "exclude":  # whole lines: a marker can sit inside a sentence that is otherwise stated as fact
+        body = "\n".join(line for line in body.splitlines() if "[CONFIRM" not in line).strip()
+    return body
+
+
 def task_instructions(content):
     """content: [{category, title, body}] in order -> the knowledge part of the first user turn. The safety keyword
-    list is skipped: code reads it before any model call (C1). Older seeds never held it, so they stay identical."""
+    list (C1) and the [CONFIRM] setting (C3) are read by code and skipped; older seeds never held them, so they stay
+    identical. Deterministic: the same content always renders the same bytes."""
+    mode = confirm_mode(content)
+    blocks = ((c, _rendered_body(c["body"], mode)) for c in content if c["title"] not in _NOT_RENDERED)
     return "\n".join(
-        f'<knowledge category="{escape(c["category"])}" title="{escape(c["title"])}">\n{c["body"].strip()}\n</knowledge>'
-        for c in content if c["title"] != SAFETY_KEYWORDS
+        f'<knowledge category="{escape(c["category"])}" title="{escape(c["title"])}">\n{body}\n</knowledge>'
+        for c, body in blocks if body
     )
 
 

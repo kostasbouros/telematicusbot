@@ -55,6 +55,30 @@ def test_edit_adds_revision_and_archive_hides_item(monkeypatch):
     assert not any(c["title"] == "Tracker X1" for c in db.current_content())
 
 
+def test_confirm_setting_is_a_radio_that_adds_a_revision(monkeypatch):
+    from prompts import CONFIRM_ITEMS, confirm_mode
+    item = next(i for i in db.list_items(_category_id("Guardrails")) if i["title"] == CONFIRM_ITEMS)
+    at = _logged_in(monkeypatch)
+    at.selectbox(key="admin_category").set_value(_category_id("Guardrails")).run(timeout=30)
+    at.radio(key=f"confirm_mode_{item['id']}").set_value("mark").run(timeout=30)
+    at.button(key=f"confirm_save_{item['id']}").click().run(timeout=30)
+    assert not at.exception
+    body = db.list_revisions(item["id"])[0]["body"]
+    assert body.startswith("mark\n") and confirm_mode([{"title": CONFIRM_ITEMS, "body": body}]) == "mark"
+
+
+def test_feedback_page_lists_unsupported_figures_until_reviewed(monkeypatch):
+    cid = db.create_conversation("t")
+    db.append_messages(cid, [{"role": "assistant", "content": [{"type": "text", "text": "It costs €89."}]}],
+                       grounding_flags=["€89"])
+    monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
+    at = AppTest.from_file(str(Path(__file__).parent.parent / "pages" / "feedback.py")).run(timeout=30)
+    at.text_input[0].set_value("s3cret").run(timeout=30)
+    assert any("€89" in m.value for m in at.markdown) and any("It costs €89." in t.value for t in at.text)
+    next(b for b in at.button if b.label == "Reviewed").click().run(timeout=30)
+    assert not at.exception and db.list_grounding_flags() == []
+
+
 AUDIT = str(Path(__file__).parent.parent / "pages" / "audit.py")
 
 

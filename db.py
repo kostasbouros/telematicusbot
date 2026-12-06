@@ -180,6 +180,16 @@ MIGRATIONS = [
     PRAGMA user_version = 8;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- C3: JSON list of amounts and durations in a reply that are in neither the seed nor the turn's tool results.
+    -- '[]' = checked, nothing found; NULL = user row, canned reply or older message. content_json is never changed.
+    ALTER TABLE messages ADD COLUMN grounding_flags TEXT;
+    -- When staff marked the flagged reply as reviewed (the review queue in pages/feedback.py).
+    ALTER TABLE messages ADD COLUMN grounding_reviewed_at TEXT;
+    PRAGMA user_version = 9;
+    COMMIT;
+    """,
 ]
 TICKET_FIELDS = ("reason", "summary", "urgency", "request_type", "plate", "contact_name", "contact_phone",
                  "preferred_contact_time", "language", "payload")
@@ -273,20 +283,45 @@ def delete_conversation(conversation_id):
                      (conversation_id,))
 
 
-def append_messages(conversation_id, messages, hidden=False, model=None, safety_category=None):
+def append_messages(conversation_id, messages, hidden=False, model=None, safety_category=None,
+                    grounding_flags=None):
     """Store one turn atomically; returns the id of the last message. `messages` are API-shaped dicts.
-    `model` and `safety_category` (a canned C1 reply) are recorded on assistant rows."""
+    `model`, `safety_category` (a canned C1 reply) and `grounding_flags` (C3, a list) are recorded on assistant
+    rows; the flags go on the turn's last assistant row, the one holding the final reply."""
     last_id = None
+    last_assistant = max((i for i, m in enumerate(messages) if m["role"] == "assistant"), default=None)
+    flags = None if grounding_flags is None else json.dumps(grounding_flags, ensure_ascii=False)
     with connect(write=True) as conn:
-        for m in messages:
+        for i, m in enumerate(messages):
             assistant = m["role"] == "assistant"
             last_id = conn.execute(
-                "INSERT INTO messages (conversation_id, role, content_json, hidden, model, safety_category) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO messages (conversation_id, role, content_json, hidden, model, safety_category, "
+                "grounding_flags) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (conversation_id, m["role"], json.dumps(m["content"]), int(hidden),
-                 model if assistant else None, safety_category if assistant else None),
+                 model if assistant else None, safety_category if assistant else None,
+                 flags if i == last_assistant else None),
             ).lastrowid
     return last_id
+
+
+def list_grounding_flags(limit=100):
+    """C3 review queue: unreviewed replies with amounts or durations not found in the seed or tool results."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT m.id, m.conversation_id, m.content_json, m.model, m.grounding_flags, m.created_at, "
+            "c.language FROM messages m JOIN conversations c ON c.id = m.conversation_id "
+            "WHERE m.grounding_flags IS NOT NULL AND m.grounding_flags != '[]' AND m.grounding_reviewed_at IS NULL "
+            "ORDER BY m.id DESC LIMIT ?", (limit,),
+        ).fetchall()
+    return [dict(r) | {"content": json.loads(r["content_json"]), "grounding_flags": json.loads(r["grounding_flags"])}
+            for r in rows]
+
+
+def mark_grounding_reviewed(message_id):
+    """Takes a flagged reply out of the review queue. Touches review metadata only, never content_json."""
+    with connect(write=True) as conn:
+        conn.execute("UPDATE messages SET grounding_reviewed_at = datetime('now') WHERE id = ? "
+                     "AND grounding_reviewed_at IS NULL", (message_id,))
 
 
 def load_messages(conversation_id):

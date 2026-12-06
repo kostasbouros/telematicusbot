@@ -18,7 +18,8 @@ import providers
 import routing
 import tools
 from guardrails import (filter_competitors, handoff_category, is_unresolved, known_tokens, parse_safety_keywords,
-                        redact_pii, safety_category, screen_input, strip_confirm, strip_confirm_stream, unmask)
+                        redact_pii, safety_category, screen_input, strip_confirm, strip_confirm_stream,
+                        ungrounded_figures, unmask)
 from i18n import TEXT
 from prompts import LANGUAGES, identity, safety_keywords, seed_messages
 
@@ -181,9 +182,9 @@ class ChatBot:
         """What the customer sees: competitor names and [CONFIRM] markers removed, their own details shown."""
         return unmask(strip_confirm(filter_competitors(text)), self.ss.pii)
 
-    def _save(self, title, messages, hidden=False, model=None, safety_category=None):
+    def _save(self, title, messages, hidden=False, model=None, safety_category=None, grounding_flags=None):
         self.last_message_id = db.append_messages(self._conversation_id(title), messages, hidden=hidden, model=model,
-                                                  safety_category=safety_category)
+                                                  safety_category=safety_category, grounding_flags=grounding_flags)
 
     def save_hidden_turn(self, user_input, reply):
         """Record a screened-out exchange. It is stored but never sent to the model."""
@@ -306,9 +307,13 @@ class ChatBot:
         for message in turn:
             if message["role"] == "assistant":
                 message["content"] = [_block_dict(b) for b in message["content"]]
-        self.last_reply = self._display(
-            "\n\n".join(_text_of(m["content"]) for m in turn if m["role"] == "assistant").strip())
-        self._save(text, turn, model=self.last_model)
+        reply = "\n\n".join(_text_of(m["content"]) for m in turn if m["role"] == "assistant").strip()
+        self.last_reply = self._display(reply)
+        # C3: figures with no source are flagged next to the message for staff review; the stored text is unchanged.
+        tool_results = [b["content"] for m in turn if isinstance(m["content"], list) for b in m["content"]
+                        if isinstance(b, dict) and b.get("type") == "tool_result"]
+        flags = ungrounded_figures(reply, [self.ss.messages[0]["content"], *tool_results])
+        self._save(text, turn, model=self.last_model, grounding_flags=flags)
         self._flush_usage(self.ss.conversation_id, self.last_message_id)
         self.ss.last_model = self.last_model
         self.reason = None

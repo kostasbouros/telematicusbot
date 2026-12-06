@@ -240,4 +240,4 @@ def test_parser_ignores_comments_and_blank_terms():
 
 def test_migration_8_applied():
     with db.connect() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) == 8
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) >= 8

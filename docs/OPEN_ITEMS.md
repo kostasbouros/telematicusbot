@@ -47,6 +47,20 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | There is no customer id (no login). The ticket carries the session's conversation ids and the phone and plate typed in this session | chatbot.py `request_human` payload | Product, if login is added |
 | Medical, legal and insurance referral wording (S5) is not part of this change | none | Counsel |
 
+## Grounding contract (C3)
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| Decided 2026-12-06: the default is `exclude` ([CONFIRM] text is left out of the seed). Staff can switch to `mark` in the admin radio; the change reaches new conversations only | Content item "Unverified [CONFIRM] items" (Guardrails, default knowledge/confirm_items.md) | Decided; the knowledge owner may revisit (BEST_PRACTICES K1) |
+| `exclude` drops whole lines. A marker can sit inside a sentence that otherwise reads as fact, and a bare prefix (`EL: [CONFIRM] Ωράριο…`) would read as fact if only the marker were cut. Cost: the answer lines of FAQ 1, 2, 4–8 and 10 leave the seed, sourced text included (for example "median about 5 days") | prompts.py `_rendered_body` | The knowledge owner. The other option is to cut only `[CONFIRM: …]` notes |
+| Hide a flagged reply from the customer? Today: flag and review only. Option: a display filter that, on reload, shows a placeholder with retry and "Talk to a person". The live reply streams before the check runs, so hiding it live would mean buffering the whole reply (no streaming) | not built | Product |
+| The customer's own figures are not a source, so Eva repeating "you paid €50" is flagged (noise in the queue, nothing hidden) | chatbot.py `stream_reply` sources | Product |
+| The check is seed-wide: a figure counts as sourced if it appears anywhere in the knowledge. The English platform manual mentions many durations (24 and 48 hours, 7 and 10 days, 2 weeks), so a reply using those values passes in any context | guardrails.py `ungrounded_figures` | Engineering, if reviews show misses |
+| Only amounts and durations (€, $, %, minutes to years, EL/EN number words up to ten) are checked. Dates ("by 15 March"), bare numbers and unit-less figures in knowledge ("6 for swaps") are not | guardrails.py `_UNITS`, `_NUMBER_WORDS` | Engineering |
+| The live database still has "Give typical timings only as 'usually'" in the "Guardrails" item, which conflicts with the verbatim rule. Default content reaches an existing database only as new items | Content item "Guardrails" | Staff, in the admin page |
+| Greek wording of the "Grounding" item ("Δεν το γνωρίζω") and of the Greek number words and unit stems | knowledge/grounding.md, guardrails.py | A native Greek speaker |
+| Golden cases G1–G4 (price with none in knowledge, "my plan includes Y") are mock-checked in tests only. They have not been judge-graded on a live run | evals/cases.jsonl | Engineering, with an approved live eval run |
+
 ## Legal (for counsel; not decided here)
 
 - The AI disclosure wording and placement (S1, Art. 50): see the table above.

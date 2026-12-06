@@ -9,7 +9,7 @@ import streamlit as st
 
 import db
 import routing
-from prompts import ensure_default_content, task_instructions
+from prompts import CONFIRM_ITEMS, confirm_mode, ensure_default_content, task_instructions
 from staff import require_staff, staff_nav
 from uploads import TYPES, extract_text
 
@@ -48,27 +48,50 @@ def _overview():
 def _item_editor(item, categories):
     status = "" if item["active"] else " · archived"
     with st.expander(f"{item['title']}{status} · updated {item['updated_at']}"):
-        with st.form(f"item_{item['id']}"):
-            title = st.text_input("Title", item["title"])
-            body = st.text_area("Content (markdown)", item["body"], height=360)
-            position_col, category_col = st.columns(2)
-            position = position_col.number_input("Order", value=item["position"], step=1)
-            ids = [c["id"] for c in categories]
-            category_id = category_col.selectbox(
-                "Category", ids, index=ids.index(item["category_id"]),
-                format_func=lambda cid: _category_label(next(c for c in categories if c["id"] == cid)))
-            if st.form_submit_button("Save", type="primary"):
-                if not title.strip() or not body.strip():
-                    st.error("Title and content are required.")
-                else:
-                    db.update_item(item["id"], title=title.strip(), position=int(position), category_id=category_id)
-                    saved = db.add_revision(item["id"], body.strip())
-                    st.session_state.admin_notice = "Saved a new version." if saved else "Saved (content unchanged)."
-                    st.rerun()
+        if item["title"] == CONFIRM_ITEMS:  # a setting read by code: a choice, and no rename that would hide it
+            _confirm_setting(item)
+        else:
+            _item_form(item, categories)
         if st.button("Restore" if not item["active"] else "Archive", key=f"toggle_{item['id']}"):
             db.update_item(item["id"], active=not item["active"])
             st.rerun()
         _history(item)
+
+
+def _confirm_setting(item):
+    """C3: how [CONFIRM] text reaches the prompt. Saving adds a revision whose first line is the choice."""
+    modes = {"exclude": "Leave lines marked [CONFIRM] out of Eva's prompt",
+             "mark": "Send them with the marker; Eva says she will check and offers a colleague"}
+    first, _, rest = item["body"].partition("\n")
+    if "[CONFIRM" in first:
+        st.caption("Not decided yet: the current value is a placeholder (docs/OPEN_ITEMS.md).")
+    choice = st.radio("Unverified [CONFIRM] text", list(modes), index=list(modes).index(confirm_mode([item])),
+                      format_func=modes.get, key=f"confirm_mode_{item['id']}")
+    st.caption("Applies to new conversations. Archiving this item sends [CONFIRM] text with the marker.")
+    if st.button("Save setting", key=f"confirm_save_{item['id']}", type="primary"):
+        saved = db.add_revision(item["id"], f"{choice}\n{rest}".strip())
+        st.session_state.admin_notice = "Saved a new version." if saved else "Saved (setting unchanged)."
+        st.rerun()
+
+
+def _item_form(item, categories):
+    with st.form(f"item_{item['id']}"):
+        title = st.text_input("Title", item["title"])
+        body = st.text_area("Content (markdown)", item["body"], height=360)
+        position_col, category_col = st.columns(2)
+        position = position_col.number_input("Order", value=item["position"], step=1)
+        ids = [c["id"] for c in categories]
+        category_id = category_col.selectbox(
+            "Category", ids, index=ids.index(item["category_id"]),
+            format_func=lambda cid: _category_label(next(c for c in categories if c["id"] == cid)))
+        if st.form_submit_button("Save", type="primary"):
+            if not title.strip() or not body.strip():
+                st.error("Title and content are required.")
+            else:
+                db.update_item(item["id"], title=title.strip(), position=int(position), category_id=category_id)
+                saved = db.add_revision(item["id"], body.strip())
+                st.session_state.admin_notice = "Saved a new version." if saved else "Saved (content unchanged)."
+                st.rerun()
 
 
 def _history(item):

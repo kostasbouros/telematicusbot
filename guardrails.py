@@ -88,6 +88,71 @@ def is_unresolved(reply):
     return bool(_UNRESOLVED.search(_norm(reply)))
 
 
+# C3 grounding check. Patterns match _norm() text, so Greek accents and final sigma do not matter, and a figure is
+# compared as (value, unit): "5 ημέρες" in a Greek reply matches "5 days" in English knowledge.
+# shortcut: amounts and durations only (no dates, no bare numbers); add patterns here when reviews show misses.
+_NUMBER_WORDS = {
+    "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+    "nine": 9, "ten": 10, "ενα": 1, "εναν": 1, "ενασ": 1, "ενοσ": 1, "μια": 1, "μιαν": 1, "μιασ": 1, "δυο": 2, "τρεισ": 3,
+    "τρια": 3, "τεσσερισ": 4, "τεσσερα": 4, "πεντε": 5, "εξι": 6, "επτα": 7, "εφτα": 7, "οκτω": 8, "οχτω": 8,
+    "εννεα": 9, "εννια": 9, "δεκα": 10,
+}
+_UNITS = [  # (unit, pattern); working days before days
+    ("workday", r"(?:working|business) days?|εργασιμ\w*(?:\s+(?:ημερ|μερ)\w*)?"),
+    ("minute", r"min(?:ute)?s?|λεπτ\w*"),
+    ("hour", r"hours?|hrs?|h|ωρ\w*"),
+    ("day", r"days?|ημερ\w*|μερ(?:α|εσ|ων)"),
+    ("week", r"weeks?|εβδομαδ\w*"),
+    ("month", r"months?|μην(?:α|εσ|ων|οσ)"),
+    ("year", r"years?|χρον\w*|ετ(?:οσ|η|ων)"),
+    ("%", r"%|percent|per cent|τοισ εκατο"),
+    ("eur", r"€|eur(?:o|os)?|ευρω"),
+    ("usd", r"\$|usd|dollars?"),
+]
+_NUM = r"\d+(?:[.,]\d+)*"
+_NUM_OR_WORD = rf"(?:{_NUM}|(?:{'|'.join(sorted(_NUMBER_WORDS, key=len, reverse=True))})\b)"
+_UNIT = "|".join(f"(?:{pattern})" for _, pattern in _UNITS)
+_FIGURE = re.compile(rf"(?<![\w.,])({_NUM_OR_WORD})(?:\s*(?:-|–|to|or|εωσ|η)\s*({_NUM_OR_WORD}))?\s*-?\s*({_UNIT})(?!\w)")
+_CURRENCY_FIRST = re.compile(rf"(?<!\w)(€|\$|eur|usd)\s*({_NUM})")
+_THE_HOUR = re.compile(r"\bwithin the hour\b|\bεντοσ τησ ωρασ\b")
+
+
+def _number(token):
+    """'1.500' / '1,500' -> 1500, '1,5' / '1.5' -> 1.5, '1.000,50' -> 1000.5, 'μία' -> 1; None if unreadable."""
+    if token in _NUMBER_WORDS:
+        return _NUMBER_WORDS[token]
+    if "," in token and "." in token:
+        cut = max(token.rfind(","), token.rfind("."))
+        token = re.sub(r"[.,]", "", token[:cut]) + "." + token[cut + 1:]
+    elif re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", token):
+        token = re.sub(r"[.,]", "", token)
+    try:
+        return float(token.replace(",", "."))
+    except ValueError:
+        return None
+
+
+def _figures(text):
+    """[(matched text, value, unit)] for every amount or duration in the text, in reading order."""
+    text = _norm(text)
+    found = [(m.start(), m.group(0), 1.0, "hour") for m in _THE_HOUR.finditer(text)]
+    for m in _FIGURE.finditer(text):
+        unit = next(u for u, pattern in _UNITS if re.fullmatch(pattern, m.group(3)))
+        if unit in ("%", "eur", "usd") and not m.group(1)[0].isdigit():
+            continue  # "a $50 fee" is fifty dollars, not one: _CURRENCY_FIRST reads it
+        found += [(m.start(), m.group(0), _number(n), unit) for n in m.groups()[:2] if n]
+    for m in _CURRENCY_FIRST.finditer(text):
+        found.append((m.start(), m.group(0), _number(m.group(2)), "usd" if m.group(1) in ("$", "usd") else "eur"))
+    return [f[1:] for f in sorted(found, key=lambda f: f[0]) if f[2] is not None]
+
+
+def ungrounded_figures(reply, sources):
+    """C3: the amounts and durations in a reply that appear in none of the sources (the seed text and the turn's tool
+    results), as matched in the reply. Read-only: the caller records the result next to the message, never in it."""
+    known = {(value, unit) for source in sources for _, value, unit in _figures(source)}
+    return list(dict.fromkeys(text for text, value, unit in _figures(reply) if (value, unit) not in known))
+
+
 def parse_safety_keywords(body):
     """Staff-managed list ("category: term, term*" per line, # comments) -> [(category, compiled pattern)] in
     file order. A trailing * makes a term a word prefix; otherwise it must be a whole word or phrase."""

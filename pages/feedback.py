@@ -48,6 +48,24 @@ for item in queue:
             db.dismiss_feedback(item["id"])
             st.rerun()
 
+st.subheader("Unsupported figures")
+st.caption("Replies that state an amount or duration found in neither Eva's knowledge nor a tool result. "
+           "The customer saw the reply as written; nothing here changes it.")
+flagged = db.list_grounding_flags()
+if not flagged:
+    st.caption("Nothing to review.")
+for item in flagged:
+    with st.container(border=True):
+        st.caption(f"Conversation {item['conversation_id']} · {item['language']} · {item['model']} · "
+                   f"{item['created_at']}")
+        st.markdown("**Not in the knowledge:** " + ", ".join(item["grounding_flags"]))
+        reply = item["content"] if isinstance(item["content"], str) else "".join(
+            b.get("text", "") for b in item["content"] if b.get("type") == "text")
+        st.text(reply)  # plain text: model output is never rendered as markdown or HTML here
+        if st.button("Reviewed", key=f"grounding_{item['id']}"):
+            db.mark_grounding_reviewed(item["id"])
+            st.rerun()
+
 st.subheader("Active lessons")
 st.caption("Each new conversation receives these. Retiring one affects new conversations only.")
 for lesson in db.active_lessons():

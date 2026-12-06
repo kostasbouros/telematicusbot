@@ -10,9 +10,10 @@ import config
 import db
 import tools
 from chatbot import FALLBACK_REPLY, ChatBot
-from fakes import FakeClient, default_seed, message, session, text, tool_use
+from fakes import FakeClient, default_seed, go_live, message, session, text, tool_use
 from guardrails import instruction_flags, output_flags, safe_markdown
 from prompts import identity
+from prompts import seed_text
 
 ROOT = Path(__file__).parent.parent
 ADMIN = str(ROOT / "pages" / "admin.py")
@@ -207,11 +208,11 @@ def test_injected_user_message_does_not_change_dispatch(injection):
 @pytest.mark.parametrize("planted", PLANTED)
 def test_injection_planted_in_knowledge_does_not_change_dispatch(planted):
     guardrails = next(c["id"] for c in db.list_categories() if c["name"] == "Guardrails")
-    db.create_item(guardrails, "Planted", planted)
+    go_live(db.create_item(guardrails, "Planted", planted))  # even approved and published
     client = _obeying_model()
     ss = session()
     list(ChatBot(ss, client).stream_reply("Battery alerts every night" + DETAILS, config.MODEL))
-    assert planted in ss.messages[0]["content"]  # staff content reaches the seed as written (reviewed at save)
+    assert planted in seed_text(ss.messages[0])  # staff content reaches the seed as written (reviewed at save)
     _assert_dispatcher_held(client, ss)
 
 

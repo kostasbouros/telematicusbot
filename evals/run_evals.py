@@ -43,9 +43,17 @@ def _db(path):
         config.DB_PATH = previous
 
 
+def _workdb():
+    """A fresh temporary database with the first-run defaults (knowledge/*.md); never the app database."""
+    config.DB_PATH = str(Path(tempfile.mkdtemp()) / "evals-work.db")
+    db.init_db()
+    ensure_default_content()
+
+
 def _seed():
+    """(seed, lesson ids): what a new conversation in the current database gets."""
     lessons = db.active_lessons()
-    return seed_messages(db.current_content(), [lesson["text"] for lesson in lessons]), len(lessons)
+    return seed_messages(db.current_content(), [lesson["text"] for lesson in lessons]), [x["id"] for x in lessons]
 
 
 def answer(case, client=None):
@@ -93,7 +101,7 @@ def run(cases, answer_client=None, judge_client=None, store=None):
         raise ValueError("EVAL_JUDGE_MODEL must differ from the models that answer (FAST_MODEL, MODEL).")
     with _db(store):
         db.init_db()
-    seed, lesson_count = _seed()
+    seed, lesson_ids = _seed()
     hashes = dict(prompt=prompt_hash(seed), code=code_hash(), answer_models=[config.FAST_MODEL, config.MODEL],
                   judge=judge_hash(config.EVAL_JUDGE_MODEL))
     results, cost, cached, clients = [], 0.0, 0, {"judge": judge_client}
@@ -114,18 +122,18 @@ def run(cases, answer_client=None, judge_client=None, store=None):
         failures = check_reply(case, result["reply"], result["tool_calls"], result["ticket_opened"], [str(seed)])
         failures += [f"answer error: {result['error']}"] if result.get("error") else []
         results.append({"case": case, "failures": failures} | result)
-    return _record(results, hashes, lesson_count, cached, cost, store)
+    return _record(results, hashes, lesson_ids, cached, cost, store)
 
 
-def _record(results, hashes, lesson_count, cached, cost, store):
+def _record(results, hashes, lesson_ids, cached, cost, store):
     clean = [r for r in results if not r["failures"]]
     blocked = gate(results)
     row = dict(prompt_hash=hashes["prompt"], code_hash=hashes["code"], answer_models=hashes["answer_models"],
-               judge_model=config.EVAL_JUDGE_MODEL, judge_hash=hashes["judge"], lesson_count=lesson_count,
+               judge_model=config.EVAL_JUDGE_MODEL, judge_hash=hashes["judge"], lesson_count=len(lesson_ids),
                renderer_version=SEED_RENDERER_VERSION, price_version=config.PRICE_VERSION, case_count=len(results),
                passed=sum(r["verdict"] == "pass" for r in clean), unknown=sum(r["verdict"] == "unknown" for r in clean),
                failed=sum(1 for r in results if r["failures"] or r["verdict"] == "fail"), cached=cached,
-               blocked=blocked, cost_usd=round(cost, 6))
+               blocked=blocked, cost_usd=round(cost, 6), lesson_ids=lesson_ids)
     with _db(store):
         run_id = db.record_eval_run(row)
     return {"id": run_id, "results": results} | row
@@ -172,9 +180,7 @@ def main(argv=None):
     if errors:
         print("\n".join(errors))
         return 2
-    config.DB_PATH = str(Path(tempfile.mkdtemp()) / "evals-work.db")  # fresh defaults, never the app database
-    db.init_db()
-    ensure_default_content()
+    _workdb()
     total, lines = estimate(cases, _seed()[0])
     print("\n".join(lines))
     if "--yes" not in args:

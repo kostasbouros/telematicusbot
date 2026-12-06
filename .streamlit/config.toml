@@ -12,10 +12,13 @@ gatherUsageStats = false
 
 [theme]
 base = "light"
-primaryColor = "#2563EB"          # Telematix tracking blue
-backgroundColor = "#F8FAFC"
-secondaryBackgroundColor = "#EEF2F7"
-textColor = "#0F172A"
-borderColor = "#E2E8F0"
-baseRadius = "large"
+# G4S Telematix site palette (g4stelematix.com). #D7141C is the site's red darkened for 5:1 contrast with white text.
+primaryColor = "#D7141C"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F3F3F3"
+textColor = "#242323"
+borderColor = "#E8E6E6"
+# Poppins is the site's UI font. Loaded from Google Fonts by the visitor's browser; falls back to the default if blocked.
+font = "Poppins:https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap"
+baseRadius = "full"
 showWidgetBorder = true

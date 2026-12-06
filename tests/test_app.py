@@ -273,3 +273,54 @@ def test_end_chat_with_a_ticket_open_is_escalated_without_the_question(monkeypat
     cid = at.session_state.conversation_id
     next(b for b in at.sidebar.button if b.label == TEXT["el"]["end_chat"]).click().run(timeout=30)
     assert not at.exception and db.get_conversation(cid)["outcome"] == "escalated"
+
+
+def _fill(at, **values):
+    for key, value in values.items():
+        (at.text_area if key == "message" else at.text_input)(key=f"form_{key}").set_value(value)
+
+
+def _submit(at):
+    next(b for b in at.button if b.label == TEXT["en"]["send_request"]).click().run(timeout=30)
+
+
+def test_support_form_opens_one_ticket_with_the_typed_contact_details(monkeypatch):
+    client = _fake(monkeypatch)
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    assert at.expander[0].label == TEXT["en"]["form_title"]
+    _fill(at, name="Maria K", phone="+30 691 234 5678", plate="IKX-1234", time="after 5pm",
+          message="Tracker stopped. Call me on 6912345678")
+    _submit(at)
+    assert not at.exception and client.calls == []
+    ticket = db.list_tickets()[0]
+    assert (ticket["contact_name"], ticket["contact_phone"], ticket["plate"], ticket["preferred_contact_time"]) == \
+        ("Maria K", "+30 691 234 5678", "IKX-1234", "after 5pm")
+    assert "6912345678" not in ticket["summary"] + ticket["payload"] and "[PHONE]" in ticket["summary"]
+    assert db.get_conversation(at.session_state.conversation_id)["handoff_reason"] == "customer_form"
+    assert "REQ-1" in at.info[0].value and len(at.expander) == 0  # the banner replaces the form
+    assert len(db.list_tickets()) == 1
+
+
+def test_support_form_rejects_a_bad_phone_and_creates_nothing():
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    _fill(at, phone="call me", message="hello")
+    _submit(at)
+    assert [e.value for e in at.error] == [TEXT["en"]["form_phone_invalid"]] and db.list_tickets() == []
+
+
+def test_feedback_form_saves_the_rating_on_submit(monkeypatch):
+    _fake(monkeypatch, message(text("S")), message(text("Hello!")))
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    at.chat_input[0].set_value("Hi").run(timeout=30)
+    cid = at.session_state.conversation_id
+    at.sidebar.feedback(key=f"rating_{cid}").set_value(1)
+    at.sidebar.text_input(key=f"rating_{cid}_comment").set_value("fast")
+    next(b for b in at.sidebar.button if b.label == TEXT["en"]["send_feedback"]).click().run(timeout=30)
+    assert not at.exception
+    assert [(r["value"], r["comment"]) for r in db.list_ratings()] == [(1, "fast")]

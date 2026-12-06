@@ -10,6 +10,16 @@ TEXT = {
                        "δημιουργούνται αυτόματα και μπορεί να περιέχουν λάθη. Μπορείτε να ζητήσετε συνάδελφο "
                        "οποιαδήποτε στιγμή."),
         "disclosure_label": "Ενημέρωση: συνομιλία με τεχνητή νοημοσύνη",
+        # Support form + feedback form. [CONFIRM] Greek wording, docs/OPEN_ITEMS.md
+        "form_title": "Αίτημα επικοινωνίας με συνάδελφο",
+        "form_name": "Ονοματεπώνυμο (προαιρετικό)",
+        "form_phone": "Τηλέφωνο",
+        "form_plate": "Πινακίδα (προαιρετικό)",
+        "form_time": "Ώρα επικοινωνίας (προαιρετικό)",
+        "form_message": "Πώς μπορούμε να βοηθήσουμε; (προαιρετικό)",
+        "send_request": "Αποστολή αιτήματος",
+        "form_phone_invalid": "Γράψτε έναν έγκυρο αριθμό τηλεφώνου, ώστε να σας καλέσει συνάδελφος.",
+        "send_feedback": "Αποστολή σχολίων",
         "talk_to_person": "Μιλήστε με άνθρωπο",
         "talk_to_person_help": "Ανοίγει αίτημα για να σας καλέσει συνάδελφος, χωρίς τεχνητή νοημοσύνη.",
         "offer_human": "Δεν μπόρεσα να βρω απάντηση. Θέλετε να αναλάβει συνάδελφος; Πατήστε «Μιλήστε με άνθρωπο».",
@@ -73,6 +83,16 @@ TEXT = {
         "disclosure": ("You are chatting with Eva, an artificial intelligence system, not a person. Replies are "
                        "generated automatically and may contain mistakes. You can ask for a colleague at any time."),
         "disclosure_label": "Notice: you are chatting with an AI",
+        # Support form + feedback form. [CONFIRM] wording, docs/OPEN_ITEMS.md
+        "form_title": "Request a call from a colleague",
+        "form_name": "Full name (optional)",
+        "form_phone": "Phone",
+        "form_plate": "Plate (optional)",
+        "form_time": "Best time to call (optional)",
+        "form_message": "How can we help? (optional)",
+        "send_request": "Send request",
+        "form_phone_invalid": "Enter a valid phone number so a colleague can call you.",
+        "send_feedback": "Send feedback",
         "talk_to_person": "Talk to a person",
         "talk_to_person_help": "Opens a request for a colleague to call you. No AI involved.",
         "offer_human": "I couldn't find an answer. Would you like a colleague to take over? Press “Talk to a person”.",

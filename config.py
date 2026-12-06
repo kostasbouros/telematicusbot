@@ -54,6 +54,17 @@ STAFF_VIEWERS = {e.strip().lower() for e in _env("STAFF_VIEWERS", "").split(",")
 STAFF_IDLE_MINUTES = float(_env("STAFF_IDLE_MINUTES", "30"))  # [CONFIRM] docs/OPEN_ITEMS.md
 # C4: tickets the model may open in one conversation (code-triggered safety tickets are not limited). [CONFIRM]
 MAX_TICKETS_PER_CONVERSATION = int(_env("MAX_TICKETS_PER_CONVERSATION", "3"))
+# K1: an author may not approve their own content version. An env setting, not an admin toggle, so an editor cannot
+# switch it off to approve their own text. Off by default: with one editor it could never pass. [CONFIRM]
+CONTENT_TWO_PERSON = _bool("CONTENT_TWO_PERSON", False)
+CONTENT_EXPIRY_WARN_DAYS = int(_env("CONTENT_EXPIRY_WARN_DAYS", "14"))  # admin expiry queue window. [CONFIRM]
+# V3 lessons (db.activate_lesson, lessons.py). Hard caps: retire one to add one. [CONFIRM] docs/OPEN_ITEMS.md,
+# except the 90-day review-by date, which was specified.
+LESSON_MAX_ACTIVE = int(_env("LESSON_MAX_ACTIVE", "5"))
+LESSON_MAX_TOKENS = int(_env("LESSON_MAX_TOKENS", "400"))  # estimated tokens (routing.estimate_tokens), all active
+LESSON_REVIEW_DAYS = int(_env("LESSON_REVIEW_DAYS", "90"))  # then it leaves new chats; re-propose to keep it
+LESSON_MAX_CHARS = int(_env("LESSON_MAX_CHARS", "500"))
+LESSON_VERBATIM_WORDS = int(_env("LESSON_VERBATIM_WORDS", "8"))  # a run this long copied from the customer is refused
 
 # --- Model registry: routing.rank() picks the cheapest enabled model that is capable enough (tier) and whose
 # context fits the prompt. Prices are USD per million tokens; each call's cost is frozen into usage_log.

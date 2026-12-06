@@ -19,6 +19,14 @@ def fresh_db(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "STAFF_VIEWERS", set())
     monkeypatch.setattr(config, "STAFF_IDLE_MINUTES", 30.0)
     monkeypatch.setattr(config, "MAX_TICKETS_PER_CONVERSATION", 3)
+    monkeypatch.setattr(config, "CONTENT_TWO_PERSON", False)  # K1: tests that need the rule switch it on
+    monkeypatch.setattr(config, "CONTENT_EXPIRY_WARN_DAYS", 14)
+    # V3 lessons: the defaults, whatever .env says.
+    monkeypatch.setattr(config, "LESSON_MAX_ACTIVE", 5)
+    monkeypatch.setattr(config, "LESSON_MAX_TOKENS", 400)
+    monkeypatch.setattr(config, "LESSON_REVIEW_DAYS", 90)
+    monkeypatch.setattr(config, "LESSON_MAX_CHARS", 500)
+    monkeypatch.setattr(config, "LESSON_VERBATIM_WORDS", 8)
     # O3: no caps and generous rate limits unless a test sets them; per-tier output and effort pinned.
     for name in ("DAILY_BUDGET_USD", "MONTHLY_BUDGET_USD", "CONVERSATION_SOFT_CAP_USD", "CONVERSATION_HARD_CAP_USD"):
         monkeypatch.setattr(config, name, None)

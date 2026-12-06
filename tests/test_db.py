@@ -6,6 +6,7 @@ import pytest
 from pathlib import Path
 
 import db
+from fakes import live_lesson
 
 
 def _tables():
@@ -75,7 +76,8 @@ def test_cascade_delete_keeps_lessons():
     db.create_ticket(cid, "escalation", {"reason": "r", "summary": "s", "urgency": "low"})
     db.save_rating(cid, 1, "great")
     db.save_feedback(message_id, cid, "q", "hi", "m", -1, "wrong")
-    lesson_id = db.approve_feedback(db.list_feedback("new")[0]["id"], "Do better.")
+    lesson_id = live_lesson("Do better.", feedback_id=db.list_feedback("new")[0]["id"])
+    assert db.list_lessons()[0]["source_conversation_id"] == cid
     with db.connect(write=True) as conn:  # retention purge is the only hard delete
         conn.execute("UPDATE conversations SET created_at = datetime('now', '-100 days') WHERE id = ?", (cid,))
     db.purge_older_than(90)
@@ -84,6 +86,7 @@ def test_cascade_delete_keeps_lessons():
                       "SELECT COUNT(*) FROM ratings", "SELECT COUNT(*) FROM feedback"):
             assert conn.execute(query).fetchone()[0] == 0
     assert db.active_lessons() == [{"id": lesson_id, "text": "Do better."}]
+    assert db.list_lessons()[0]["source_conversation_id"] is None  # SET NULL: the lesson outlives its source chat
 
 
 def test_migration_from_version_1(tmp_path, monkeypatch):
@@ -126,8 +129,9 @@ def test_feedback_upsert_and_lessons_by_ids():
     db.save_feedback(mid, cid, "q", "a", "m", -1, "actually wrong")
     assert [(f["value"], f["comment"]) for f in db.list_feedback("new")] == [(-1, "actually wrong")]
     fid = db.list_feedback("new")[0]["id"]
-    first = db.approve_feedback(fid, "one")
-    second = db.approve_feedback(fid, "two")
+    first = db.propose_lesson("one", "a@example.com", 1, feedback_id=fid)
+    second = db.propose_lesson("two", "a@example.com", 1)
+    assert db.get_feedback(fid)["status"] == "approved"  # handled: out of the review queue
     assert db.get_conversation(cid)["lesson_ids"] == [2, 1]
     assert db.lessons_by_ids([second, first]) == ["two", "one"]
 

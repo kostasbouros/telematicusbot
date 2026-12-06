@@ -4,8 +4,9 @@ from types import SimpleNamespace
 import config
 import db
 from chatbot import ChatBot
-from fakes import FakeClient, default_seed, message, session, text, thinking, tool_use
+from fakes import FakeClient, default_seed, live_lesson, message, session, text, thinking, tool_use
 from prompts import task_instructions
+from prompts import seed_text
 
 REQUEST = {"request_type": "no_communication", "plate": "[PLATE_1]", "summary": "Unit not updating since Monday",
            "contact_name": "Maria", "contact_phone": "[PHONE_1]", "preferred_contact_time": "after 5pm",
@@ -87,13 +88,14 @@ def test_feedback_becomes_lesson_for_new_conversations_only():
     db.save_feedback(bot.last_message_id, old_id, "Do you sell dashcams?", "We sell dashcams.", config.FAST_MODEL,
                      -1, "We do not sell dashcams")
     item = db.list_feedback("new")[0]
-    db.approve_feedback(item["id"], "We do not sell dashcams; say so and pass the lead to Sales.")
+    live_lesson("We do not sell dashcams; say so and pass the lead to Sales.", feedback_id=item["id"])
     assert db.list_feedback("new") == []
     assert db.accuracy_stats() == [{"model": config.FAST_MODEL, "ratings": 1, "up": 0, "accuracy": 0.0}]
 
     new = session()
     ChatBot(new, FakeClient())
-    assert "<approved_lessons>\n- We do not sell dashcams" in new.messages[0]["content"]
+    assert "<approved_lessons>\n" in seed_text(new.messages[0])
+    assert "\n- We do not sell dashcams" in seed_text(new.messages[0])
 
     resumed = session()  # the old conversation keeps the seed it started with
     ChatBot(resumed, FakeClient()).load_conversation(old_id)
@@ -101,17 +103,17 @@ def test_feedback_becomes_lesson_for_new_conversations_only():
 
 
 def test_lessons_frozen_per_conversation_even_after_retire():
-    lesson_id = db.approve_feedback(_feedback_id(), "Always offer a training session.")
+    lesson_id = live_lesson("Always offer a training session.", feedback_id=_feedback_id())
     ss = session()
     ChatBot(ss, FakeClient(message(text("ok")))).process_user_input("hi")
-    db.retire_lesson(lesson_id)
+    db.retire_lesson(lesson_id, "approver@example.com")
 
     resumed = session()
     ChatBot(resumed, FakeClient()).load_conversation(ss.conversation_id)
     assert resumed.messages == ss.messages
     new = session()
     ChatBot(new, FakeClient())
-    assert "Always offer a training" not in new.messages[0]["content"]
+    assert "Always offer a training" not in seed_text(new.messages[0])
 
 
 def _feedback_id():

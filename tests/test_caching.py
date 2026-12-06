@@ -1,0 +1,151 @@
+"""K2 cache-friendly seed (renderer v2) and the K4 first step (source ids per reply). Every model client is mocked."""
+import hashlib
+import json
+import re
+
+import chatbot
+import config
+import db
+import providers
+from chatbot import ChatBot
+from fakes import FakeClient, message, session, text
+from guardrails import source_ids, strip_confirm_stream, strip_markers
+from prompts import SEED_RENDERER_VERSION, identity, seed_messages, seed_text
+
+
+def _sha(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def _content():
+    return db.current_content()
+
+
+def _chat(reply, lang="el"):
+    ss = session()
+    ss.lang = lang
+    client = FakeClient(message(text(reply)))
+    bot = ChatBot(ss, client)
+    shown = bot.process_user_input("hi")
+    return ss, client, shown
+
+
+def _reply_row(conversation_id):
+    with db.connect() as conn:
+        return dict(conn.execute("SELECT * FROM messages WHERE conversation_id = ? AND role = 'assistant' "
+                                 "ORDER BY id DESC LIMIT 1", (conversation_id,)).fetchone())
+
+
+# --- K2: ordering, breakpoints, determinism ---------------------------------------------------------------
+
+def test_same_revision_ids_render_byte_identically():
+    ids = [c["revision_id"] for c in _content()]
+    for version in (1, 2):
+        first = seed_messages(db.content_by_revision_ids(ids), ["A lesson."], version)
+        second = seed_messages(db.content_by_revision_ids(ids), ["A lesson."], version)
+        assert _sha(first) == _sha(second)
+
+
+def test_knowledge_precedes_lessons_and_carries_breakpoint_1():
+    seed = seed_messages(_content(), ["Never promise dates."], 2)
+    knowledge, lessons = seed[0]["content"]
+    assert knowledge["text"].startswith("<knowledge id=\"r") and knowledge["cache_control"] == {"type": "ephemeral"}
+    assert "cache_control" not in lessons and "<approved_lessons>" in lessons["text"]
+    assert "<approved_lessons>" not in knowledge["text"]  # a lesson edit leaves the cached knowledge intact
+    assert seed[1]["content"][0]["text"] == "Understood"
+    assert len(seed_messages(_content(), [], 2)[0]["content"]) == 1  # no empty lessons block
+
+
+_DYNAMIC = re.compile(r"\d{4}-\d{2}-\d{2}|\d{2}:\d{2}:\d{2}|[0-9a-f]{8}-[0-9a-f]{4}-|[0-9a-f]{16,}|toolu_|req_",
+                      re.IGNORECASE)
+
+
+def test_no_date_or_dynamic_id_before_breakpoint_1():
+    knowledge = seed_messages(_content(), ["x"], 2)[0]["content"][0]["text"]
+    for lang in ("el", "en"):
+        prefix = json.dumps(config.TOOLS, ensure_ascii=False) + identity(lang) + knowledge
+        assert _DYNAMIC.findall(prefix) == []
+    assert re.search(r'<knowledge id="r\d+"', knowledge)  # frozen revision ids are the only ids allowed
+
+
+def test_tool_order_is_fixed():
+    # Changing tools invalidates every cached prefix: reorder only on purpose, with a renderer bump.
+    assert [t["name"] for t in config.TOOLS] == ["create_support_request", "escalate_to_human"]
+
+
+def test_anthropic_request_places_cache_control_and_holds_settings_constant():
+    ss = session()
+    client = FakeClient(message(text("One [sources: none]")), message(text("Two [sources: none]")))
+    bot = ChatBot(ss, client)
+    bot.process_user_input("first")
+    bot.process_user_input("second")
+    first, second = client.calls
+    assert first["messages"][0]["content"][0]["cache_control"] == {"type": "ephemeral"}
+    assert first["cache_control"] == {"type": "ephemeral"}
+    for key in ("tools", "system", "thinking", "betas", "cache_control"):
+        assert first[key] == second[key]
+    assert first["messages"][:2] == second["messages"][:2]
+    assert not {"tool_choice", "citations"} & (set(first) | set(second))
+
+
+def test_gemini_and_ollama_get_no_cache_control():
+    seed = seed_messages(_content(), ["A lesson."], 2) + [{"role": "user", "content": "hi"}]
+    assert "cache_control" not in json.dumps(providers.to_ollama(seed, identity("el")), ensure_ascii=False)
+    assert "cache_control" not in repr(providers.to_gemini(seed))
+    assert "A lesson." in providers.to_ollama(seed, identity("el"))[1]["content"]
+
+
+def test_old_v1_conversation_keeps_its_seed_hash():
+    content = _content()
+    ids = [c["revision_id"] for c in content]
+    cid = db.create_conversation("old", [], ids, "el", seed_renderer_version=1)
+    v1 = seed_messages(db.content_by_revision_ids(ids), [], 1)
+    assert SEED_RENDERER_VERSION == 3 and isinstance(v1[0]["content"], str)
+    resumed = session()
+    ChatBot(resumed, FakeClient()).load_conversation(cid)
+    assert _sha(resumed.messages[:2]) == _sha(v1)
+
+
+# --- K4: source ids per reply --------------------------------------------------------------------------
+
+def test_reply_stores_named_ids_verbatim_and_hides_the_marker():
+    rid = _content()[0]["revision_id"]
+    reply = f"Open 9 to 5. [sources: r{rid}, r999999]"
+    ss, client, shown = _chat(reply)
+    row = _reply_row(ss.conversation_id)
+    assert json.loads(row["content_json"]) == [{"type": "text", "text": reply}]  # stored as sent
+    assert shown == "Open 9 to 5." and "[sources" not in shown
+    assert json.loads(row["source_ids"]) == [rid]  # the unknown id is dropped
+    assert chatbot.NO_SOURCE not in json.loads(row["grounding_flags"])
+
+
+def test_reply_without_an_id_goes_to_the_review_queue():
+    ss, _, _ = _chat("Hello! [sources: none]")
+    row = _reply_row(ss.conversation_id)
+    assert json.loads(row["source_ids"]) == []
+    assert [(q["id"], q["grounding_flags"]) for q in db.list_grounding_flags()] == [(row["id"], [chatbot.NO_SOURCE])]
+
+
+def test_v1_conversation_is_never_flagged_for_a_missing_id():
+    ids = [c["revision_id"] for c in _content()]
+    cid = db.create_conversation("old", [], ids, "el", seed_renderer_version=1)
+    ss = session()
+    bot = ChatBot(ss, FakeClient(message(text("Hello"))))
+    bot.load_conversation(cid)
+    bot.process_user_input("hi")
+    assert chatbot.NO_SOURCE not in json.loads(_reply_row(cid)["grounding_flags"])
+
+
+def test_marker_split_across_stream_chunks_is_stripped():
+    chunks = ["Open 9 to 5.", "\n\n[sour", "ces: r1", "2]"]
+    assert "".join(strip_confirm_stream(chunks, strip_markers)) == "Open 9 to 5."
+    assert source_ids("x [sources: r12, r40] y") == [12, 40] and source_ids("[sources: none]") == []
+    assert strip_markers("A **[CONFIRM: x]** b [Sources: r3]") == "A b"
+
+
+def test_migration_19_adds_only_source_ids():
+    with db.connect() as conn:
+        columns = {r["name"] for r in conn.execute("PRAGMA table_info(messages)")}
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) >= 19
+    assert "source_ids" in columns
+    assert "source_ids" in db.MIGRATIONS[18] and db.MIGRATIONS[18].count("ALTER TABLE") == 1

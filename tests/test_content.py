@@ -4,8 +4,9 @@ import pytest
 import config
 import db
 from chatbot import FALLBACK_REPLY, ChatBot
-from fakes import FakeClient, default_seed, message, session, text
+from fakes import FakeClient, default_seed, go_live, message, session, text
 from prompts import DEFAULT_CONTENT, KNOWLEDGE_DIR, ensure_default_content, identity, seed_messages
+from prompts import seed_text
 
 
 def _category(name):
@@ -42,6 +43,8 @@ def test_categories_items_and_revisions():
     assert db.add_revision(item, "Battery backup 8h.") is None  # unchanged: no new revision
     second = db.add_revision(item, "Battery backup 12h.")
     assert [r["id"] for r in db.list_revisions(item)][0] == second and len(db.list_revisions(item)) == 2
+    assert not any(c["title"] == "Tracker X1" for c in db.current_content())  # drafts are not live
+    go_live(item)
     assert any(c["body"] == "Battery backup 12h." for c in db.current_content())
 
     db.update_item(item, active=False)
@@ -84,22 +87,23 @@ def test_seed_built_from_content_and_frozen_per_conversation():
     client = FakeClient(message(text("ok")))
     ChatBot(ss, client).process_user_input("hi")
     assert client.calls[0]["messages"][:2] == default_seed()
-    assert '<knowledge category="Guardrails" title="Guardrails">' in ss.messages[0]["content"]
+    assert 'category="Guardrails" title="Guardrails">' in seed_text(ss.messages[0])
 
     item = db.list_items(_category("FAQ")["id"])[0]["id"]
     db.add_revision(item, "Edited FAQ: we now open on Saturdays.")
-    db.create_item(_category("Products")["id"], "Dashcam D2", "We sell the D2 dashcam.")
+    go_live(item)
+    go_live(db.create_item(_category("Products")["id"], "Dashcam D2", "We sell the D2 dashcam."))
 
     resumed = session()  # the old conversation keeps exactly what it started with
     ChatBot(resumed, FakeClient()).load_conversation(ss.conversation_id)
     assert resumed.messages == ss.messages
     new = session()
     ChatBot(new, FakeClient())
-    assert "Saturdays" in new.messages[0]["content"] and "D2 dashcam" in new.messages[0]["content"]
+    assert "Saturdays" in seed_text(new.messages[0]) and "D2 dashcam" in seed_text(new.messages[0])
 
 
 def test_seed_is_never_empty():
-    assert seed_messages([])[0]["content"].strip()
+    assert seed_text(seed_messages([])[0]).strip()
 
 
 def test_session_history_and_language_saved_with_conversation():

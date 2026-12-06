@@ -3,11 +3,12 @@ import json
 
 import pytest
 
+import chatbot
 import db
 from chatbot import ChatBot
-from fakes import FakeClient, default_seed, message, session, text, tool_use
+from fakes import FakeClient, default_seed, go_live, message, session, text, tool_use
 from guardrails import ungrounded_figures
-from prompts import CONFIRM_ITEMS, confirm_mode, seed_messages, task_instructions
+from prompts import CONFIRM_ITEMS, confirm_mode, seed_messages, seed_text, task_instructions
 
 # Amounts and durations that are nowhere in the default knowledge (EL and EN): each must be flagged.
 INVENTED = [
@@ -48,7 +49,7 @@ GROUNDED = [
 
 
 def _seed():
-    return default_seed()[0]["content"]
+    return seed_text(default_seed()[0])
 
 
 @pytest.mark.parametrize("reply", INVENTED)
@@ -78,7 +79,8 @@ def test_number_formats_and_ranges():
 def _content(mode):
     body = "Answer: tickets close in 2 days. [CONFIRM: exact time]\nHand off: always."
     setting = [] if mode is None else [{"category": "Guardrails", "title": CONFIRM_ITEMS, "body": mode}]
-    return [{"category": "FAQ", "title": "FAQ", "body": body}] + setting
+    return [{"revision_id": 1, "category": "FAQ", "title": "FAQ", "body": body}] + [
+        s | {"revision_id": 2} for s in setting]
 
 
 def test_confirm_setting_excludes_or_marks_and_is_deterministic():
@@ -107,12 +109,13 @@ def test_resumed_chat_keeps_its_seed_after_the_setting_changes():
     ss = session()
     ChatBot(ss, FakeClient(message(text("ok")))).process_user_input("hi")
     db.add_revision(_setting_item()["id"], "mark")
+    go_live(_setting_item()["id"])
     resumed = session()
     ChatBot(resumed, FakeClient()).load_conversation(ss.conversation_id)
-    assert resumed.messages[0] == ss.messages[0] and "[CONFIRM" not in ss.messages[0]["content"]
+    assert resumed.messages[0] == ss.messages[0] and "[CONFIRM" not in seed_text(ss.messages[0])
     new = session()
     ChatBot(new, FakeClient())
-    assert "[CONFIRM" in new.messages[0]["content"]
+    assert "[CONFIRM" in seed_text(new.messages[0])
 
 
 # --- the flag on the stored message ------------------------------------------------------------
@@ -123,8 +126,9 @@ def _stored(conversation_id):
 
 def _flags(message_id):
     with db.connect() as conn:
-        return json.loads(conn.execute("SELECT grounding_flags FROM messages WHERE id = ?",
-                                       (message_id,)).fetchone()[0])
+        flags = json.loads(conn.execute("SELECT grounding_flags FROM messages WHERE id = ?",
+                                        (message_id,)).fetchone()[0])
+    return [f for f in flags if f != chatbot.NO_SOURCE]  # C3 figures only; K4 has its own tests (test_caching)
 
 
 def test_flag_never_alters_stored_text():
@@ -161,7 +165,8 @@ def test_user_rows_and_canned_replies_carry_no_flag():
     ChatBot(ss, FakeClient(message(text("ok")))).process_user_input("I paid €50")
     with db.connect() as conn:
         rows = conn.execute("SELECT role, grounding_flags FROM messages ORDER BY id").fetchall()
-    assert [(r["role"], r["grounding_flags"]) for r in rows] == [("user", None), ("assistant", "[]")]
+    assert [(r["role"], r["grounding_flags"]) for r in rows] == [("user", None),
+                                                                  ("assistant", json.dumps([chatbot.NO_SOURCE]))]
 
 
 # --- golden cases (evals/cases.jsonl G1-G4), mock-graded: scripted replies, no model is called --------

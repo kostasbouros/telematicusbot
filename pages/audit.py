@@ -7,6 +7,7 @@ A customer's delete is a soft delete, not erasure: the "Erasure request" section
 import csv
 import io
 import json
+import statistics
 from datetime import datetime, timedelta, timezone
 
 import streamlit as st
@@ -50,8 +51,7 @@ def _summary(start, end):
     st.bar_chart([{"day": day} | models for day, models in days.items()], x="day", y_label="USD")
 
 
-def _csv(start, end):
-    rows = db.usage_rows(start, end)
+def _csv(rows, start, end):
     if not rows:
         return
     out = io.StringIO()
@@ -115,6 +115,38 @@ def _thinking(start, end):
                "Visible output is estimated at about 4 characters per token, so small gaps are noise.")
 
 
+def _p(values, q):
+    """Median (q=None) or p95 of the non-NULL values; None with fewer than 2."""
+    values = [v for v in values if v is not None]
+    if len(values) < 2:
+        return None
+    return round(statistics.median(values) if q is None else statistics.quantiles(values, n=20)[-1])
+
+
+def _health(rows):
+    """O1/O2 trace columns per model: failures, retries, escalations, latency, cache reads."""
+    if not rows:
+        return
+    st.subheader("Reliability")
+    by_model = {}
+    for r in rows:
+        by_model.setdefault(r["model"], []).append(r)
+    table = []
+    for model, rs in by_model.items():
+        fresh = sum(r["input_tokens"] or 0 for r in rs)
+        cached = sum(r["cache_read_tokens"] or 0 for r in rs)
+        table.append({"Model": model, "Calls": len(rs),
+                      "Errors": sum(r["status"] in ("error", "cancelled", "loop_guard") for r in rs),
+                      "Partial": sum(r["status"] == "partial" for r in rs),
+                      "Retries": sum((r["attempt_no"] or 0) > 1 for r in rs),
+                      "Escalated": sum(bool(r["escalated_from"]) for r in rs),
+                      "Median TTFT ms": _p([r["ttft_ms"] for r in rs], None),
+                      "p95 total ms": _p([r["total_ms"] for r in rs], 95),
+                      "Cache-read share": f"{cached / (fresh + cached):.0%}" if fresh + cached else None})
+    st.dataframe(table, hide_index=True)
+    st.caption("Rows from before trace logging (O1) have no status or latency; they count as calls only.")
+
+
 _budget()
 today = datetime.now(timezone.utc).date()
 picked = st.date_input("Period (UTC)", (today - timedelta(days=30), today), max_value=today)
@@ -122,7 +154,9 @@ if isinstance(picked, (tuple, list)) and len(picked) == 2:
     period = tuple(d.isoformat() for d in picked)
     _summary(*period)
     _thinking(*period)
-    _csv(*period)
+    usage = db.usage_rows(*period)
+    _health(usage)
+    _csv(usage, *period)
     _conversations(*period)
 else:
     st.caption("Pick a start and an end date.")

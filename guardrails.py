@@ -33,8 +33,11 @@ _PII = [
     # Greek plates, Latin or Greek letters: ΙΚΧ-1234, IKX 1234, ikx1234 (lowercase only without a space,
     # so "the 2024 model" is left alone).
     # (?!REQ-): REQ-1234 is our own request number, not a plate.
-    (re.compile(r"\b(?!REQ-)[A-ZΑ-Ω]{3}[- ]?\d{4}\b"), "[PLATE]"),
-    (re.compile(r"\b(?![Rr][Ee][Qq]-)[a-zα-ωA-ZΑ-Ω]{3}-?\d{4}\b"), "[PLATE]"),
+    # Only the 14 letters Greek plates use, so "ISO 9001" or "GPS 2025" stay as written.
+    # shortcut: Greek plate letters only, widen if foreign fleets are served.
+    (re.compile(r"\b(?!REQ-)[ABEZHIKMNOPTYXΑΒΕΖΗΙΚΜΝΟΡΤΥΧ]{3}[- ]?\d{4}\b"), "[PLATE]"),
+    (re.compile(r"\b(?![Rr][Ee][Qq]-)[abezhikmnoptyxαβεζηικμνορτυχABEZHIKMNOPTYXΑΒΕΖΗΙΚΜΝΟΡΤΥΧ]{3}-?\d{4}\b"),
+     "[PLATE]"),
     # Device serials only after a cue word (the real format is [CONFIRM]); must contain a digit.
     (re.compile(r"(?P<keep>(?i:\b(?:device|serial|s/n|sn|unit|tracker|συσκευ\w*|σειριακ\w*))"
                 r"(?:\s+(?i:id|no\.?|number|αριθμ\w*))?\s*[:#]?\s*)(?=[A-Za-z0-9-]*\d)[A-Za-z0-9][A-Za-z0-9-]{5,}"),

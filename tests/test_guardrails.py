@@ -25,6 +25,8 @@ def test_redact_pii(raw, secrets, tokens):
 def test_redact_pii_leaves_ordinary_text():
     raw = "The 2024 model, 12 V battery, alert at 11.5 V, 3 vehicles, request REQ-1234."
     assert redact_pii(raw) == raw
+    for raw in ("ISO 9001", "GPS 2025", "error code ABC-1234"):  # not Greek plate letters
+        assert redact_pii(raw) == raw
 
 
 def test_numbered_tokens_and_unmask():

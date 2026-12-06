@@ -140,12 +140,12 @@ def test_safety_reply_points_to_police_first_and_self_harm_does_not():
 
 def test_ticket_is_urgent_with_session_identity():
     ss, bot, _ = _bot("en")
-    bot.process_user_input("Call me on 6912345678, my van ABC-1234 was stolen", config.MODEL)
+    bot.process_user_input("Call me on 6912345678, my van XYZ-1234 was stolen", config.MODEL)
     ticket = db.list_tickets(ss.conversation_id)[0]
     payload = json.loads(ticket["payload"])
     assert ticket["urgency"] == "urgent" and ticket["reason"] == "theft"
     assert payload["category"] == "theft" and payload["session_conversation_ids"] == [ss.conversation_id]
-    assert ticket["contact_phone"] == "6912345678" and ticket["plate"] == "ABC-1234"  # from session state
+    assert ticket["contact_phone"] == "6912345678" and ticket["plate"] == "XYZ-1234"  # from session state
     assert "6912345678" not in ticket["summary"]  # the model-facing text stays redacted
     assert ss.handoff_ticket == ticket["id"]
     assert db.get_conversation(ss.conversation_id)["handoff_reason"] == "theft"

@@ -25,6 +25,28 @@ def test_schema_and_migrations():
     db.init_db()  # idempotent
 
 
+def test_init_db_concurrent_first_start(tmp_path, monkeypatch):
+    import threading
+    monkeypatch.setattr(db.config, "DB_PATH", str(tmp_path / "fresh.db"))
+    barrier, errors = threading.Barrier(8), []
+
+    def start():
+        barrier.wait()
+        try:
+            db.init_db()
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=start) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    with db.connect() as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS)
+
+
 def test_json_round_trip_with_tool_blocks():
     cid = db.create_conversation("t")
     turn = [

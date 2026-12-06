@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import sqlite3
+import threading
 import time
 import unicodedata
 from contextlib import contextmanager
@@ -347,8 +348,13 @@ def connect(write=False):
         conn.close()
 
 
+_INIT_LOCK = threading.Lock()
+
+
 def init_db():
-    with connect() as conn:
+    # Pages call this on every rerun; on a new database two Streamlit threads would both run a migration.
+    # shortcut: guards threads of one process only, not app + ops.py starting together on an empty database.
+    with _INIT_LOCK, connect() as conn:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         for migration in MIGRATIONS[version:]:
             conn.executescript(migration)

@@ -21,16 +21,18 @@ What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI
 | IP address (from proxy-set headers only, `TRUSTED_PROXY_HOPS`) and browser string | `conversations.client_ip`, `user_agent` | Real | Staff (audit) | **Never** | Retention purge; erasure routine |
 | Chat rating and comment | `ratings` | Comment redacted | Staff | No | Retention purge; erasure routine |
 | Reply feedback (question, reply, comment) | `feedback` | Redacted | Staff | No | Retention purge; erasure routine |
-| Lessons (staff-written rules drawn from feedback) | `lessons` | Staff text, which may quote a customer | Staff; sent in new chats | **Yes**, to every new chat | **Not erased** (see open items) |
+| Lessons (staff-written rules drawn from feedback; V3: status, owner and approver emails, linked case, expiry, source conversation id) | `lessons` | Staff text. Proposals that copy 8+ consecutive customer words or hold PII are refused, but older lessons (before V3) may quote a customer | Staff; active ones sent in new chats | **Yes**, active and unexpired ones, to every new chat | **Not erased**, never deleted (trigger). `source_conversation_id` is cleared by the purge or erasure. Staff emails kept **[COUNSEL]** |
 | Model usage log (tokens, cost, model, routing reason) | `usage_log` | No text | Staff | No | Kept for good; the link to the conversation is cleared |
 | Weekly review findings (V2: reviewer email, tag, severity, disposition, intent, linked ids; no text) | `reviews` | No customer text; staff email real | Staff (weekly review page) | No | **Kept**; the link to the conversation is cleared **[COUNSEL]** |
 | End chat answer (solved / not solved / skipped) and a per-reply fallback flag | `conversations.outcome`, `messages.fallback` | No text | Staff | No | Retention purge; erasure routine |
+| Knowledge revision ids a reply named (K4, `[sources: r12]`) | `messages.source_ids` | No text (ids only) | Staff | No (the marker is in the stored reply, which is history) | Retention purge; erasure routine |
 | Tool-call audit (tool name, status, a hash of the redacted arguments) | `tool_audit` | No text | Staff | No | Kept for good; the link to the conversation is cleared |
 | Erasure log (who erased which conversation numbers, row counts) | `erasure_log` | No text | Staff | No | Kept for good |
 | Rate-limit buckets (O3): a SHA-256 of the client IP, or a random session id, and a token count | `rate_buckets` | Hashed (pseudonymous) | System | **Never** | Pruned after a day idle, at app start |
 | Budget alerts (period, level, spend, cap) | `budget_alerts` | No text | Staff | No | Kept for good |
 | Staff sign-in activity (staff email, last seen) | `staff_activity` | Real (staff) | System | No | Kept while active; deleted at the first visit after the idle timeout |
 | Staff email on content edits | `content_revisions.actor` | Real (staff) | Staff | No | Kept (content is never deleted) |
+| Staff email on content approvals and publishes (K1), with the publish reason | `content_revisions.verified_by`, `content_publications.actor` | Real (staff) | Staff | No | Kept; triggers refuse deletion **[COUNSEL]** |
 | Placeholder list | Browser session memory | Real | Nobody (code only) | **Never** | Gone when the session ends |
 
 ## Processors and recipients

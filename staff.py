@@ -98,11 +98,12 @@ def reply_details(model, created_at, client_ip, user_agent, tokens, cost_usd, es
 
 def staff_nav():
     """Links between the staff pages (the customer chat hides page navigation)."""
-    for col, (page, label, icon) in zip(st.columns(4), [
+    for col, (page, label, icon) in zip(st.columns(5), [
         ("pages/admin.py", "Content admin", ":material/library_books:"),
         ("pages/audit.py", "Usage & audit", ":material/query_stats:"),
         ("pages/feedback.py", "Feedback", ":material/thumbs_up_down:"),
         ("pages/review.py", "Weekly review", ":material/fact_check:"),
+        ("pages/lessons.py", "Lessons", ":material/school:"),
     ]):
         try:
             col.page_link(page, label=label, icon=icon)

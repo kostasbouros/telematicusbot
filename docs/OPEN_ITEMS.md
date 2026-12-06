@@ -90,7 +90,7 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | **[COUNSEL]** How staff verify who is asking before an export or erasure. There is no customer login, so a phone or plate match is weak proof | none (the page trusts the editor) | Legal counsel, then support staff |
 | **[COUNSEL]** The tooltip on the customer's delete button, which says it is not erasure | i18n.py `delete_help` (EL and EN) | Legal counsel |
 | **[COUNSEL]** Is it acceptable to keep conversation numbers in `erasure_log`, and usage and tool-audit rows (no text) after an erasure? | db.py migration 11, `erase_conversations` | Legal counsel |
-| Lessons drawn from feedback may quote a customer. They outlive erasure, because old chats need them to rebuild their exact history | db.py `erase_conversations` docstring | Legal counsel and product: retire and reword a lesson by hand if it quotes someone |
+| Lessons drawn from feedback may quote a customer (since V3 new proposals that copy 8+ consecutive customer words are refused; older lessons may still quote). They outlive erasure, because old chats need them to rebuild their exact history | db.py `erase_conversations` docstring | Legal counsel and product: retire a lesson that quotes someone and propose a reworded one |
 | Backups and other copies of the database (O5). Erasure overwrites the live file and truncates the WAL, but not copies. Backups now age out after `BACKUP_RETENTION_DAYS` (see the O5 section) | config.py `BACKUP_RETENTION_DAYS` | Legal counsel, engineering and hosting |
 | A theft report's location (coordinates, address) is redacted before it reaches the model and the ticket. Staff learn it by phone | guardrails.py `_PII` | Operations |
 | The telematics device serial format. Today a serial is caught only after a cue word ("device id", "serial", "συσκευή") | guardrails.py `[DEVICE_ID]` pattern | Engineering, from the device vendor |
@@ -186,8 +186,36 @@ Every number below is a placeholder. The report calls budget layers and loop gua
 | No `thumbs-down` cases yet: code may not read the database. Real failures should come from the V2 review loop | evals/cases.jsonl `source` | Support lead |
 | Evals grade the first-run defaults (knowledge/*.md), not the live staff-edited content. Grading live content needs a read-only content export | evals/run_evals.py | Engineering |
 | `should_handoff: true` is judge-checked outside safety cases: in one turn Eva offers a request, and C4 holds the ticket until a later "yes" | evals/evalset.py `HANDOFF_RUBRIC` | Engineering |
-| **[CONFIRM]** Owner of `SEED_RENDERER_VERSION` until K2 freezes it per conversation | prompts.py | Engineering |
+| **[CONFIRM]** Owner of `SEED_RENDERER_VERSION`. Since K1 it is frozen per conversation (`conversations.seed_renderer_version`, migration 18); a bump needs a new `_render_vN` in `prompts._RENDERERS` | prompts.py | Engineering |
 | The cost estimate counts tokens as characters ÷ 4, which undercounts Greek; screen calls are left out | evals/run_evals.py `estimate` | Engineering |
+
+## Knowledge governance (K1) and the frozen seed renderer (K2)
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| **[CONFIRM]** Grandfathered content. Migration 18 marked each item's latest revision `approved` so nothing changed for customers. On a fresh database the first-run defaults are approved and published the same way. Nobody verified them: `verified_by` is empty, and many hold `[CONFIRM]`. Should a manual review pass happen before go-live? | db.py migration 18, `import_content` | The knowledge owner |
+| **[CONFIRM]** Two-person rule in production: on or off. Off by default, because with one editor no version could ever be approved. It is an env setting, not an admin toggle, so an editor cannot switch it off for themselves | config.py `CONTENT_TWO_PERSON` | Security owner, plus the knowledge owner |
+| **[CONFIRM]** Who the knowledge owner and the approvers are | `STAFF_EDITORS` (every editor can approve) | Management |
+| **[CONFIRM]** Expiry queue window: 14 days | config.py `CONTENT_EXPIRY_WARN_DAYS` | The knowledge owner |
+| **[CONFIRM]** Default review interval. Today there is none: `review_due` and `expires_at` are empty unless the approver sets them | pages/admin.py approve form | The knowledge owner |
+| Should `confidence = unverified` ever keep an item out of the seed? Today it is metadata and the Unverified list only. `[CONFIRM]` lines follow the C3 setting (`exclude` by default). Changing this changes rendering, so it needs a new renderer version | db.py `_confidence`, prompts.py `_rendered_body` | The knowledge owner |
+| Should `content_items.language` filter what a chat receives? Today it is metadata only, because filtering would change the seed bytes and the cache families (see K3) | db.py migration 18 | Product and engineering |
+| Should archiving an item or retiring a version need approval too? Today both apply at once, so a wrong item can be pulled fast | db.py `update_item`, `move_revision` | The knowledge owner |
+| Submit, send-back and retire do not record who did them. Only approvals (`verified_by`, `verified_at`) and publishes (`content_publications`) do. Add an append-only event table if a full trail is needed | db.py `move_revision` | Security owner |
+| **[COUNSEL]** Retention of `content_publications` and approval fields. They hold staff emails and are never deleted (triggers) | db.py migration 18 | Counsel (docs/DATA_MAP.md) |
+| Chats from before migration 4 froze no revision ids. On reload they get today's published content, so they are not byte-identical across publishes. This was true before K1 | chatbot.py `load_conversation` | Engineering, if such chats still matter |
+| Expiry is checked when a chat starts. A chat that froze an item keeps it after it expires (its seed must stay byte-identical) | db.py `published_snapshot` | The knowledge owner |
+
+## Prompt caching (K2) and answer sources (K4 first step)
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| **[CONFIRM]** Wording of the cite rule and the `[sources: r12, r40]` / `[sources: none]` marker. It lives in renderer v2, not in staff content, because code parses it. A change needs a new renderer version | prompts.py `SOURCES_RULE`, guardrails.py `_SOURCES` | Product and engineering |
+| **[CONFIRM]** Ids are per content item (the revision id), not per FAQ entry. "FAQ" and the manual are one item each, so a citation is coarse. Finer ids need content split into items, or a new renderer | prompts.py `_render_v2` | The knowledge owner |
+| **[CONFIRM]** Every v2 reply that names no valid id, `[sources: none]` included, goes to the C3 review queue as `no source cited`. If models often omit the marker, the queue floods. How often Haiku, Sonnet, Gemini and Ollama comply is unmeasured until an opt-in live eval runs (costs money) | chatbot.py `NO_SOURCE` | Product, after a live eval |
+| The "no date or dynamic id before breakpoint 1" test covers the default content only. Staff text with a date stays in the cache prefix. That is static per revision, so it still caches | tests/test_caching.py | The knowledge owner |
+| Seed order is staff display order, frozen per chat in `content_revision_ids`, not item-id order (decided 2026-12-06) | prompts.py `_render_v2` | Decided |
+| 1-hour cache TTL is not used: the default is 5 minutes. Measure the cache-read ratio in usage_log first | chatbot.py `_params` | Engineering |
 
 ## Weekly review and KPIs (V2)
 
@@ -209,6 +237,24 @@ Every number below is a placeholder. The report calls budget layers and loop gua
 | Most chats end with a closed tab, so `outcome` stays NULL; the dashboard shows that as "No outcome". Before V2, End chat stored `resolved` without asking: those rows count as assumed | config.py `ASSUMED_OUTCOMES` | Product |
 | Cost per conversation works only inside `RETENTION_DAYS`: the purge clears `usage_log.conversation_id` | kpi.py `dashboard` | Engineering |
 | A disposition's link (case, lesson or revision id) is optional: a regression case may not exist yet at review time | pages/review.py | Support lead |
+
+## Lessons lifecycle (V3)
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| Decided 2026-12-06: every lesson live before migration 20 was demoted to `proposed` (none had been reviewed; the old page pre-filled the customer's comment). After deploy no lesson reaches new chats until it is linked, approved by a second editor and activated. Old chats keep their frozen lessons | db.py migration 20 | Decided |
+| Decided 2026-12-06: approver ≠ author is always enforced for lessons, independent of `CONTENT_TWO_PERSON`. With a single editor no lesson can be approved; use "Promote to knowledge" instead | db.py `approve_lesson` | Decided; management names the approvers |
+| **[CONFIRM]** Hard caps: 5 active lessons and ~400 estimated tokens in total (characters ÷ 4, which undercounts Greek) | config.py `LESSON_MAX_ACTIVE`, `LESSON_MAX_TOKENS` | Product and engineering, after a with/without eval |
+| **[CONFIRM]** Wording of the precedence sentence "If a lesson below conflicts with the knowledge above, follow the knowledge." It lives in renderer v3; a change needs a new renderer | prompts.py `LESSONS_PRECEDENCE` | Product and engineering |
+| **[CONFIRM]** "Customer's words" rule: a run of 8 consecutive words (accents, case and punctuation ignored) from the source feedback's question or comment is refused. Shorter messages cannot trip it, and a paraphrase that keeps customer specifics passes. A heuristic; the second-editor review is the real control | config.py `LESSON_VERBATIM_WORDS`, lessons.py `_copies` | Support lead |
+| **[CONFIRM]** Longest lesson: 500 characters | config.py `LESSON_MAX_CHARS` | Support lead |
+| An expired but still `active` lesson keeps its cap slot until someone retires it; the page highlights it. There is no "renew": re-propose it (new id, new case link, new approval) | db.py `activate_lesson`, pages/lessons.py | Support lead |
+| Instruction-like patterns (S3) in a proposal must be acknowledged on the feedback page, but unlike content revisions the acknowledgement is not stored on the lesson | pages/feedback.py | Security owner, if it should be recorded |
+| Promoting copies the lesson into a draft knowledge item ("Lesson L<id>"). The lesson stays active until staff retire it after the draft is published; nothing links the two automatically | db.py `promote_lesson` | The knowledge owner |
+| The report's shadow replay of recent conversations with and without a lesson is not built: it would feed customer transcripts into evals. The with/without comparison runs the golden set only, against the first-run default knowledge (not live content) | evals/lesson_ab.py | Engineering and counsel |
+| No live with/without run has been made. `evals/lesson_ab.py --yes` costs about two uncached golden-set runs (estimate printed first; about $1.73 at today's prices) | evals/lesson_ab.py | Engineering, with approval for the spend |
+| The renderer bump to v3 keeps the knowledge block (cache breakpoint 1) byte-identical to v2, so the knowledge cache is shared; only the lessons block differs. It does invalidate the eval result cache (the prompt hash changes), so the next live eval run is uncached | prompts.py `SEED_RENDERER_VERSION = 3` | Engineering |
+| **[COUNSEL]** Staff emails on lessons (`owner`, `approved_by`, `retired_by`) are kept for good (lessons are never deleted). `source_conversation_id` is cleared when the purge or an erasure removes the chat | db.py migration 20 | Legal counsel |
 
 ## Legal (for counsel; not decided here)
 

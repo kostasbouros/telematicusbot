@@ -233,21 +233,35 @@ def strip_confirm(text):
     return _CONFIRM.sub("", text)
 
 
-def strip_confirm_stream(chunks):
-    """strip_confirm for streamed text: holds back an unclosed '[' until it closes (a marker may span chunks)."""
+_SOURCES = re.compile(r"\s*\[sources:([^\]]*)\]", re.IGNORECASE)
+
+
+def source_ids(text):
+    """K4: revision ids the model named in its [sources: r12, r40] marker(s); [] for none or no marker."""
+    return [int(n) for m in _SOURCES.finditer(text) for n in re.findall(r"\br(\d+)\b", m.group(1))]
+
+
+def strip_markers(text):
+    """What customers see: no [CONFIRM] and no [sources: ...] marker. Display only; stored text keeps both."""
+    return _SOURCES.sub("", strip_confirm(text))
+
+
+def strip_confirm_stream(chunks, strip=strip_confirm):
+    """strip_confirm (or `strip`) for streamed text: holds back an unclosed '[' until it closes (a marker may span
+    chunks)."""
     pending = ""
     for chunk in chunks:
         pending += chunk
         cut = pending.rfind("[")
         if cut == -1 or "]" in pending[cut:] or len(pending) - cut > 300:
-            out, pending = strip_confirm(pending), ""
-        else:  # hold back the '[' and the spaces or ** before it, which a marker would also remove
-            cut = len(pending[:cut].rstrip(" \t*"))
-            out, pending = strip_confirm(pending[:cut]), pending[cut:]
+            out, pending = strip(pending), ""
+        else:  # hold back the '[' and the whitespace or ** before it, which a marker would also remove
+            cut = len(pending[:cut].rstrip(" \t\n*"))
+            out, pending = strip(pending[:cut]), pending[cut:]
         if out:
             yield out
     if pending:
-        yield strip_confirm(pending)
+        yield strip(pending)
 
 
 SCREEN_PROMPT = (

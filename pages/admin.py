@@ -1,14 +1,19 @@
 """Staff page: manage the knowledge Eva uses, organised by category (Manuals, FAQ, Products, ...).
 
-Every save adds a revision with the editor's email; nothing is deleted. A conversation keeps the revisions it
-started with, so edits reach new conversations only. Viewers see the content but cannot change it. A save whose
-text looks like instructions to the model (S3) waits for the editor to review a diff and acknowledge it.
+Every save adds a draft revision with the editor's email; nothing is deleted. K1: a draft is submitted for review,
+approved (by someone else when CONTENT_TWO_PERSON is on), then published with a reason; only then do new
+conversations get it. A conversation keeps the revisions it started with. Archiving or retiring applies at once.
+Viewers see the content but cannot change it. A save whose text looks like instructions to the model (S3) waits for
+the editor to review a diff and acknowledge it.
 """
 import difflib
+import json
+from datetime import date
 from pathlib import Path
 
 import streamlit as st
 
+import config
 import db
 import limits
 import routing
@@ -85,10 +90,11 @@ def _overview():
     content = db.current_content()
     rendered = task_instructions(content)
     items_col, size_col = st.columns(2)
-    items_col.metric("Active items", len(content))
+    items_col.metric("Published items", len(content))
     size_col.metric("Prompt size", f"{len(rendered):,} characters", f"about {len(rendered) // 4:,} tokens",
                     delta_color="off")
-    st.caption("Changes apply to new conversations; open conversations keep the content they started with.")
+    st.caption("Approved changes reach new conversations when they are published; open conversations keep the "
+               "content they started with.")
     active = {c["category"].lower() for c in content}
     missing = [name for name in SAFETY_CATEGORIES if name.lower() not in active]
     if missing:
@@ -99,21 +105,106 @@ def _overview():
     budget = limits.budget_state()["level"]  # O3: details on the audit page
     if budget != limits.OK:
         st.warning(f"Spend budget: {budget}. See the Usage & audit page.", icon=":material/savings:")
-    with st.expander("Preview the knowledge Eva receives"):
+    with st.expander("Preview the knowledge Eva receives (published)"):
         st.code(rendered or "(empty)", language="markdown", wrap_lines=True)
 
 
+def _publish_panel():
+    """K1: advance the published pointer. Who and why are recorded; old revisions are never touched."""
+    with st.container(border=True):
+        st.markdown("**:material/publish: Publish**")
+        changes = db.publish_preview()
+        if changes:
+            st.dataframe([{"Category": c["category"], "Item": c["title"],
+                           "Change": "removed" if c["approved_id"] is None else "added" if c["published_id"] is None
+                           else f"#{c['published_id']} → #{c['approved_id']}"} for c in changes], hide_index=True)
+        else:
+            st.caption("Everything approved is already published.")
+        if EDITOR:
+            reason = st.text_input("Reason for this publish", key="publish_reason")
+            if st.button("Publish", type="primary", disabled=not reason.strip(), key="publish_button"):
+                _run(lambda: db.publish(staff_email(), reason), "Published. New conversations get this content.")
+        history = db.list_publications()
+        if history:
+            st.dataframe([{"#": p["id"], "When (UTC)": p["created_at"], "By": p["actor"], "Reason": p["reason"],
+                           "Items": p["items"]} for p in history], hide_index=True)
+
+
+def _run(action, notice):
+    """A K1 action; a refused one (ValueError from db, e.g. the two-person rule) is shown, not raised."""
+    try:
+        action()
+    except ValueError as exc:
+        st.session_state.admin_error = str(exc)
+    else:
+        st.session_state.admin_notice = notice
+    st.rerun()
+
+
+def _date(value):
+    """'YYYY-MM-DD' from a date_input, as the UTC start of that day, or None."""
+    return f"{value.isoformat()} 00:00:00" if value else None
+
+
+def _day(stored):
+    return date.fromisoformat(stored[:10]) if stored else None
+
+
+def _review(item):
+    """K1 status and actions for the item's latest revision."""
+    rid, status = item["revision_id"], item["status"]
+    facts = [f"Version #{rid}: **{status.replace('_', ' ')}**", f"by {item['author'] or 'system'}"]
+    if item["verified_by"]:
+        facts.append(f"verified by {item['verified_by']} on {item['verified_at']}")
+    facts += [f"{k} {item[f]}" for k, f in (("review due", "review_due"), ("expires", "expires_at"),
+                                            ("source", "source_ref")) if item[f]]
+    if item["confidence"] == "unverified":
+        facts.append("unverified")
+    st.caption(" · ".join(facts))
+    if not EDITOR:
+        return
+    if status == "draft" and st.button("Submit for review", key=f"submit_{rid}"):
+        _run(lambda: db.move_revision(rid, "submit"), "Submitted for review.")
+    if status in ("in_review", "approved"):
+        _approve_form(item)
+    if status == "in_review" and st.button("Send back to draft", key=f"send_back_{rid}"):
+        _run(lambda: db.move_revision(rid, "send_back"), "Sent back to draft.")
+    if status != "retired" and st.button("Retire this version", key=f"retire_{rid}"):
+        _run(lambda: db.move_revision(rid, "retire"), "Retired. New conversations no longer get it.")
+
+
+def _approve_form(item):
+    rid = item["revision_id"]
+    own = config.CONTENT_TWO_PERSON and (item["author"] or "").lower() == (staff_email() or "")
+    if own:
+        st.info("Two-person rule: another editor must approve your version.", icon=":material/group:")
+    with st.form(f"approve_{rid}"):
+        due_col, expiry_col = st.columns(2)
+        review_due = due_col.date_input("Review due", value=_day(item["review_due"]), key=f"due_{rid}")
+        expires = expiry_col.date_input("Expires", value=_day(item["expires_at"]), key=f"expires_{rid}")
+        confidence = st.radio("Confidence", ["verified", "unverified"], horizontal=True, key=f"confidence_{rid}",
+                              index=["verified", "unverified"].index(item["confidence"]))
+        source = st.text_input("Source (ticket, document, owner)", item["source_ref"] or "", key=f"source_{rid}")
+        label = "Re-verify" if item["status"] == "approved" else "Approve"
+        if st.form_submit_button(label, type="primary", disabled=own):
+            _run(lambda: db.approve_revision(rid, staff_email(), _date(review_due), _date(expires), confidence,
+                                             source.strip() or None),
+                 "Approved. Publish to send it to new conversations.")
+
+
 def _item_editor(item, categories):
-    status = "" if item["active"] else " · archived"
+    status = (f" · {item['status'].replace('_', ' ')}" if item["active"] else " · archived")
     with st.expander(f"{item['title']}{status} · updated {item['updated_at']}"):
         if not EDITOR:
             st.code(item["body"], language="markdown", wrap_lines=True)
+            _review(item)
             _history(item)
             return
         if item["title"] == CONFIRM_ITEMS:  # a setting read by code: a choice, and no rename that would hide it
             _confirm_setting(item)
         else:
             _item_form(item, categories)
+        _review(item)
         if st.button("Restore" if not item["active"] else "Archive", key=f"toggle_{item['id']}"):
             db.update_item(item["id"], active=not item["active"])
             st.rerun()
@@ -145,12 +236,18 @@ def _item_form(item, categories):
         category_id = category_col.selectbox(
             "Category", ids, index=ids.index(item["category_id"]),
             format_func=lambda cid: _category_label(next(c for c in categories if c["id"] == cid)))
+        language_col, tags_col = st.columns(2)  # K1 metadata: not used to filter the prompt
+        languages = ["both", "el", "en"]
+        language = language_col.selectbox("Language", languages, index=languages.index(item["language"]))
+        tags = tags_col.text_input("Tags (comma-separated)", ", ".join(json.loads(item["tags"])))
         if st.form_submit_button("Save", type="primary"):
             if not title.strip() or not body.strip():
                 st.error("Title and content are required.")
             else:
-                fields = {"title": title.strip(), "position": int(position), "category_id": category_id}
-                _save(item["body"], body.strip(), ("revise", item["id"], body.strip(), fields), "Saved a new version.")
+                fields = {"title": title.strip(), "position": int(position), "category_id": category_id,
+                          "language": language, "tags": [t.strip() for t in tags.split(",") if t.strip()]}
+                _save(item["body"], body.strip(), ("revise", item["id"], body.strip(), fields),
+                      "Saved a new draft. Submit it for review when it is ready.")
 
 
 def _history(item):
@@ -164,7 +261,9 @@ def _history(item):
     st.caption(f"Saved by {chosen['actor'] or 'system or before sign-in'}"
                + (f" · acknowledged flags: {chosen['flags']}" if chosen["flags"] else ""))
     if EDITOR and st.button("Restore this version", key=f"restore_{item['id']}"):
-        _save(item["body"], chosen["body"], ("revise", item["id"], chosen["body"], None), "Restored as a new version.")
+        # K1 rollback: the old text becomes a new draft, reviewed and published like any edit.
+        _save(item["body"], chosen["body"], ("revise", item["id"], chosen["body"], None),
+              "Restored as a new draft. Submit, approve and publish it to roll back.")
 
 
 def _new_item(category):
@@ -185,8 +284,8 @@ def _upload(categories):
     active = [c for c in categories if c["active"]]
     with st.container(border=True):
         st.markdown("**:material/upload_file: Upload files**")
-        st.caption("Manuals, price lists, FAQs… as .md, .txt, .pdf or .docx. Each file becomes one item; "
-                   "new conversations use it straight away.")
+        st.caption("Manuals, price lists, FAQs… as .md, .txt, .pdf or .docx. Each file becomes one draft item; "
+                   "new conversations get it after review and publish.")
         with st.form("upload", clear_on_submit=True):
             by_id = {c["id"]: c for c in active}
             category_id = st.selectbox("Add to category", list(by_id), format_func=lambda cid: by_id[cid]["name"])
@@ -262,15 +361,48 @@ def _categories_tab(categories):
                 st.rerun()
 
 
+def _expiry_tab():
+    rows = db.expiry_queue(warn_days=config.CONTENT_EXPIRY_WARN_DAYS)
+    st.caption(f"Approved versions that have expired, expire within {config.CONTENT_EXPIRY_WARN_DAYS} days, or are "
+               "past their review date. An expired version leaves new conversations by itself; re-verify it or "
+               "publish a new version.")
+    if not rows:
+        st.success("Nothing is expiring or due for review.")
+        return
+    st.dataframe([{"Category": r["category"], "Item": r["title"], "Version": r["revision_id"],
+                   "Expires (UTC)": r["expires_at"], "Review due": r["review_due"],
+                   "Verified by": r["verified_by"] or "nobody (grandfathered)"} for r in rows], hide_index=True)
+
+
+def _unverified_tab():
+    rows = db.unverified_items()
+    st.caption("Latest versions marked unverified: they contain [CONFIRM] or an approver marked them so. How [CONFIRM] "
+               "lines reach the prompt is the “Unverified [CONFIRM] items” setting (Guardrails).")
+    if not rows:
+        st.success("No unverified items.")
+        return
+    st.dataframe([{"Category": r["category"], "Item": r["title"], "Version": r["revision_id"],
+                   "Status": r["status"].replace("_", " "), "Verified by": r["verified_by"] or "—"} for r in rows],
+                 hide_index=True)
+
+
 if notice := st.session_state.pop("admin_notice", None):
     st.success(notice)
+if error := st.session_state.pop("admin_error", None):
+    st.error(error)
 if not EDITOR:
     st.info("Read-only access: ask an administrator for editor rights to change content.", icon=":material/visibility:")
 _pending_review()
 _overview()
+_publish_panel()
 all_categories = db.list_categories()
-content_tab, categories_tab = st.tabs(["Content", "Categories"])
+content_tab, categories_tab, expiry_tab, unverified_tab = st.tabs(
+    ["Content", "Categories", "Expiry queue", "Unverified"])
 with content_tab:
     _content_tab(all_categories)
 with categories_tab:
     _categories_tab(all_categories)
+with expiry_tab:
+    _expiry_tab()
+with unverified_tab:
+    _unverified_tab()

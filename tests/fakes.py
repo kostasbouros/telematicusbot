@@ -65,6 +65,26 @@ def session():
     return SimpleNamespace()
 
 
+def go_live(item_id, approver="approver@example.com"):
+    """K1 for tests where review is incidental: submit, approve and publish the item's latest revision."""
+    latest = db.list_revisions(item_id)[0]
+    if latest["status"] == "draft":
+        db.move_revision(latest["id"], "submit")
+    if latest["status"] != "approved":
+        db.approve_revision(latest["id"], approver)
+    return db.publish(approver, "test publish")
+
+
+def live_lesson(text, author="author@example.com", approver="approver@example.com", feedback_id=None):
+    """V3 for tests where the lifecycle is incidental: propose, link the first golden case, approve, activate."""
+    import lessons
+    lesson_id = lessons.propose(text, author, feedback_id=feedback_id)
+    lessons.link_case(lesson_id, lessons.case_ids()[0])
+    db.approve_lesson(lesson_id, approver)
+    db.activate_lesson(lesson_id, approver)
+    return lesson_id
+
+
 def default_seed(lessons=()):
     """The seed a new conversation gets from the current staff-managed content."""
     return seed_messages(db.current_content(), lessons)

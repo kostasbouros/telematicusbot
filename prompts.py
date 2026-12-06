@@ -10,9 +10,10 @@ import db
 from guardrails import strip_confirm
 
 KNOWLEDGE_DIR = Path(__file__).parent / "knowledge"
-# Bump on any change to how seed_messages renders content. Recorded on eval runs (V1); K2 will also freeze it
-# per conversation. [CONFIRM] docs/OPEN_ITEMS.md: owner until K2.
-SEED_RENDERER_VERSION = 1
+# Any change to how the seed renders = a new _render_vN registered in _RENDERERS and a bump here. Never edit an old
+# renderer: each conversation freezes the version it started with (conversations.seed_renderer_version), and eval
+# runs record it (V1). [CONFIRM] docs/OPEN_ITEMS.md: owner.
+SEED_RENDERER_VERSION = 3
 LANGUAGES = ("el", "en")
 
 _IDENTITY = (
@@ -57,7 +58,7 @@ def _default_body(filename):
 def ensure_default_content():
     """Import knowledge/*.md once, into an empty database. In an existing one, add only default items whose title
     is missing from their category (archived items count as present, so staff archiving is never undone).
-    New items reach new conversations only: old ones keep their frozen revision ids."""
+    Added items are approved but reach customers only after staff publish (K1); old conversations keep their ids."""
     if db.content_is_empty():
         db.import_content([(category, [(title, _default_body(filename)) for title, filename in items])
                            for category, items in DEFAULT_CONTENT])
@@ -69,7 +70,7 @@ def ensure_default_content():
         titles = {item["title"] for item in db.list_items(categories[category])}
         for title, filename in items:
             if title not in titles:
-                db.create_item(categories[category], title, _default_body(filename))
+                db.create_item(categories[category], title, _default_body(filename), status="approved")
 
 
 def business_hours_line(lang):
@@ -107,7 +108,8 @@ def _rendered_body(body, mode):
 def task_instructions(content):
     """content: [{category, title, body}] in order -> the knowledge part of the first user turn. The safety keyword
     list (C1) and the [CONFIRM] setting (C3) are read by code and skipped; older seeds never held them, so they stay
-    identical. Deterministic: the same content always renders the same bytes."""
+    identical. Deterministic: the same content always renders the same bytes. Part of renderer v1 (with confirm_mode
+    and _rendered_body): a change here needs a new renderer version instead."""
     mode = confirm_mode(content)
     blocks = ((c, _rendered_body(c["body"], mode)) for c in content if c["title"] not in _NOT_RENDERED)
     return "\n".join(
@@ -116,9 +118,18 @@ def task_instructions(content):
     )
 
 
-def seed_messages(content, lessons=()):
-    """Content and lessons are frozen per conversation so a resumed conversation gets a byte-identical
-    seed (replayed thinking blocks depend on it). Lessons are staff-approved corrections from feedback."""
+def seed_messages(content, lessons=(), renderer_version=None):
+    """Content, lessons and the renderer version are frozen per conversation so a resumed conversation gets a
+    byte-identical seed (replayed thinking blocks depend on it). Lessons are staff-approved corrections from feedback.
+    A pure renderer: what to include is decided when the chat starts (db.current_content), never here."""
+    version = SEED_RENDERER_VERSION if renderer_version is None else renderer_version
+    if version not in _RENDERERS:  # never rebuild a chat with a renderer it did not start with
+        raise ValueError(f"Unknown seed renderer version {version}")
+    return _RENDERERS[version](content, lessons)
+
+
+def _render_v1(content, lessons):
+    """Frozen: conversations with seed_renderer_version 1 are rebuilt with exactly this. Do not edit."""
     text = task_instructions(content) or "<knowledge>No knowledge has been provided.</knowledge>"
     if lessons:
         text += "\n<approved_lessons>\n" + "\n".join(f"- {lesson}" for lesson in lessons) + "\n</approved_lessons>"
@@ -127,3 +138,54 @@ def seed_messages(content, lessons=()):
         # Cache breakpoint at the end of the seed: every conversation reuses the cached knowledge and manual.
         {"role": "assistant", "content": [{"type": "text", "text": "Understood", "cache_control": {"type": "ephemeral"}}]},
     ]
+
+
+# K4 first step. Part of renderer v2: the parser is guardrails.source_ids, so the wording lives in code, not content.
+# [CONFIRM] docs/OPEN_ITEMS.md: wording and marker format.
+SOURCES_RULE = (
+    "<sources_rule>Each knowledge entry above has an id such as r12. End every answer with the ids of the entries "
+    "you used, in exactly this form: [sources: r12, r40]. If you used none, end with [sources: none].</sources_rule>"
+)
+
+
+def _render_v2(content, lessons):
+    """Frozen once shipped. K2 order: knowledge (stable, breakpoint 1) then lessons then "Understood", so a lesson
+    change does not invalidate the cached knowledge. Entry ids are frozen revision ids, never dates or request ids."""
+    mode = confirm_mode(content)
+    blocks = ((c, _rendered_body(c["body"], mode)) for c in content if c["title"] not in _NOT_RENDERED)
+    knowledge = "\n".join(
+        f'<knowledge id="r{c["revision_id"]}" category="{escape(c["category"])}" title="{escape(c["title"])}">'
+        f'\n{body}\n</knowledge>' for c, body in blocks if body
+    ) or "<knowledge>No knowledge has been provided.</knowledge>"
+    user = [{"type": "text", "text": knowledge + "\n" + SOURCES_RULE, "cache_control": {"type": "ephemeral"}}]
+    if lessons:
+        user.append({"type": "text",
+                     "text": "\n<approved_lessons>\n" + "\n".join(f"- {x}" for x in lessons) + "\n</approved_lessons>"})
+    return [
+        {"role": "user", "content": user},
+        {"role": "assistant", "content": [{"type": "text", "text": "Understood", "cache_control": {"type": "ephemeral"}}]},
+    ]
+
+
+# V3: knowledge wins over a lesson. Part of renderer v3, so the wording is code, not content.
+# [CONFIRM] docs/OPEN_ITEMS.md: wording.
+LESSONS_PRECEDENCE = "If a lesson below conflicts with the knowledge above, follow the knowledge."
+
+
+def _render_v3(content, lessons):
+    """Frozen once shipped. v2 byte-for-byte, plus LESSONS_PRECEDENCE at the top of the lessons block (only when
+    there are lessons). The knowledge block and breakpoint 1 are the same bytes as v2, so its cache is shared."""
+    seed = _render_v2(content, ())
+    if lessons:
+        seed[0]["content"].append({"type": "text", "text": "\n<approved_lessons>\n" + LESSONS_PRECEDENCE + "\n"
+                                   + "\n".join(f"- {x}" for x in lessons) + "\n</approved_lessons>"})
+    return seed
+
+
+def seed_text(message):
+    """The seed's user turn as plain text: a string (v1) or text blocks (v2)."""
+    content = message["content"]
+    return content if isinstance(content, str) else "".join(b["text"] for b in content if b.get("type") == "text")
+
+
+_RENDERERS = {1: _render_v1, 2: _render_v2, 3: _render_v3}

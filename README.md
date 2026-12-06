@@ -106,9 +106,28 @@ blocks included, so a resumed conversation continues with its earlier reasoning.
 ## Feedback and lessons
 Customers rate each reply (thumbs, optional comment) and the whole conversation. Sign in as staff (below)
 and open the **feedback** page (`/feedback`; staff pages link to each other at the top) to see accuracy (share of replies rated helpful, per
-model), review rated replies, and approve a lesson: a short instruction every new conversation receives.
-Lessons are frozen into each conversation when it starts; retiring one affects new conversations only.
-Only staff can approve lessons, so a customer's comment never reaches other customers' chats unreviewed.
+model), review rated replies, and propose a lesson: a short instruction, in the editor's own words, that new
+conversations will receive once it is live.
+
+A lesson is a reviewed prompt change (V3). It moves through four states on the **Lessons** page (`/lessons`):
+1. **Proposed.** An editor writes it. Text that repeats a run of `LESSON_VERBATIM_WORDS` of the customer's words,
+   or that holds personal data, is refused.
+2. **Approved.** It needs a linked golden-set case (`evals/cases.jsonl`), and the approver must be a different
+   editor. This is always enforced, whatever `CONTENT_TWO_PERSON` says.
+3. **Active.** Activation is capped by `LESSON_MAX_ACTIVE` and `LESSON_MAX_TOKENS`: retire one to add one.
+4. **Retired.** Retired is final.
+
+An active lesson leaves new conversations `LESSON_REVIEW_DAYS` (90) after activation. Lessons are never deleted or
+edited; a change is a new proposal. Each conversation freezes the active lessons it started with, so retiring or
+expiring a lesson affects new conversations only, and old ones resume byte-identical. Prefer **Promote to
+knowledge**: it copies the lesson into a draft knowledge item that goes through the normal review and publish. The
+seed tells the model that knowledge wins when a lesson conflicts with it (renderer v3). Before approving, compare
+the golden set with and without the lesson:
+```
+python evals/lesson_ab.py --lesson-id 7                       # mocked (default): offline, free, checks the pipeline
+python evals/lesson_ab.py --lesson-file draft.txt --case 12   # a draft's text and the case that tests it
+python evals/lesson_ab.py --lesson-id 7 --yes                 # live: two full runs, costs money (estimate printed first)
+```
 
 ## Staff sign-in
 The staff pages (`/admin`, `/audit`, `/feedback`) use Streamlit's OIDC sign-in (`st.login`) against the company
@@ -122,7 +141,7 @@ identity provider. Configure it in two places:
 The allowlist is checked on every page run, so removing an email takes effect on that person's next click. After
 `STAFF_IDLE_MINUTES` without a click on a staff page the person is signed out, even in a new tab (Streamlit's own
 login cookie lasts 30 days). Viewers can read everything but change nothing; editors can also edit content,
-approve or retire lessons and mark reviews done. Every content revision records the editor's email. If `[auth]` is
+propose, approve, activate or retire lessons and mark reviews done. Every content revision records the editor's email. If `[auth]` is
 missing, the pages say so and stay closed. For local development only, `STAFF_AUTH=password` uses
 `STAFF_PASSWORD` instead: read-only, and nothing is attributed. With `DEV_ONLINE=true` and exactly one email in
 `STAFF_EDITORS`, the password gives full editor rights and every change is recorded under that email (for example,
@@ -216,6 +235,7 @@ python evals/run_evals.py       # free: validates evals/cases.jsonl and prints t
 python evals/run_evals.py --yes # live, costs money: answers every case, EVAL_JUDGE_MODEL grades it
                                 #   (pass/fail/unknown), stores an eval_runs row in data/evals.db, exits 1
                                 #   if a safety or must-hand-off case fails. Add --export run.csv for labelling.
+python evals/lesson_ab.py --lesson-id 7  # mocked, free: golden set without and with lesson 7 (--yes = live)
 python evals/calibrate.py labels.csv run.csv  # judge vs 30-50 human labels: kappa, sensitivity,
                                 #   specificity, corrected pass rate with a 95% interval
 ```
@@ -229,7 +249,8 @@ python evals/calibrate.py labels.csv run.csv  # judge vs 30-50 human labels: kap
 | `providers.py` | Gemini and Ollama adapters with the same stream interface as Claude, plus the history converters. |
 | `tools.py`, `escalation.py` | Tool input checks and the redacted ticket write. |
 | `guardrails.py` | PII redaction, competitor filtering (`COMPETITORS`, empty by default), `[CONFIRM]` stripping, the Haiku screen and router (`SCREEN_INPUTS`). |
-| `pages/feedback.py` | Staff review: accuracy, feedback queue, lessons. |
+| `pages/feedback.py` | Staff review: accuracy, feedback queue, proposing lessons. |
+| `pages/lessons.py`, `lessons.py` | Lesson lifecycle page (link case, approve, activate, retire, promote) and the proposal checks. |
 | `pages/admin.py` | Content admin: file upload (.md/.txt/.pdf/.docx), categories (Manuals, FAQ, Products, ...), items, version history. |
 | `pages/audit.py` | Usage & audit: tokens and cost per model and day, CSV export, conversations with timestamped transcripts. |
 | `uploads.py` | Text extraction for uploaded files. |
@@ -241,7 +262,19 @@ python evals/calibrate.py labels.csv run.csv  # judge vs 30-50 human labels: kap
 | `ops.py` | Backups, restore test and health check for cron (O5). |
 
 Change what Eva knows on the **Content admin** page (`/admin`, editors only; see Staff sign-in): upload files in the
-**Upload files** box at the top of the Content tab, or edit items. No code changes or restarts needed. Edits reach new conversations; open ones keep the content they started with. A short guide for staff and operators is in `USER_GUIDE.md`.
+**Upload files** box at the top of the Content tab, or edit items. No code changes or restarts needed. A short guide for staff and operators is in `USER_GUIDE.md`.
+
+Knowledge governance (K1): every save is a **draft**. An editor submits it for review, an editor approves it
+(setting review-due and expiry dates, confidence and source), and an editor **publishes** with a reason. Each
+publish is a new row in `content_publications`: the published pointer. A new conversation freezes the pointer's
+approved, unexpired revisions. Archiving an item or retiring a version takes effect at once, with no publish.
+Rollback means restoring an old version as a new draft, then approving and publishing it. With
+`CONTENT_TWO_PERSON=true` an author cannot approve their own version. The admin page has an **Expiry queue** and an
+**Unverified** tab. Content rows are never deleted: SQLite triggers refuse it.
+
+Each conversation also freezes `seed_renderer_version`. A change to how `prompts.seed_messages` renders the seed must
+add a new `_render_vN` to `prompts._RENDERERS` and bump `SEED_RENDERER_VERSION`. Never edit an old renderer: resumed
+chats are rebuilt with the version they started on, so they stay byte-identical.
 
 ## Deploy to Streamlit Community Cloud
 1. Push the repo to GitHub (`.env` and `data/` are git-ignored).

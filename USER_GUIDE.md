@@ -84,8 +84,21 @@ On the same page:
     needed; Claude Sonnet was cheaper than Gemini because its cache was warm; Haiku wasn't eligible (simple
     messages only); Ollama is off. If the first model failed and another took over, that is noted too.
 
-  If an answer was wrong, write a short instruction, for example "We do not sell dashcams; pass the lead to Sales", and click **Approve as lesson**. Every new conversation follows approved lessons.
-- **Active lessons** lets you retire a lesson that is no longer right.
+  If an answer was wrong, write a short instruction in your own words, for example "We do not sell dashcams;
+  pass the lead to Sales", and click **Propose lesson**. Do not paste the customer's text or any personal data:
+  the page refuses both. A proposed lesson does not reach any customer yet.
+- **Lessons** (the `/lessons` page) is where a lesson goes live:
+  1. Pick the test case from the golden set that checks it, and click **Link case**.
+  2. A **different** editor clicks **Approve**. You cannot approve your own lesson.
+  3. Click **Activate**. Only a few lessons can be active at once (5 lessons, about 400 tokens). If the page
+     refuses, retire one first.
+  4. An active lesson stops reaching new conversations 90 days after activation. To keep it, propose it again.
+
+  **Retire** takes a lesson out of new conversations. Chats that already started keep it. Retired lessons are
+  kept, never deleted.
+
+  Better still, **Promote to knowledge**. It copies the lesson into a draft knowledge item, which you then review
+  and publish in Content admin. When a lesson and the knowledge disagree, Eva follows the knowledge.
 
 ## 5. Changing what Eva knows (Content admin)
 Open `/admin` (for example http://localhost:8501/admin) and sign in. Viewers can read the content; only editors
@@ -100,8 +113,9 @@ really fine, tick the acknowledgement and click **Save anyway**; otherwise click
 1. Open `/admin`, sign in as an editor, and stay on the **Content** tab.
 2. In the **Upload files** box at the top, choose the category (for example Manuals or Products).
 3. Drag in one or more files: `.md`, `.txt`, `.pdf` or `.docx` (Word).
-4. Click **Import**. Each file becomes one item, named after the file. A green message lists what was imported.
-5. Check the item: pick the category below the box and open it to read or fix the extracted text.
+4. Click **Import**. Each file becomes one draft item, named after the file. A green message lists what was imported.
+5. Check the item: pick the category below the box and open it to read or fix the extracted text. Then submit,
+   approve and publish it (see Edit content).
 
 A scanned PDF holds only pictures of text, so nothing can be extracted: copy the text and use **Add item**
 instead. Large files make every conversation's prompt bigger; the size is shown at the top of the page.
@@ -109,13 +123,24 @@ instead. Large files make every conversation's prompt bigger; the size is shown 
 ### Edit content
 - **Content** tab: pick a category (General, FAQ, Manuals, Products, Examples, Guardrails, Escalation policy, or
   one you added). Each item opens to show its title and text (markdown).
-  - **Save** stores a new version. **Version history** shows earlier versions; **Restore this version** brings one back.
-  - **Archive** takes an item out of Eva's knowledge without deleting it; **Restore** puts it back.
-  - **Add item** creates a new one from text you type or paste.
+  - **Save** stores a new **draft**. Eva does not see drafts.
+  - **Submit for review**, then an editor clicks **Approve**. They can set a review date, an expiry date, the
+    confidence (verified or unverified) and the source. If the two-person rule is on, the author cannot approve
+    their own version. **Send back to draft** returns it to the author. **Retire this version** takes it out of Eva's
+    knowledge straight away.
+  - **Version history** shows earlier versions. **Restore this version** copies one back as a new draft, which then
+    needs approval and publishing like any edit. This is how you roll back.
+  - **Archive** takes an item out of Eva's knowledge straight away, without deleting it. **Restore** puts it back.
+  - **Add item** creates a new draft from text you type or paste.
+- **Publish** box (top of the page): lists what a publish would change. Type a reason and click **Publish** to send
+  all approved versions to new conversations. The table below it shows who published what, when and why.
 - **Categories** tab: add, rename, reorder or archive categories. A category with active items cannot be archived.
-- The top of the page shows the size of Eva's knowledge and a preview of exactly what she receives.
+- **Expiry queue** tab: approved versions that have expired, expire soon, or are past their review date. An expired
+  version leaves new conversations by itself. Re-verify it (new dates) or publish a new version.
+- **Unverified** tab: versions marked unverified, for example text that still holds `[CONFIRM]`.
+- The top of the page shows the size of Eva's published knowledge and a preview of exactly what she receives.
 
-Changes apply to **new** conversations; a conversation already open keeps the knowledge it started with.
+Published changes apply to **new** conversations. A conversation already open keeps the knowledge it started with.
 The Guardrails and Escalation policy categories hold Eva's safety rules: the page warns if either is empty.
 
 On first start the content is imported from the `knowledge/` folder. After that, edit it on this page; the

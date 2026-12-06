@@ -388,7 +388,111 @@ MIGRATIONS = [
     PRAGMA user_version = 17;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- K1: each revision is reviewed before it can be published. Times are UTC 'YYYY-MM-DD HH:MM:SS'.
+    ALTER TABLE content_revisions ADD COLUMN status TEXT NOT NULL DEFAULT 'draft'
+        CHECK (status IN ('draft', 'in_review', 'approved', 'retired'));
+    ALTER TABLE content_revisions ADD COLUMN verified_at TEXT;
+    ALTER TABLE content_revisions ADD COLUMN verified_by TEXT;
+    ALTER TABLE content_revisions ADD COLUMN review_due TEXT;
+    ALTER TABLE content_revisions ADD COLUMN expires_at TEXT;
+    -- 'unverified' maps the [CONFIRM] marker. Metadata only: rendering still follows the C3 setting.
+    ALTER TABLE content_revisions ADD COLUMN confidence TEXT NOT NULL DEFAULT 'verified'
+        CHECK (confidence IN ('verified', 'unverified'));
+    ALTER TABLE content_revisions ADD COLUMN source_ref TEXT;
+    -- Metadata only: the seed is not filtered by language ([CONFIRM] docs/OPEN_ITEMS.md).
+    ALTER TABLE content_items ADD COLUMN language TEXT NOT NULL DEFAULT 'both' CHECK (language IN ('el', 'en', 'both'));
+    ALTER TABLE content_items ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
+    -- Grandfathering ([CONFIRM] docs/OPEN_ITEMS.md): what is live today stays live. Approved, but verified_by and
+    -- verified_at stay NULL: nobody has verified it. Older revisions are history.
+    UPDATE content_revisions SET status = CASE WHEN id = (SELECT MAX(id) FROM content_revisions r2
+        WHERE r2.item_id = content_revisions.item_id) THEN 'approved' ELSE 'retired' END;
+    UPDATE content_revisions SET confidence = 'unverified' WHERE instr(body, '[CONFIRM') > 0;
+    -- The published pointer is the newest publication. New conversations freeze its eligible revisions.
+    CREATE TABLE IF NOT EXISTS content_publications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        actor TEXT NOT NULL,
+        reason TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS content_publication_items (
+        publication_id INTEGER NOT NULL REFERENCES content_publications(id) ON DELETE RESTRICT,
+        revision_id INTEGER NOT NULL REFERENCES content_revisions(id) ON DELETE RESTRICT,
+        PRIMARY KEY (publication_id, revision_id)
+    );
+    INSERT INTO content_publications (actor, reason)
+        SELECT 'migration', 'Initial publication of existing content' WHERE EXISTS (SELECT 1 FROM content_revisions);
+    INSERT INTO content_publication_items (publication_id, revision_id)
+        SELECT (SELECT MAX(id) FROM content_publications), id FROM content_revisions WHERE status = 'approved';
+    -- K2: every conversation so far was rendered by seed renderer 1.
+    ALTER TABLE conversations ADD COLUMN publication_id INTEGER REFERENCES content_publications(id);
+    ALTER TABLE conversations ADD COLUMN seed_renderer_version INTEGER NOT NULL DEFAULT 1;
+    -- No code path deletes content, and revision text, author and time never change.
+    CREATE TRIGGER IF NOT EXISTS content_categories_no_delete BEFORE DELETE ON content_categories
+        BEGIN SELECT RAISE(ABORT, 'content is archived, never deleted'); END;
+    CREATE TRIGGER IF NOT EXISTS content_items_no_delete BEFORE DELETE ON content_items
+        BEGIN SELECT RAISE(ABORT, 'content is archived, never deleted'); END;
+    CREATE TRIGGER IF NOT EXISTS content_revisions_no_delete BEFORE DELETE ON content_revisions
+        BEGIN SELECT RAISE(ABORT, 'content is archived, never deleted'); END;
+    CREATE TRIGGER IF NOT EXISTS content_revisions_no_edit BEFORE UPDATE OF id, item_id, body, created_at, actor, flags
+        ON content_revisions BEGIN SELECT RAISE(ABORT, 'revisions are append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS content_publications_no_update BEFORE UPDATE ON content_publications
+        BEGIN SELECT RAISE(ABORT, 'publications are append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS content_publications_no_delete BEFORE DELETE ON content_publications
+        BEGIN SELECT RAISE(ABORT, 'publications are append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS content_publication_items_no_update BEFORE UPDATE ON content_publication_items
+        BEGIN SELECT RAISE(ABORT, 'publications are append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS content_publication_items_no_delete BEFORE DELETE ON content_publication_items
+        BEGIN SELECT RAISE(ABORT, 'publications are append-only'); END;
+    PRAGMA user_version = 18;
+    COMMIT;
+    """,
+    """
+    BEGIN;
+    -- K4 first step: the knowledge revision ids a reply named ([sources: r12]), JSON list, on the reply row.
+    ALTER TABLE messages ADD COLUMN source_ids TEXT;
+    PRAGMA user_version = 19;
+    COMMIT;
+    """,
+    """
+    BEGIN;
+    -- V3: a lesson is a reviewed prompt change. proposed -> approved -> active -> retired (retired is final).
+    -- Times are UTC 'YYYY-MM-DD HH:MM:SS'. The legacy `active` column (migration 2) is no longer read.
+    ALTER TABLE lessons ADD COLUMN status TEXT NOT NULL DEFAULT 'proposed'
+        CHECK (status IN ('proposed', 'approved', 'active', 'retired'));
+    ALTER TABLE lessons ADD COLUMN owner TEXT;
+    ALTER TABLE lessons ADD COLUMN approved_by TEXT;
+    ALTER TABLE lessons ADD COLUMN approved_at TEXT;
+    ALTER TABLE lessons ADD COLUMN activated_at TEXT;
+    ALTER TABLE lessons ADD COLUMN retired_by TEXT;
+    ALTER TABLE lessons ADD COLUMN retired_at TEXT;
+    -- SET NULL: a purge or erasure of the source chat keeps the lesson (old chats rebuild their seed from it).
+    ALTER TABLE lessons ADD COLUMN source_conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL;
+    ALTER TABLE lessons ADD COLUMN linked_case_id TEXT;
+    ALTER TABLE lessons ADD COLUMN expires_at TEXT;
+    ALTER TABLE lessons ADD COLUMN token_estimate INTEGER;
+    ALTER TABLE lessons ADD COLUMN promoted_revision_id INTEGER REFERENCES content_revisions(id);
+    -- No lesson was reviewed before V3: retired ones stay retired, every other one is demoted to proposed
+    -- (decided 2026-12-06). Old conversations keep their frozen lesson ids and rebuild byte-identical.
+    UPDATE lessons SET status = CASE WHEN active = 0 THEN 'retired' ELSE 'proposed' END,
+        token_estimate = (length(text) + 2) / 4;
+    CREATE TRIGGER IF NOT EXISTS lessons_no_delete BEFORE DELETE ON lessons
+        BEGIN SELECT RAISE(ABORT, 'lessons are archived, never deleted'); END;
+    CREATE TRIGGER IF NOT EXISTS lessons_no_edit BEFORE UPDATE OF id, text, owner, created_at, token_estimate
+        ON lessons BEGIN SELECT RAISE(ABORT, 'lesson text is append-only: propose a new lesson'); END;
+    CREATE TRIGGER IF NOT EXISTS lessons_retired_final BEFORE UPDATE OF status ON lessons
+        WHEN OLD.status = 'retired' BEGIN SELECT RAISE(ABORT, 'a retired lesson stays retired'); END;
+    CREATE TRIGGER IF NOT EXISTS lessons_case_locked BEFORE UPDATE OF linked_case_id ON lessons
+        WHEN OLD.status != 'proposed' BEGIN SELECT RAISE(ABORT, 'the regression case is fixed once approved'); END;
+    CREATE INDEX IF NOT EXISTS idx_lessons_status ON lessons(status);
+    -- V3: which lesson ids the run's seed held (JSON list). NULL = before V3.
+    ALTER TABLE eval_runs ADD COLUMN lesson_ids TEXT;
+    PRAGMA user_version = 20;
+    COMMIT;
+    """,
 ]
+# lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
                    "renderer_version", "price_version", "case_count", "passed", "failed", "unknown", "cached",
                    "blocked", "cost_usd")
@@ -437,13 +541,14 @@ def init_db():
 # --- conversations -----------------------------------------------------------------------
 
 def create_conversation(title="", lesson_ids=(), content_revision_ids=(), language="el", client_ip=None,
-                        user_agent=None, disclosure_shown_at=None):
+                        user_agent=None, disclosure_shown_at=None, publication_id=None, seed_renderer_version=1):
+    """ChatBot always passes seed_renderer_version (prompts.SEED_RENDERER_VERSION); db cannot import prompts."""
     with connect(write=True) as conn:
         return conn.execute(
             "INSERT INTO conversations (title, lesson_ids, content_revision_ids, language, client_ip, user_agent, "
-            "disclosure_shown_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "disclosure_shown_at, publication_id, seed_renderer_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (title, json.dumps(list(lesson_ids)), json.dumps(list(content_revision_ids)), language, client_ip,
-             user_agent, disclosure_shown_at),
+             user_agent, disclosure_shown_at, publication_id, seed_renderer_version),
         ).lastrowid
 
 
@@ -491,25 +596,26 @@ def delete_conversation(conversation_id):
 
 
 def append_messages(conversation_id, messages, hidden=False, model=None, safety_category=None,
-                    grounding_flags=None, output_flags=None, status=None, fallback=None):
+                    grounding_flags=None, output_flags=None, status=None, fallback=None, source_ids=None):
     """Store messages atomically; returns the id of the last message. `messages` are API-shaped dicts.
     `model`, `safety_category` (a canned C1 reply), `grounding_flags` (C3) and `output_flags` (S3) are recorded on
-    assistant rows; the flag lists, `status` ('partial', O2) and `fallback` (V2) go on the last assistant row."""
+    assistant rows; the flag lists, `status` ('partial', O2), `fallback` (V2) and `source_ids` (K4) go on the last assistant row."""
     last_id = None
     last_assistant = max((i for i, m in enumerate(messages) if m["role"] == "assistant"), default=None)
     flags = None if grounding_flags is None else json.dumps(grounding_flags, ensure_ascii=False)
     withheld = json.dumps(output_flags, ensure_ascii=False) if output_flags else None
+    sources = None if source_ids is None else json.dumps(source_ids)
     with connect(write=True) as conn:
         for i, m in enumerate(messages):
             assistant = m["role"] == "assistant"
             last = i == last_assistant
             last_id = conn.execute(
                 "INSERT INTO messages (conversation_id, role, content_json, hidden, model, safety_category, "
-                "grounding_flags, output_flags, status, fallback) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "grounding_flags, output_flags, status, fallback, source_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (conversation_id, m["role"], json.dumps(m["content"]), int(hidden),
                  model if assistant else None, safety_category if assistant else None,
                  flags if last else None, withheld if last else None, status if last else None,
-                 (None if fallback is None else int(fallback)) if last else None),
+                 (None if fallback is None else int(fallback)) if last else None, sources if last else None),
             ).lastrowid
     return last_id
 
@@ -826,11 +932,10 @@ def list_feedback(status="new", limit=100):
     return [dict(r) for r in rows]
 
 
-def approve_feedback(feedback_id, lesson_text):
-    """Staff turn a feedback item into a lesson that new conversations receive."""
-    with connect(write=True) as conn:
-        conn.execute("UPDATE feedback SET status = 'approved' WHERE id = ?", (feedback_id,))
-        return conn.execute("INSERT INTO lessons (text) VALUES (?)", (lesson_text,)).lastrowid
+def get_feedback(feedback_id):
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM feedback WHERE id = ?", (feedback_id,)).fetchone()
+    return dict(row) if row else None
 
 
 def dismiss_feedback(feedback_id):
@@ -838,9 +943,98 @@ def dismiss_feedback(feedback_id):
         conn.execute("UPDATE feedback SET status = 'dismissed' WHERE id = ?", (feedback_id,))
 
 
-def active_lessons():
+# V3 lifecycle: proposed -> approved -> active -> retired. Policy checks on the text (staff words only, no PII) are in
+# lessons.py; the rules that must hold whatever page calls them are enforced here and by migration 20's triggers.
+LESSON_SELF_APPROVAL = "Someone other than the lesson's author must approve it."
+LESSON_NO_CASE = "Link a regression case from the golden set before approving."
+
+
+def propose_lesson(text, owner, token_estimate, source_conversation_id=None, feedback_id=None):
+    """A new lesson in 'proposed': it reaches no conversation until approved and activated. Marks the source
+    feedback item as handled. Returns the lesson id."""
+    if not owner:
+        raise ValueError("Proposing a lesson needs a signed-in editor.")
+    with connect(write=True) as conn:
+        if feedback_id is not None:
+            conn.execute("UPDATE feedback SET status = 'approved' WHERE id = ?", (feedback_id,))
+        return conn.execute(
+            "INSERT INTO lessons (text, status, owner, token_estimate, source_conversation_id) "
+            "VALUES (?, 'proposed', ?, ?, ?)",
+            (text, owner.lower(), int(token_estimate), source_conversation_id)).lastrowid
+
+
+def _lesson(conn, lesson_id):
+    row = conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"No lesson {lesson_id}.")
+    return row
+
+
+def link_lesson_case(lesson_id, case_id):
+    """The golden-set case that tests this lesson. Only while proposed (a trigger also enforces it)."""
+    with connect(write=True) as conn:
+        if _lesson(conn, lesson_id)["status"] != "proposed":
+            raise ValueError("The regression case can only change while the lesson is proposed.")
+        conn.execute("UPDATE lessons SET linked_case_id = ? WHERE id = ?", (str(case_id), lesson_id))
+
+
+def approve_lesson(lesson_id, actor):
+    """proposed -> approved. Needs a linked case and an approver other than the author (always, not only when
+    CONTENT_TWO_PERSON is on). Approval does not inject the lesson: activation does."""
+    if not actor:
+        raise ValueError("Approving needs a signed-in editor.")
+    with connect(write=True) as conn:
+        row = _lesson(conn, lesson_id)
+        if row["status"] != "proposed":
+            raise ValueError("Only a proposed lesson can be approved.")
+        if not row["linked_case_id"]:
+            raise ValueError(LESSON_NO_CASE)
+        if (row["owner"] or "").lower() == actor.lower():
+            raise ValueError(LESSON_SELF_APPROVAL)
+        conn.execute("UPDATE lessons SET status = 'approved', approved_by = ?, approved_at = ? WHERE id = ?",
+                     (actor.lower(), _utcnow(), lesson_id))
+
+
+def lesson_usage():
+    """(active lessons, their estimated tokens). Expired-but-active lessons count until someone retires them."""
     with connect() as conn:
-        rows = conn.execute("SELECT id, text FROM lessons WHERE active = 1 ORDER BY id").fetchall()
+        row = conn.execute("SELECT COUNT(*), COALESCE(SUM(token_estimate), 0) FROM lessons "
+                           "WHERE status = 'active'").fetchone()
+    return row[0], row[1]
+
+
+def activate_lesson(lesson_id, actor, now=None):
+    """approved -> active, with a review-by date LESSON_REVIEW_DAYS ahead. Fails over either hard cap: retire one
+    to add one. The count and the insert share one IMMEDIATE transaction, so two editors cannot both squeeze in."""
+    if not actor:
+        raise ValueError("Activating needs a signed-in editor.")
+    now = now or _utcnow()
+    with connect(write=True) as conn:
+        row = _lesson(conn, lesson_id)
+        if row["status"] != "approved":
+            raise ValueError("Only an approved lesson can be activated.")
+        count, tokens = conn.execute("SELECT COUNT(*), COALESCE(SUM(token_estimate), 0) FROM lessons "
+                                     "WHERE status = 'active'").fetchone()
+        if count + 1 > config.LESSON_MAX_ACTIVE:
+            raise ValueError(f"At most {config.LESSON_MAX_ACTIVE} active lessons: retire one to add one.")
+        if tokens + (row["token_estimate"] or 0) > config.LESSON_MAX_TOKENS:
+            raise ValueError(f"Active lessons would exceed {config.LESSON_MAX_TOKENS} tokens: retire one first.")
+        conn.execute(
+            "UPDATE lessons SET status = 'active', activated_at = ?, expires_at = datetime(?, ?) WHERE id = ?",
+            (now, now, f"+{int(config.LESSON_REVIEW_DAYS)} days", lesson_id))
+
+
+def active_lessons(now=None):
+    """What a new conversation freezes: active lessons whose review-by date has not passed, oldest first."""
+    with connect() as conn:
+        rows = conn.execute("SELECT id, text FROM lessons WHERE status = 'active' AND expires_at > ? ORDER BY id",
+                            (now or _utcnow(),)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def list_lessons():
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM lessons ORDER BY id DESC").fetchall()
     return [dict(r) for r in rows]
 
 
@@ -854,9 +1048,31 @@ def lessons_by_ids(ids):
     return [texts[i] for i in ids if i in texts]
 
 
-def retire_lesson(lesson_id):
+def retire_lesson(lesson_id, actor):
+    """Any status -> retired (also how a proposal is rejected). New conversations stop receiving it; conversations
+    that froze it keep it. Retired is final: a lesson is archived, never deleted or revived."""
+    if not actor:
+        raise ValueError("Retiring needs a signed-in editor.")
     with connect(write=True) as conn:
-        conn.execute("UPDATE lessons SET active = 0 WHERE id = ?", (lesson_id,))
+        if _lesson(conn, lesson_id)["status"] == "retired":
+            raise ValueError("The lesson is already retired.")
+        conn.execute("UPDATE lessons SET status = 'retired', retired_by = ?, retired_at = ? WHERE id = ?",
+                     (actor.lower(), _utcnow(), lesson_id))
+
+
+def promote_lesson(lesson_id, category_id, actor):
+    """Copy a lesson into a new knowledge item as a draft (K1 review and publish follow; knowledge wins over lessons).
+    The lesson stays as it is until staff retire it after the publish. Returns the draft revision id."""
+    if not actor:
+        raise ValueError("Promoting needs a signed-in editor.")
+    with connect(write=True) as conn:
+        row = _lesson(conn, lesson_id)
+        if row["status"] == "retired" or row["promoted_revision_id"]:
+            raise ValueError("Only a lesson that is not retired or already promoted can be promoted.")
+        item_id = _insert_item(conn, category_id, f"Lesson L{lesson_id}", row["text"], actor=actor.lower())
+        revision_id = conn.execute("SELECT MAX(id) FROM content_revisions WHERE item_id = ?", (item_id,)).fetchone()[0]
+        conn.execute("UPDATE lessons SET promoted_revision_id = ? WHERE id = ?", (revision_id, lesson_id))
+    return revision_id
 
 
 def accuracy_stats():
@@ -913,9 +1129,11 @@ def update_category(category_id, name=None, position=None, active=None):
 
 
 def list_items(category_id, include_archived=True):
+    """Each item with its latest revision, whatever its status (the one an editor works on)."""
     with connect() as conn:
         rows = conn.execute(
-            "SELECT i.*, r.id AS revision_id, r.body, r.created_at AS updated_at FROM content_items i "
+            "SELECT i.*, r.id AS revision_id, r.body, r.created_at AS updated_at, r.status, r.actor AS author, "
+            "r.confidence, r.verified_by, r.verified_at, r.review_due, r.expires_at, r.source_ref FROM content_items i "
             "JOIN content_revisions r ON r.id = (SELECT MAX(id) FROM content_revisions WHERE item_id = i.id) "
             "WHERE i.category_id = ? AND (i.active = 1 OR ?) ORDER BY i.position, i.id",
             (category_id, int(include_archived)),
@@ -923,17 +1141,27 @@ def list_items(category_id, include_archived=True):
     return [dict(r) for r in rows]
 
 
-def create_item(category_id, title, body, position=None, actor=None, flags=None):
-    """A new item and its first revision, in one transaction. Returns the item id."""
+def create_item(category_id, title, body, position=None, actor=None, flags=None, status="draft"):
+    """A new item and its first revision (a draft unless the caller is the defaults import). Returns the item id."""
     with connect(write=True) as conn:
-        return _insert_item(conn, category_id, title, body, position, actor, flags)
+        return _insert_item(conn, category_id, title, body, position, actor, flags, status)
 
 
 def _flags(flags):
     return json.dumps(flags, ensure_ascii=False) if flags else None
 
 
-def _insert_item(conn, category_id, title, body, position=None, actor=None, flags=None):
+def _confidence(body):
+    return "unverified" if "[CONFIRM" in body else "verified"  # same marker test as prompts._rendered_body
+
+
+def _insert_revision(conn, item_id, body, actor, flags, status="draft"):
+    return conn.execute(
+        "INSERT INTO content_revisions (item_id, body, actor, flags, status, confidence) VALUES (?, ?, ?, ?, ?, ?)",
+        (item_id, body, actor, _flags(flags), status, _confidence(body))).lastrowid
+
+
+def _insert_item(conn, category_id, title, body, position=None, actor=None, flags=None, status="draft"):
     if position is None:
         position = conn.execute(
             "SELECT COALESCE(MAX(position), 0) + 1 FROM content_items WHERE category_id = ?", (category_id,)
@@ -941,33 +1169,157 @@ def _insert_item(conn, category_id, title, body, position=None, actor=None, flag
     item_id = conn.execute(
         "INSERT INTO content_items (category_id, title, position) VALUES (?, ?, ?)", (category_id, title, position)
     ).lastrowid
-    conn.execute("INSERT INTO content_revisions (item_id, body, actor, flags) VALUES (?, ?, ?, ?)",
-                 (item_id, body, actor, _flags(flags)))
+    _insert_revision(conn, item_id, body, actor, flags, status)
     return item_id
 
 
-def update_item(item_id, title=None, position=None, active=None, category_id=None):
+def update_item(item_id, title=None, position=None, active=None, category_id=None, language=None, tags=None):
+    """Archiving (active=False) and restoring apply at once, without a publish: staff can pull a wrong item fast."""
     with connect(write=True) as conn:
         conn.execute(
             "UPDATE content_items SET title = COALESCE(?, title), position = COALESCE(?, position), "
-            "active = COALESCE(?, active), category_id = COALESCE(?, category_id) WHERE id = ?",
-            (title, position, None if active is None else int(active), category_id, item_id),
+            "active = COALESCE(?, active), category_id = COALESCE(?, category_id), language = COALESCE(?, language), "
+            "tags = COALESCE(?, tags) WHERE id = ?",
+            (title, position, None if active is None else int(active), category_id, language,
+             None if tags is None else json.dumps(list(tags), ensure_ascii=False), item_id),
         )
 
 
 def add_revision(item_id, body, actor=None, flags=None):
-    """Append a revision; returns its id, or None when the body is unchanged. `actor` is the staff email,
-    `flags` the instruction-like patterns they acknowledged (S3)."""
+    """Append a draft revision; returns its id, or None when the body is unchanged. `actor` is the staff email
+    (the author), `flags` the instruction-like patterns they acknowledged (S3). Restoring an old version is this
+    too: a new draft with the old text, reviewed and published like any edit."""
     with connect(write=True) as conn:
         latest = conn.execute(
             "SELECT body FROM content_revisions WHERE item_id = ? ORDER BY id DESC LIMIT 1", (item_id,)
         ).fetchone()
         if latest and latest["body"] == body:
             return None
-        return conn.execute(
-            "INSERT INTO content_revisions (item_id, body, actor, flags) VALUES (?, ?, ?, ?)",
-            (item_id, body, actor, _flags(flags)),
-        ).lastrowid
+        return _insert_revision(conn, item_id, body, actor, flags)
+
+
+# --- K1 review and publish -------------------------------------------------------------------
+SELF_APPROVAL = "The two-person rule is on: someone other than the author must approve this version."
+# action -> (statuses it may start from, status it ends in)
+_MOVES = {"submit": (("draft",), "in_review"), "send_back": (("in_review",), "draft"),
+          "retire": (("draft", "in_review", "approved"), "retired")}
+
+
+def _utcnow():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def move_revision(revision_id, action):
+    """submit (draft -> in_review), send_back (in_review -> draft) or retire. Retiring the live version takes it out
+    of new conversations at once; conversations that froze it keep it."""
+    sources, target = _MOVES[action]
+    with connect(write=True) as conn:
+        changed = conn.execute(
+            "UPDATE content_revisions SET status = ? WHERE id = ? AND status IN (SELECT value FROM json_each(?))",
+            (target, revision_id, json.dumps(sources))).rowcount
+    if changed != 1:
+        raise ValueError(f"Only a version that is {' or '.join(s.replace('_', ' ') for s in sources)} can do that.")
+
+
+def approve_revision(revision_id, actor, review_due=None, expires_at=None, confidence=None, source_ref=None):
+    """in_review -> approved, or re-verify an approved version (new dates). The two-person rule is enforced here, so
+    no page can bypass it. Approval does not publish: the version reaches customers with the next publish."""
+    if not actor:
+        raise ValueError("Approving needs a signed-in editor.")
+    with connect(write=True) as conn:
+        row = conn.execute("SELECT actor, status FROM content_revisions WHERE id = ?", (revision_id,)).fetchone()
+        if row is None or row["status"] not in ("in_review", "approved"):
+            raise ValueError("Submit the version for review first.")
+        if config.CONTENT_TWO_PERSON and (row["actor"] or "").lower() == actor.lower():
+            raise ValueError(SELF_APPROVAL)
+        conn.execute(
+            "UPDATE content_revisions SET status = 'approved', verified_at = ?, verified_by = ?, review_due = ?, "
+            "expires_at = ?, confidence = COALESCE(?, confidence), source_ref = ? WHERE id = ?",
+            (_utcnow(), actor.lower(), review_due, expires_at, confidence, source_ref, revision_id))
+
+
+def publish(actor, reason):
+    """Advance the published pointer: a new publication of each item's latest approved version. Old revisions and
+    old publications are never touched; conversations already started keep the ids they froze."""
+    if not actor or not (reason or "").strip():
+        raise ValueError("Publishing needs a signed-in editor and a reason.")
+    with connect(write=True) as conn:
+        return _publish(conn, actor.lower(), reason.strip())
+
+
+def _publish(conn, actor, reason):
+    publication_id = conn.execute("INSERT INTO content_publications (actor, reason) VALUES (?, ?)",
+                                  (actor, reason)).lastrowid
+    conn.execute("INSERT INTO content_publication_items (publication_id, revision_id) "
+                 "SELECT ?, MAX(id) FROM content_revisions WHERE status = 'approved' GROUP BY item_id",
+                 (publication_id,))
+    return publication_id
+
+
+def published_snapshot(now=None):
+    """(publication id, content) for a new conversation: the published pointer's revisions that are still approved
+    and unexpired, of active items in active categories, in display order. (None, []) before any publish."""
+    with connect() as conn:
+        publication_id = conn.execute("SELECT MAX(id) FROM content_publications").fetchone()[0]
+        rows = conn.execute(
+            "SELECT r.id AS revision_id, c.name AS category, i.title, r.body FROM content_publication_items p "
+            "JOIN content_revisions r ON r.id = p.revision_id "
+            "JOIN content_items i ON i.id = r.item_id JOIN content_categories c ON c.id = i.category_id "
+            "WHERE p.publication_id = ? AND r.status = 'approved' AND (r.expires_at IS NULL OR r.expires_at > ?) "
+            "AND i.active = 1 AND c.active = 1 ORDER BY c.position, c.id, i.position, i.id",
+            (publication_id, now or _utcnow())).fetchall()
+    return publication_id, [dict(r) for r in rows]
+
+
+def publish_preview():
+    """Items whose latest approved version is not the one currently published (what a publish would change)."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT c.name AS category, i.title, a.id AS approved_id, p.revision_id AS published_id "
+            "FROM content_items i JOIN content_categories c ON c.id = i.category_id "
+            "LEFT JOIN (SELECT item_id, MAX(id) AS id FROM content_revisions WHERE status = 'approved' "
+            "GROUP BY item_id) a ON a.item_id = i.id "
+            "LEFT JOIN (SELECT r.item_id, r.id AS revision_id FROM content_publication_items x "
+            "JOIN content_revisions r ON r.id = x.revision_id "
+            "WHERE x.publication_id = (SELECT MAX(id) FROM content_publications)) p ON p.item_id = i.id "
+            "WHERE a.id IS NOT p.revision_id ORDER BY c.position, c.id, i.position, i.id").fetchall()
+    return [dict(r) for r in rows]
+
+
+def list_publications(limit=20):
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT p.*, (SELECT COUNT(*) FROM content_publication_items x WHERE x.publication_id = p.id) AS items "
+            "FROM content_publications p ORDER BY p.id DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def expiry_queue(now=None, warn_days=14):
+    """Each active item's latest approved version that has expired, expires within warn_days, or is past review."""
+    now = now or _utcnow()
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT r.id AS revision_id, r.item_id, c.name AS category, i.title, r.expires_at, r.review_due, "
+            "r.verified_by, r.verified_at FROM content_revisions r "
+            "JOIN content_items i ON i.id = r.item_id JOIN content_categories c ON c.id = i.category_id "
+            "WHERE r.id = (SELECT MAX(id) FROM content_revisions WHERE item_id = r.item_id AND status = 'approved') "
+            "AND i.active = 1 AND c.active = 1 AND ((r.expires_at IS NOT NULL AND r.expires_at <= datetime(?, ?)) "
+            "OR (r.review_due IS NOT NULL AND r.review_due <= ?)) ORDER BY COALESCE(r.expires_at, r.review_due)",
+            (now, f"+{int(warn_days)} days", now)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def unverified_items():
+    """Each active item's latest non-retired version marked unverified (it holds [CONFIRM] or an approver said so)."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT r.id AS revision_id, r.item_id, c.name AS category, i.title, r.status, r.verified_by "
+            "FROM content_revisions r "
+            "JOIN content_items i ON i.id = r.item_id JOIN content_categories c ON c.id = i.category_id "
+            "WHERE r.id = (SELECT MAX(id) FROM content_revisions WHERE item_id = r.item_id AND status != 'retired') "
+            "AND r.confidence = 'unverified' AND i.active = 1 AND c.active = 1 "
+            "ORDER BY c.position, c.id, i.position, i.id").fetchall()
+    return [dict(r) for r in rows]
 
 
 def list_revisions(item_id):
@@ -978,16 +1330,9 @@ def list_revisions(item_id):
     return [dict(r) for r in rows]
 
 
-def current_content():
-    """The latest revision of every active item in an active category, in display order."""
-    with connect() as conn:
-        rows = conn.execute(
-            "SELECT r.id AS revision_id, c.name AS category, i.title, r.body FROM content_revisions r "
-            "JOIN content_items i ON i.id = r.item_id JOIN content_categories c ON c.id = i.category_id "
-            "WHERE r.id = (SELECT MAX(id) FROM content_revisions WHERE item_id = i.id) "
-            "AND i.active = 1 AND c.active = 1 ORDER BY c.position, c.id, i.position, i.id"
-        ).fetchall()
-    return [dict(r) for r in rows]
+def current_content(now=None):
+    """What a new conversation gets (K1): the published, approved, unexpired content. Drafts never appear."""
+    return published_snapshot(now)[1]
 
 
 def content_by_revision_ids(ids):
@@ -1008,14 +1353,16 @@ def content_is_empty():
 
 
 def import_content(categories):
-    """categories: [(name, [(title, body), ...]), ...]. One transaction; used for the first-run defaults."""
+    """categories: [(name, [(title, body), ...]), ...]. One transaction; used for the first-run defaults, which are
+    approved and published so a fresh install has knowledge ([CONFIRM] docs/OPEN_ITEMS.md: nobody verified them)."""
     with connect(write=True) as conn:
         for position, (name, items) in enumerate(categories, start=1):
             category_id = conn.execute(
                 "INSERT INTO content_categories (name, position) VALUES (?, ?)", (name, position)
             ).lastrowid
             for item_position, (title, body) in enumerate(items, start=1):
-                _insert_item(conn, category_id, title, body, item_position)
+                _insert_item(conn, category_id, title, body, item_position, status="approved")
+        _publish(conn, "system", "First-run defaults")
 
 
 # --- usage audit (pages/audit.py) ---------------------------------------------------------
@@ -1153,17 +1500,20 @@ def conversation_spend(conversation_id):
 def record_eval_run(run):
     """run: a dict with EVAL_RUN_FIELDS; answer_models and blocked are lists (stored as JSON)."""
     values = [json.dumps(run[f]) if f in ("answer_models", "blocked") else run[f] for f in EVAL_RUN_FIELDS]
+    lesson_ids = run.get("lesson_ids")  # V3: the seed's lesson ids; None for callers from before V3
+    values.append(None if lesson_ids is None else json.dumps(list(lesson_ids)))
     with connect(write=True) as conn:
         return conn.execute(
             "INSERT INTO eval_runs (prompt_hash, code_hash, answer_models, judge_model, judge_hash, lesson_count, "
-            "renderer_version, price_version, case_count, passed, failed, unknown, cached, blocked, cost_usd) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", values).lastrowid
+            "renderer_version, price_version, case_count, passed, failed, unknown, cached, blocked, cost_usd, "
+            "lesson_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", values).lastrowid
 
 
 def list_eval_runs():
     with connect() as conn:
         rows = conn.execute("SELECT * FROM eval_runs ORDER BY id DESC").fetchall()
-    return [dict(r) | {"answer_models": json.loads(r["answer_models"]), "blocked": json.loads(r["blocked"])}
+    return [dict(r) | {"answer_models": json.loads(r["answer_models"]), "blocked": json.loads(r["blocked"]),
+                       "lesson_ids": None if r["lesson_ids"] is None else json.loads(r["lesson_ids"])}
             for r in rows]
 
 

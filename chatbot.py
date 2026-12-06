@@ -27,11 +27,13 @@ import providers
 import routing
 import tools
 from guardrails import (_norm, filter_competitors, handoff_category, is_unresolved, known_tokens, output_flags,
-                        parse_safety_keywords, redact_pii, safety_category, screen_input, strip_confirm,
-                        strip_confirm_stream, ungrounded_figures, unmask)
+                        parse_safety_keywords, redact_pii, safety_category, screen_input, source_ids,
+                        strip_confirm_stream, strip_markers, ungrounded_figures, unmask)
 from i18n import TEXT
-from prompts import LANGUAGES, PROTECTED_CATEGORIES, business_hours_line, identity, safety_keywords, seed_messages
+from prompts import (LANGUAGES, PROTECTED_CATEGORIES, SEED_RENDERER_VERSION, business_hours_line, identity,
+                     safety_keywords, seed_messages, seed_text)
 
+NO_SOURCE = "no source cited"  # K4: grounding flag for a v2+ reply that named no knowledge entry
 # Lets the API drop (not reject) a replayed thinking block whose history changed, e.g. after a
 # knowledge edit or MAX_HISTORY trimming; the turn then runs without that reasoning.
 BINDING_BETA = "thinking-binding-controls-2026-08-01"
@@ -195,10 +197,11 @@ class ChatBot:
 
     def new_conversation(self):
         lessons = db.active_lessons()
-        content = db.current_content()
+        self.ss.publication_id, content = db.published_snapshot()  # K1: frozen with the revision ids
         self.ss.lesson_ids = [lesson["id"] for lesson in lessons]
         self.ss.content_revision_ids = [c["revision_id"] for c in content]
-        self.ss.messages = seed_messages(content, [lesson["text"] for lesson in lessons])
+        self.ss.seed_renderer_version = SEED_RENDERER_VERSION
+        self.ss.messages = seed_messages(content, [lesson["text"] for lesson in lessons], SEED_RENDERER_VERSION)
         self.ss.display = []
         self.ss.conversation_id = None
         self.ss.handoff_ticket = None
@@ -222,7 +225,10 @@ class ChatBot:
         self.ss.content_revision_ids = conversation["content_revision_ids"] or [
             c["revision_id"] for c in db.current_content()]
         content = db.content_by_revision_ids(self.ss.content_revision_ids)
-        self.ss.messages = seed_messages(content, db.lessons_by_ids(self.ss.lesson_ids)) + _replayed(rows)
+        self.ss.publication_id = conversation["publication_id"]
+        self.ss.seed_renderer_version = conversation["seed_renderer_version"]  # K2: the renderer it started with
+        self.ss.messages = seed_messages(content, db.lessons_by_ids(self.ss.lesson_ids),
+                                         self.ss.seed_renderer_version) + _replayed(rows)
         # Real values from an earlier session are gone; reserve their tokens so new numbers never collide.
         self.ss.pii = dict.fromkeys(known_tokens(json.dumps([r["content"] for r in rows])))
         self.ss.display = []
@@ -265,7 +271,8 @@ class ChatBot:
             self.ss.conversation_id = db.create_conversation(  # IP and browser: staff audit only, never sent
                 title[:60], self.ss.lesson_ids, self.ss.content_revision_ids, self.ss.lang,
                 getattr(self.ss, "client_ip", None), getattr(self.ss, "user_agent", None),
-                getattr(self.ss, "disclosure_shown_at", None))  # set by app.py when the AI notice renders
+                getattr(self.ss, "disclosure_shown_at", None),  # set by app.py when the AI notice renders
+                getattr(self.ss, "publication_id", None), getattr(self.ss, "seed_renderer_version", 1))
             self.ss.session_conversation_ids.append(self.ss.conversation_id)
         return self.ss.conversation_id
 
@@ -276,13 +283,14 @@ class ChatBot:
 
     def _display(self, text):
         """What the customer sees: competitor names and [CONFIRM] markers removed, their own details shown."""
-        return unmask(strip_confirm(filter_competitors(text)), self.ss.pii)
+        return unmask(strip_markers(filter_competitors(text)), self.ss.pii)
 
     def _save(self, title, messages, hidden=False, model=None, safety_category=None, grounding_flags=None,
-              output_flags=None, status=None, fallback=None):
+              output_flags=None, status=None, fallback=None, source_ids=None):
         self.last_message_id = db.append_messages(self._conversation_id(title), messages, hidden=hidden, model=model,
                                                   safety_category=safety_category, grounding_flags=grounding_flags,
-                                                  output_flags=output_flags, status=status, fallback=fallback)
+                                                  output_flags=output_flags, status=status, fallback=fallback,
+                                                  source_ids=source_ids)
 
     def _protected_texts(self):
         """S3: what a reply must not repeat: the system prompt and this conversation's frozen guardrail items."""
@@ -293,7 +301,7 @@ class ChatBot:
         """S3 output check: the reasons to withhold this reply from display ([] = show it). Read-only."""
         cid = self.ss.conversation_id
         tickets = [t["id"] for t in db.list_tickets(cid)] if cid and "REQ-" in reply else []
-        return output_flags(reply, protected, [self.ss.messages[0]["content"], self._customer_text()], tickets)
+        return output_flags(reply, protected, [seed_text(self.ss.messages[0]), self._customer_text()], tickets)
 
     def save_hidden_turn(self, user_input, reply):
         """Record a screened-out or refused exchange. It is stored but never sent to the model.
@@ -549,7 +557,7 @@ class ChatBot:
 
     def _shown_stream(self, chunks, protected):
         """What reaches the customer: [CONFIRM] stripped, their own details shown, and the S3 output check."""
-        for chunk in strip_confirm_stream(chunks):
+        for chunk in strip_confirm_stream(chunks, strip_markers):
             self._shown += chunk
             # S3: stop showing the reply as soon as the output check trips; it is still stored as sent.
             # shortcut: text before the tripping chunk was already shown; buffer the reply to avoid that.
@@ -603,10 +611,15 @@ class ChatBot:
         # C3: figures with no source are flagged next to the message for staff review; the stored text is unchanged.
         tool_results = [b["content"] for m in turn if isinstance(m["content"], list) for b in m["content"]
                         if isinstance(b, dict) and b.get("type") == "tool_result"]
-        flags = ungrounded_figures(reply, [self.ss.messages[0]["content"], *tool_results])
+        flags = ungrounded_figures(reply, [seed_text(self.ss.messages[0]), *tool_results])
+        # K4: the frozen revision ids the reply named; an unknown id is dropped. v2+ replies with none go to review.
+        frozen = set(getattr(self.ss, "content_revision_ids", []))
+        sources = [i for i in dict.fromkeys(source_ids(reply)) if i in frozen]
+        if not sources and getattr(self.ss, "seed_renderer_version", 1) >= 2:
+            flags = flags + [NO_SOURCE]
         # V2: whether this turn was a fallback, stored next to the reply for the KPI dashboard (content unchanged).
         self._save(self._title, self.ss.messages[self._stored:], model=self.last_model, grounding_flags=flags,
-                   output_flags=withheld, fallback=self._is_fallback(self.last_reply))
+                   output_flags=withheld, fallback=self._is_fallback(self.last_reply), source_ids=sources)
         self._flush_usage(self.ss.conversation_id, self.last_message_id)
         self.ss.last_model = self.last_model
         self.reason, self._shown, self._turn_started = None, "", None
@@ -629,11 +642,12 @@ class ChatBot:
         """Eva said it does not know, or the reply is the fixed fallback or tool-limit text (C2 and V2)."""
         return is_unresolved(reply) or any(r[self.ss.lang] in reply for r in (FALLBACK_REPLY, TOOL_LIMIT_REPLY))
 
-    def request_human(self, trigger, category=None, urgency="high", words=None):
+    def request_human(self, trigger, category=None, urgency="high", words=None, contact=None):
         """Open an escalation ticket for a person, without any model call: the "Talk to a person" button, the
         code triggers and the C1 safety pre-check all end here. Returns the ticket id (the existing one if this
         chat already has a ticket, unless this one is urgent and the existing one is not).
-        words: stored (redacted) customer text that is not in ss.messages, such as an O3 degraded-mode turn."""
+        words: stored (redacted) customer text that is not in ss.messages, such as an O3 degraded-mode turn.
+        contact: phone, plate and name typed into the support form; they win over what the chat gave us."""
         if self.ss.handoff_ticket and (urgency != "urgent" or getattr(self.ss, "handoff_urgency", None) == "urgent"):
             return self.ss.handoff_ticket
         history = self.ss.messages[2:]  # stored history: customer text is already redacted
@@ -652,7 +666,8 @@ class ChatBot:
         fields = {"reason": trigger, "summary": (words[-1] if words else trigger)[:300], "urgency": urgency,
                   "request_type": _REQUEST_TYPE.get(category, "other"), "language": self.ss.lang,
                   "payload": json.dumps(payload, ensure_ascii=False)}
-        ticket = escalation.create_handoff(cid, "escalation", fields, self._session_contact())
+        ticket = escalation.create_handoff(cid, "escalation", fields,
+                                           self._session_contact() | {k: v for k, v in (contact or {}).items() if v})
         db.set_handoff_reason(cid, trigger)
         self.ss.handoff_ticket, self.ss.handoff_urgency = ticket, urgency
         return ticket

@@ -1,13 +1,15 @@
 """Staff page: accuracy from customer feedback, and turning feedback into lessons for Eva.
 
-Lessons reach every new conversation's prompt, so only staff may approve them: a customer comment
-never reaches another customer's chat unreviewed.
+Lessons reach every new conversation's prompt, so an editor only proposes one here, in their own words; it then
+needs a regression case, a second editor's approval and activation (pages/lessons.py, V3).
 """
 import streamlit as st
 
+import config
 import db
+import lessons
 from guardrails import safe_markdown
-from staff import reply_details, require_staff, staff_nav
+from staff import reply_details, require_staff, staff_email, staff_nav
 
 st.title("Feedback review")
 EDITOR = require_staff() == "editor"  # approving a lesson changes Eva's prompt: editors only
@@ -38,15 +40,26 @@ for item in queue:
             st.markdown(f"**Comment:** {safe_markdown(item['comment'])}")
         if not EDITOR:
             continue
+        # V3: starts empty. A lesson is staff text; the customer's words never go into another customer's prompt.
         lesson = st.text_area(
-            "Lesson for Eva (an instruction new conversations will follow)",
-            value=item["comment"],
+            "Lesson for Eva (an instruction new conversations will follow once approved and activated)",
             key=f"lesson_{item['id']}",
+            help="Write it in your own words. Never paste the customer's text or personal data.",
         )
+        flagged = lessons.flags(lesson) if lesson.strip() else []
+        acknowledged = True
+        if flagged:
+            st.warning("This reads like an instruction to the model: " + ", ".join(flagged))
+            acknowledged = st.checkbox("I have read this and the wording is intended", key=f"ack_{item['id']}")
         approve, dismiss = st.columns(2)
-        if approve.button("Approve as lesson", key=f"approve_{item['id']}", disabled=not lesson.strip()):
-            db.approve_feedback(item["id"], lesson.strip())
-            st.rerun()
+        if approve.button("Propose lesson", key=f"approve_{item['id']}",
+                          disabled=not lesson.strip() or not acknowledged):
+            try:
+                lessons.propose(lesson, staff_email(), feedback_id=item["id"])
+            except ValueError as exc:
+                st.error(str(exc))
+            else:
+                st.rerun()
         if dismiss.button("Dismiss", key=f"dismiss_{item['id']}"):
             db.dismiss_feedback(item["id"])
             st.rerun()
@@ -69,14 +82,10 @@ for item in flagged:
             db.mark_grounding_reviewed(item["id"])
             st.rerun()
 
-st.subheader("Active lessons")
-st.caption("Each new conversation receives these. Retiring one affects new conversations only.")
-for lesson in db.active_lessons():
-    text_col, button_col = st.columns([5, 1])
-    text_col.markdown(f"- {safe_markdown(lesson['text'])}")
-    if EDITOR and button_col.button("Retire", key=f"retire_{lesson['id']}"):
-        db.retire_lesson(lesson["id"])
-        st.rerun()
+st.subheader("Lessons")
+active, tokens = db.lesson_usage()
+st.caption(f"{active} of {config.LESSON_MAX_ACTIVE} active lessons, ~{tokens} of {config.LESSON_MAX_TOKENS} tokens. "
+           "Review, approve, activate and retire them on the Lessons page.")
 
 st.subheader("Support requests")
 st.caption("Phone and plate are the customer's real details; every other field is redacted.")

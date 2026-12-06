@@ -7,7 +7,18 @@
   All knowledge, examples and guardrails are staff-managed content in SQLite (content_categories / content_items /
   append-only content_revisions), edited in pages/admin.py. prompts.seed_messages(content, lessons) renders it as the
   FIRST USER TURN followed by an assistant "Understood". knowledge/*.md are only the first-run defaults
-  (prompts.ensure_default_content). Never hard-delete content: archive it.
+  (prompts.ensure_default_content). Never hard-delete content: archive it (triggers refuse deletes).
+- K1: saves are drafts; review -> approve (CONTENT_TWO_PERSON enforced in db.approve_revision) -> db.publish(actor,
+  reason) advances the content_publications pointer. db.current_content() = pointer's approved, unexpired revisions;
+  seed_messages never filters. Each conversation freezes seed_renderer_version: a render change = new _render_vN in
+  prompts._RENDERERS + bump SEED_RENDERER_VERSION; never edit an old renderer.
+- Renderer v2 (K2/K4): seed user turn = text blocks [knowledge with ids r<revision_id> + SOURCES_RULE (cache
+  breakpoint 1), lessons]; read it with prompts.seed_text. Replies end with [sources: r12]; ids go to
+  messages.source_ids, the marker is stripped from display only (guardrails.strip_markers); none -> C3 queue.
+- Renderer v3 (V3) = v2 + LESSONS_PRECEDENCE (knowledge wins) in the lessons block. Lessons: proposed -> approved
+  (linked golden case, approver != owner, always) -> active (caps LESSON_MAX_ACTIVE/TOKENS, expires_at +90d) ->
+  retired (final). db.active_lessons() = active and unexpired; lessons_by_ids ignores status (resume). Policy
+  (staff words only, no PII) in lessons.py; triggers forbid delete/text edit. evals/lesson_ab.py: mocked by default.
 - All model calls go through chatbot.ChatBot. app.py never imports anthropic for generation. Gemini and Ollama
   live in providers.py (same stream interface as the Anthropic SDK; only ChatBot calls it). routing.rank picks the
   cheapest enabled model by tier, context and estimated cost; models and prices are in config.MODELS.

@@ -9,7 +9,7 @@ import config
 import db
 import prompts
 from chatbot import ChatBot
-from fakes import FakeClient, message, session, text
+from fakes import FakeClient, go_live, message, session, text
 from guardrails import parse_safety_keywords, safety_category
 from i18n import TEXT
 
@@ -226,6 +226,7 @@ def test_staff_edit_takes_effect_without_deploy_and_archiving_falls_back():
     item = _keyword_item()
     item_id = item["id"]
     db.add_revision(item_id, item["body"] + "\ntheft: vanished*")
+    go_live(item_id)  # K1: an edit is live once approved and published, still without a deploy
     ss, bot, client = _bot("en")
     assert bot.process_user_input("my trailer vanished overnight", config.MODEL) == TEXT["en"]["safety_reply"]
     assert client.calls == []

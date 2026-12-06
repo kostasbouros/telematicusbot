@@ -5,6 +5,7 @@ from streamlit.testing.v1 import AppTest
 
 import config
 import db
+from fakes import go_live
 
 PAGE = str(Path(__file__).parent.parent / "pages" / "admin.py")
 FEEDBACK = str(Path(__file__).parent.parent / "pages" / "feedback.py")
@@ -60,11 +61,14 @@ def test_add_category_and_item(monkeypatch, sign_in):
     [a for a in at.text_area if a.label == "Content (markdown)"][-1].set_value("Battery backup: 8 hours.")
     next(b for b in at.button if b.label == "Add item").click().run(timeout=30)
     assert not at.exception
-    assert any(c["title"] == "Tracker X1" and c["category"] == "Products" for c in db.current_content())
+    added = next(i for i in db.list_items(_category_id("Products")) if i["title"] == "Tracker X1")
+    assert added["status"] == "draft" and added["author"] == "ana@example.com"
+    assert not any(c["title"] == "Tracker X1" for c in db.current_content())  # K1: live only after publish
 
 
 def test_edit_adds_revision_and_archive_hides_item(monkeypatch, sign_in):
     item = db.create_item(_category_id("Products"), "Tracker X1", "Battery backup: 8 hours.")
+    go_live(item)
     at = _logged_in(sign_in)
     at.selectbox(key="admin_category").set_value(_category_id("Products")).run(timeout=30)
     [a for a in at.text_area if a.value == "Battery backup: 8 hours."][0].set_value("Battery backup: 12 hours.")

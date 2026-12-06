@@ -9,10 +9,11 @@ import db
 import prompts
 import tools
 from chatbot import ChatBot
-from fakes import FakeClient, message, session, text, tool_use
+from fakes import FakeClient, go_live, message, session, text, tool_use
 from guardrails import handoff_category, is_unresolved
 from i18n import TEXT
 from prompts import business_hours_line, ensure_default_content
+from prompts import seed_text
 
 ROOT = Path(__file__).parent.parent
 DONT_KNOW = "I don't know that, sorry."
@@ -58,7 +59,9 @@ def test_old_conversation_keeps_byte_identical_seed_after_new_default_items(tmp_
     old_seed = json.dumps(old.messages[:2])
     monkeypatch.setattr(prompts, "DEFAULT_CONTENT", defaults)
 
-    ensure_default_content()  # the backfill adds the two new items
+    ensure_default_content()  # the backfill adds the two new items, approved
+    assert not new_titles & {c["title"] for c in db.current_content()}  # K1: live only after a publish
+    db.publish("ops@example.com", "new default items")
     assert new_titles <= {c["title"] for c in db.current_content()}
     resumed = session()
     ChatBot(resumed, FakeClient()).load_conversation(old.conversation_id)
@@ -66,7 +69,7 @@ def test_old_conversation_keeps_byte_identical_seed_after_new_default_items(tmp_
     assert db.get_conversation(old.conversation_id)["disclosure_shown_at"] is None
     fresh = session()
     ChatBot(fresh, FakeClient())
-    assert "AI identity" in fresh.messages[0]["content"]  # new conversations get the honesty rule
+    assert "AI identity" in seed_text(fresh.messages[0])  # new conversations get the honesty rule
 
 
 def test_backfill_never_restores_an_archived_default():
@@ -82,6 +85,8 @@ def test_business_hours_come_from_staff_content_and_hide_while_unconfirmed():
     policy = next(c for c in db.list_categories() if c["name"] == "Escalation policy")["id"]
     item = next(i for i in db.list_items(policy) if i["title"] == prompts.BUSINESS_HOURS)
     db.add_revision(item["id"], "EL: Δευτέρα–Παρασκευή 09:00–17:00\nEN: Monday–Friday 09:00–17:00")
+    assert business_hours_line("el") is None  # K1: a draft is not live
+    go_live(item["id"])
     assert business_hours_line("el") == "Δευτέρα–Παρασκευή 09:00–17:00"
     assert business_hours_line("en") == "Monday–Friday 09:00–17:00"
 

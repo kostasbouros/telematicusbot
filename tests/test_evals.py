@@ -10,6 +10,7 @@ import pytest
 import config
 import db
 import guardrails
+import prompts
 from chatbot import ChatBot
 from fakes import FakeClient, message, session, text, tool_use
 
@@ -155,7 +156,7 @@ def test_mocked_judge_run_stores_a_run_row(three_cases):
     assert all(call["model"] == config.EVAL_JUDGE_MODEL for call in judge.calls)
     assert len(row["prompt_hash"]) == 64 and len(row["code_hash"]) == 64 and len(row["judge_hash"]) == 64
     assert row["answer_models"] == [config.FAST_MODEL, config.MODEL] and row["judge_model"] == config.EVAL_JUDGE_MODEL
-    assert (row["lesson_count"], row["renderer_version"], row["price_version"]) == (0, 1, config.PRICE_VERSION)
+    assert (row["lesson_count"], row["renderer_version"], row["price_version"]) == (0, prompts.SEED_RENDERER_VERSION, config.PRICE_VERSION)
     assert (row["case_count"], row["passed"], row["failed"], row["unknown"], row["cached"]) == (3, 3, 0, 0, 0)
     judge_usd = 3 * (1000 * 4.0 + 100 * 20.0) / 1e6
     assert row["blocked"] == [] and row["cost_usd"] > judge_usd  # judge plus the answers' usage_log spend

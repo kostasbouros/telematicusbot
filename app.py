@@ -1,5 +1,6 @@
 """Streamlit UI. Generation goes through chatbot.ChatBot only."""
 import logging
+import re
 from datetime import datetime, timezone
 from html import escape
 from itertools import chain
@@ -22,32 +23,39 @@ AVATARS = {"assistant": ":material/smart_toy:", "user": ":material/person:"}  # 
 CSS = """
 <style>
 .block-container {max-width: 760px; padding-top: 4rem !important; padding-bottom: 5rem;}
-header[data-testid="stHeader"] {background: #F8FAFC;}  /* scrolled text passes under it */
+header[data-testid="stHeader"] {background: #FFFFFF; border-top: 4px solid #ED1C24;}  /* scrolled text passes under it */
 .st-key-lang_picker {display: flex; justify-content: flex-end;}
 h1 {font-size: 1.5rem !important; font-weight: 700 !important; letter-spacing: -0.01em; padding: 0 !important;}
-.eva-sub {color: #475569; font-size: 0.9rem; margin-top: -0.4rem;}
+.eva-sub {color: #727272; font-size: 0.9rem; margin-top: -0.4rem;}
 /* The AI notice (S1): dark text on a light tint, well above WCAG AA contrast. */
-.eva-disclosure {background: #EFF6FF; color: #1E3A8A; border: 1px solid #BFDBFE; border-left: 4px solid #2563EB;
+.eva-disclosure {background: #E6F4FB; color: #00476B; border: 1px solid #BFE3F5; border-left: 4px solid #0088CB;
                  border-radius: 10px; padding: 0.6rem 0.85rem; margin: 0.75rem 0 0.25rem; font-size: 0.9rem;}
-.eva-hero {background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 20px; padding: 1.75rem 1.5rem;
-           margin: 1.25rem 0 1rem; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);}
+.eva-hero {background: #FFFFFF; border: 1px solid #E8E6E6; border-top: 4px solid #ED1C24; border-radius: 20px;
+           padding: 1.75rem 1.5rem; margin: 1.25rem 0 1rem; box-shadow: 0 1px 2px rgba(36, 35, 35, 0.06);}
 .eva-hero h2 {font-size: 1.35rem; margin: 0 0 0.35rem; padding: 0;}
-.eva-hero p {color: #475569; margin: 0;}
-.eva-hint {color: #475569; font-size: 0.85rem; margin: 0.5rem 0 0.25rem;}
-/* Message bubbles: Eva on a white card, the customer in tracking-blue tint on the right. */
-[data-testid="stChatMessage"] {background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 18px;
+.eva-hero p {color: #727272; margin: 0;}
+.eva-hint {color: #727272; font-size: 0.85rem; margin: 0.5rem 0 0.25rem;}
+/* Message bubbles: Eva on a white card, the customer in light grey on the right. */
+[data-testid="stChatMessage"] {background: #FFFFFF; border: 1px solid #E8E6E6; border-radius: 18px;
                                padding: 0.9rem 1rem; margin-bottom: 0.75rem;}
 [data-testid="stChatMessage"]:has([aria-label="Chat message from user"]) {
-    background: #DBEAFE; border-color: #BFDBFE; flex-direction: row-reverse;
+    background: #F3F3F3; border-color: #E8E6E6; flex-direction: row-reverse;
     width: fit-content; max-width: 88%; margin-left: auto;}
 [data-testid="stChatMessage"]:has([aria-label="Chat message from assistant"]) {margin-right: 6%;}
-[data-testid="stChatMessage"]:has([aria-label="Chat message from assistant"]) [data-testid="stChatMessageAvatarCustom"] {background: #2563EB; color: #FFFFFF;}
-[data-testid="stChatInput"] {border-radius: 16px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);}
+[data-testid="stChatMessage"]:has([aria-label="Chat message from assistant"]) [data-testid="stChatMessageAvatarCustom"] {background: #D7141C; color: #FFFFFF;}
+[data-testid="stChatInput"] {border-radius: 40px; box-shadow: 0 4px 16px rgba(36, 35, 35, 0.10);}
+/* G4S buttons: pill shape (theme baseRadius), bold label, red outline for secondary, visible keyboard focus. */
+[data-testid^="stBaseButton-"] {font-weight: 600; border-radius: 40px;}
+[data-testid^="stBaseButton-secondary"] {border-color: #ED1C24; color: #D7141C;}
+[data-testid^="stBaseButton-secondary"]:hover {background: #FDECEC; border-color: #D7141C;}
+[data-testid^="stBaseButton-primary"]:hover {background: #B91017; border-color: #B91017;}
+[data-testid^="stBaseButton-"]:focus-visible {outline: 3px solid #0088CB; outline-offset: 2px;}
+[data-testid="stForm"] {border: 1px solid #E8E6E6; border-radius: 20px; padding: 1rem 1.1rem;}
 /* Starter questions: large, left-aligned tap targets. */
 .st-key-suggestions button {justify-content: flex-start; text-align: left; min-height: 3.25rem;
                             background: #FFFFFF; transition: border-color .15s, background .15s;}
 .st-key-suggestions button > div, .st-key-suggestions button p {justify-content: flex-start; text-align: left;}
-.st-key-suggestions button:hover {border-color: #2563EB; background: #EFF6FF;}
+.st-key-suggestions button:hover {border-color: #ED1C24; background: #FDECEC;}
 @media (max-width: 640px) {
     .block-container {padding-bottom: 1rem;}
     .eva-hero {padding: 1.1rem 1rem; margin: 0.75rem 0 0.5rem;}
@@ -118,6 +126,22 @@ def _talk_to_person():
     ChatBot(st.session_state).request_human("customer_button")
 
 
+def _valid_phone(phone):
+    return bool(re.fullmatch(r"\+?[\d ()-]+", phone)) and 7 <= len(re.sub(r"\D", "", phone)) <= 15
+
+
+def _send_request():
+    """The support form: a ticket for a person with the contact details typed in the form, no model call."""
+    ss = st.session_state
+    phone, message = ss.form_phone.strip(), ss.form_message.strip()
+    ss.form_error = not _valid_phone(phone)
+    if ss.form_error:
+        return
+    contact = {"contact_phone": phone, "contact_name": ss.form_name.strip(), "plate": ss.form_plate.strip(),
+               "preferred_contact_time": ss.form_time.strip()}
+    ChatBot(ss).request_human("customer_form", words=[redact_pii(message)] if message else None, contact=contact)
+
+
 def _retry():
     st.session_state.retry_requested = True
 
@@ -178,6 +202,17 @@ new_col.button(t["talk_to_person"], icon=":material/person:", key="talk_to_perso
 # S1: the AI notice is the first item of every chat, from i18n.py only; display-only, never in stored history.
 st.markdown(f'<div class="eva-disclosure" role="note" aria-label="{escape(t["disclosure_label"])}">'
             f'{escape(t["disclosure"])}</div>', unsafe_allow_html=True)
+if not ss.handoff_ticket:  # one ticket per chat: once it exists the banner below replaces the form
+    with st.expander(t["form_title"], icon=":material/call:", expanded=bool(ss.get("form_error"))):
+        with st.form("support_form"):
+            st.text_input(t["form_name"], key="form_name", max_chars=100)
+            st.text_input(t["form_phone"], key="form_phone", max_chars=30)
+            st.text_input(t["form_plate"], key="form_plate", max_chars=20)
+            st.text_input(t["form_time"], key="form_time", max_chars=60)
+            st.text_area(t["form_message"], key="form_message", max_chars=config.MAX_INPUT_CHARS)
+            st.form_submit_button(t["send_request"], type="primary", icon=":material/send:", on_click=_send_request)
+        if ss.get("form_error"):
+            st.error(t["form_phone_invalid"])
 if "disclosure_shown_at" not in ss:  # stored on the conversation when it is created (chatbot._conversation_id)
     ss.disclosure_shown_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -209,8 +244,10 @@ with st.sidebar:
         st.divider()
         st.caption(t["rate_chat"])
         rating_key = f"rating_{ss.conversation_id}"
-        st.feedback("thumbs", key=rating_key, on_change=_save_rating)
-        st.text_input(t["improve"], key=f"{rating_key}_comment", on_change=_save_rating)
+        with st.form(f"rating_form_{ss.conversation_id}", border=False):
+            st.feedback("thumbs", key=rating_key)
+            st.text_input(t["improve"], key=f"{rating_key}_comment")
+            st.form_submit_button(t["send_feedback"], on_click=_save_rating)
         if ss.get("ending") == ss.conversation_id:  # V2: the customer says whether it was solved, or skips
             st.caption(t["solved_question"])
             for col, (answer, outcome) in zip(st.columns(3), [("solved_yes", "confirmed_resolved"),

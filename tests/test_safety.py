@@ -13,7 +13,8 @@ from fakes import FakeClient, message, session, text
 from guardrails import parse_safety_keywords, safety_category
 from i18n import TEXT
 
-RULES = parse_safety_keywords(prompts.safety_keywords())
+# The default file, not prompts.safety_keywords(): that reads the DB at import, before the tmp_path fixture exists.
+RULES = parse_safety_keywords(prompts._default_body("safety_keywords.md"))
 
 GREEK = [
     ("Μου έκλεψαν το αυτοκίνητο!", "theft"),

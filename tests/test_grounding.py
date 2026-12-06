@@ -7,7 +7,7 @@ import chatbot
 import db
 from chatbot import ChatBot
 from fakes import FakeClient, default_seed, go_live, message, session, text, tool_use
-from guardrails import ungrounded_figures
+from guardrails import ECHOED, ungrounded_figures
 from prompts import CONFIRM_ITEMS, confirm_mode, seed_messages, seed_text, task_instructions
 
 # Amounts and durations that are nowhere in the default knowledge (EL and EN): each must be flagged.
@@ -158,6 +158,18 @@ def test_grounded_reply_is_checked_clean_and_tool_results_count_as_sources():
     bot.handle_tool_use = lambda name, params: {"request_number": "REQ-1", "message": "Callback within 4 hours."}
     bot.process_user_input("please call me")
     assert _flags(_stored(ss.conversation_id)["id"]) == []
+
+
+def test_customer_figures_from_this_chat_count_as_sources():
+    ss = session()
+    bot = ChatBot(ss, FakeClient(message(text("ok")), message(text("You paid €50 and waited 3 days; €70 is wrong."))))
+    bot.process_user_input("I paid €50 last month")
+    bot.process_user_input("and I have waited 3 days")
+    # still queued (G3: "my plan includes 2 years" must not pass), but labelled so staff can tell echoes apart
+    assert _flags(_stored(ss.conversation_id)["id"]) == [ECHOED + "€50", ECHOED + "3 days", "€70"]
+    other = session()  # another chat's customer words are not a source
+    ChatBot(other, FakeClient(message(text("You paid €50.")))).process_user_input("hello")
+    assert _flags(_stored(other.conversation_id)["id"]) == ["€50"]
 
 
 def test_user_rows_and_canned_replies_carry_no_flag():

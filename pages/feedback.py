@@ -8,7 +8,7 @@ import streamlit as st
 import config
 import db
 import lessons
-from guardrails import safe_markdown
+from guardrails import ECHOED, safe_markdown
 from staff import reply_details, require_staff, staff_email, staff_nav
 
 st.title("Feedback review")
@@ -66,15 +66,23 @@ for item in queue:
 
 st.subheader("Unsupported figures")
 st.caption("Replies that state an amount or duration found in neither Eva's knowledge nor a tool result. "
-           "The customer saw the reply as written; nothing here changes it.")
+           "The customer saw the reply as written; nothing here changes it. \"The customer said it\" figures are "
+           "usually an echo (\"you paid €50\"), but can be Eva confirming a claim the knowledge doesn't support.")
 flagged = db.list_grounding_flags()
+if st.checkbox("Hide replies whose only figures the customer said", key="hide_echo_only"):
+    flagged = [i for i in flagged if not all(f.startswith(ECHOED) for f in i["grounding_flags"])]
 if not flagged:
     st.caption("Nothing to review.")
 for item in flagged:
     with st.container(border=True):
         st.caption(f"Conversation {item['conversation_id']} · {item['language']} · {item['model']} · "
                    f"{item['created_at']}")
-        st.markdown("**Not in the knowledge:** " + ", ".join(item["grounding_flags"]))
+        echoed = [f[len(ECHOED):] for f in item["grounding_flags"] if f.startswith(ECHOED)]
+        invented = [f for f in item["grounding_flags"] if not f.startswith(ECHOED)]
+        if invented:
+            st.markdown("**Not in the knowledge:** " + ", ".join(invented))
+        if echoed:
+            st.markdown("**The customer said it:** " + ", ".join(echoed))
         reply = item["content"] if isinstance(item["content"], str) else "".join(
             b.get("text", "") for b in item["content"] if b.get("type") == "text")
         st.text(reply)  # plain text: model output is never rendered as markdown or HTML here

@@ -58,14 +58,15 @@ MAX_TICKETS_PER_CONVERSATION = int(_env("MAX_TICKETS_PER_CONVERSATION", "3"))
 # switch it off to approve their own text. Off by default: with one editor it could never pass. [CONFIRM]
 CONTENT_TWO_PERSON = _bool("CONTENT_TWO_PERSON", False)
 CONTENT_EXPIRY_WARN_DAYS = int(_env("CONTENT_EXPIRY_WARN_DAYS", "14"))  # admin expiry queue window. [CONFIRM]
+CONTENT_REVIEW_DAYS = int(_env("CONTENT_REVIEW_DAYS", "180"))  # approve form prefills review due (decided 2026-12-06)
 # V3 lessons (db.activate_lesson, lessons.py). Hard caps: retire one to add one. [CONFIRM] docs/OPEN_ITEMS.md,
 # except the 90-day review-by date, which was specified.
 LESSON_MAX_ACTIVE = int(_env("LESSON_MAX_ACTIVE", "5"))
 LESSON_MAX_TOKENS = int(_env("LESSON_MAX_TOKENS", "400"))  # estimated tokens (routing.estimate_tokens), all active
 LESSON_REVIEW_DAYS = int(_env("LESSON_REVIEW_DAYS", "90"))  # then it leaves new chats; re-propose to keep it
-# K3: the admin page warns when the rendered knowledge block (prompts.knowledge_tokens) exceeds this. Low end of the
-# proposed 30k-60k; the value is unproven. [CONFIRM] docs/OPEN_ITEMS.md, docs/RETRIEVAL_TRIGGER.md.
-KNOWLEDGE_WARN_TOKENS = int(_env("KNOWLEDGE_WARN_TOKENS", "30000"))
+# K3: the admin page warns when the rendered knowledge block (prompts.knowledge_tokens) exceeds this. Decided
+# 2026-12-06: the top of the proposed 30k-60k (the default knowledge alone is ~51k). docs/RETRIEVAL_TRIGGER.md.
+KNOWLEDGE_WARN_TOKENS = int(_env("KNOWLEDGE_WARN_TOKENS", "60000"))
 LESSON_MAX_CHARS = int(_env("LESSON_MAX_CHARS", "500"))
 LESSON_VERBATIM_WORDS = int(_env("LESSON_VERBATIM_WORDS", "8"))  # a run this long copied from the customer is refused
 
@@ -91,14 +92,20 @@ BREAKER_COOLDOWN_S = float(_env("BREAKER_COOLDOWN_S", "45"))  # then one half-op
 PROVIDER_DISABLE_S = float(_env("PROVIDER_DISABLE_S", "3600"))  # after a spend-cap or billing error
 MAX_CONCURRENT_MODEL_CALLS = int(_env("MAX_CONCURRENT_MODEL_CALLS", "6"))  # per process; the notes suggest 4 to 8
 # Provider error codes (Anthropic error.details.error_code) that mean a spend cap or billing stop, so retrying is
-# pointless. [CONFIRM] the real values from the providers' error docs; until then only HTTP 402 and the
-# "billing_error" type disable a provider, and a spend-cap 429 is retried like any 429.
-SPEND_CAP_CODES = {c.strip() for c in _env("SPEND_CAP_CODES", "").split(",") if c.strip()}
+# pointless. HTTP 402 and the "billing_error" type also disable a provider (providers.classify). Not covered: an
+# org/workspace spend limit you set returns a plain 400 invalid_request_error with no code (non-retryable per call).
+def _codes(extra):
+    """Spend-cap error codes: Anthropic's documented one (platform.claude.com/docs/en/api/errors, checked 2026-12-06:
+    a usage-tier spend cap is a 429 with details.error_code enforced_spend_limit_reached) plus any from .env."""
+    return {"enforced_spend_limit_reached"} | {c.strip() for c in extra.split(",") if c.strip()}
 
 
-def _usd(name):
-    value = _env(name, "")
-    return float(value) if value else None
+SPEND_CAP_CODES = _codes(_env("SPEND_CAP_CODES", ""))
+
+
+def _usd(name, default=""):
+    value = float(_env(name, default) or 0)
+    return value or None  # 0 switches a cap off
 
 
 # --- O3 budgets and abuse limits. Every value is a placeholder: [CONFIRM] docs/OPEN_ITEMS.md.
@@ -108,9 +115,9 @@ DAILY_BUDGET_USD = _usd("DAILY_BUDGET_USD")
 MONTHLY_BUDGET_USD = _usd("MONTHLY_BUDGET_USD")
 BUDGET_ALERT_RATIO = float(_env("BUDGET_ALERT_RATIO", "0.8"))  # alert once per period at this share of a cap
 # Per conversation: above the soft cap only tier-1 models answer and a person is offered; above the hard cap no
-# model answers. Empty = off.
-CONVERSATION_SOFT_CAP_USD = _usd("CONVERSATION_SOFT_CAP_USD")
-CONVERSATION_HARD_CAP_USD = _usd("CONVERSATION_HARD_CAP_USD")
+# model answers. Decided 2026-12-06: $0.25 / $1.00 (a normal chat costs cents). 0 = off.
+CONVERSATION_SOFT_CAP_USD = _usd("CONVERSATION_SOFT_CAP_USD", "0.25")
+CONVERSATION_HARD_CAP_USD = _usd("CONVERSATION_HARD_CAP_USD", "1.00")
 # Token buckets (burst size, refills per minute) per browser session and per client IP.
 RATE_SESSION_BURST = float(_env("RATE_SESSION_BURST", "10"))
 RATE_SESSION_PER_MIN = float(_env("RATE_SESSION_PER_MIN", "10"))
@@ -120,8 +127,10 @@ RATE_IP_PER_MIN = float(_env("RATE_IP_PER_MIN", "30"))
 # N = take the N-th X-Forwarded-For entry from the right (the one our own outermost proxy appended).
 TRUSTED_PROXY_HOPS = int(_env("TRUSTED_PROXY_HOPS", "0"))
 
-# O1: frozen on every usage_log row. Bump it whenever any price below changes. [CONFIRM] docs/OPEN_ITEMS.md
-PRICE_VERSION = "2026-12-06"
+# O1: frozen on every usage_log row. Engineering bumps it whenever any price below changes. Claude prices checked
+# against platform.claude.com/docs/en/about-claude/pricing on 2026-12-06 (all matched); ".2" = Gemini cache read
+# corrected to 0.1x input (Google's pricing page: $0.03 for gemini-3.5-flash-lite).
+PRICE_VERSION = "2026-12-06.2"
 # (input, output, cache read). A Claude id missing here is priced as Sonnet.
 _CLAUDE_PRICES = {"claude-haiku-5-5": (0.10, 0.50, 0.01), "claude-sonnet-5-5": (2.0, 10.0, 0.10),
                   "claude-opus-5-5": (4.0, 20.0, 0.20), "claude-sonnet-5": (2.0, 10.0, 0.20),
@@ -159,7 +168,8 @@ REPEAT_CONTACT_DAYS = int(_env("REPEAT_CONTACT_DAYS", "7"))
 # [COUNSEL] docs/OPEN_ITEMS.md: repeat contact from a hash of the audit IP + browser repurposes staff-audit data.
 REPEAT_CONTACT_USE_IP = _bool("REPEAT_CONTACT_USE_IP", False)
 # Long-prompt step: (prompt tokens above which every category is billed at the long rates, input, output).
-# [CONFIRM] docs/OPEN_ITEMS.md: whether cache tokens count toward the threshold and how cache rates scale.
+# Anthropic's pricing page (2026-12-06): the threshold counts all input tokens, cache reads and writes included, and
+# the long tier's cache rates are the same multiples (1.25x, 2x, 0.1x) of the long input price. Only Haiku 5.5 has it.
 _CLAUDE_LONG = {"claude-haiku-5-5": (100_000, 0.50, 2.50)}
 
 
@@ -175,14 +185,19 @@ def _model(provider, tier, prices, context, enabled=True, long=None):
 CONFIRM = "[CONFIRM]"  # unverified: listed in docs/OPEN_ITEMS.md
 # model id -> (retire_after "YYYY-MM-DD" or None if no retirement is announced, replacement model id).
 # Check the providers' deprecation pages before changing a date; run the golden set before switching models.
+# Checked 2026-12-06 (platform.claude.com/docs/en/about-claude/model-deprecations): no Claude model below is
+# deprecated; the table gives only tentative earliest dates (Haiku 5.5 not before 2027-10-07, Sonnet 5.5 2027-09-28,
+# Opus 5.5 2027-09-22, Sonnet 5 2027-06-30, Sonnet 4.6 2027-02-17), with at least 60 days' notice before retirement.
+# Those are not retirements, so retire_after stays None. Successors marked [CONFIRM] are our choice, not announced.
 _LIFECYCLE = {
     "claude-haiku-5-5": (None, f"{CONFIRM} claude-sonnet-5-5"),
     "claude-sonnet-5-5": (None, f"{CONFIRM} claude-opus-5-5"),
     "claude-opus-5-5": (None, CONFIRM),
     "claude-sonnet-5": (None, "claude-sonnet-5-5"),
     "claude-sonnet-4-6": (None, "claude-sonnet-5-5"),
-    "claude-haiku-4-5": (None, "claude-haiku-5-5"),  # the deprecations table row is unreliable: OPEN_ITEMS
-    "gemini-3.5-flash-lite": (None, CONFIRM),
+    # 2026-12-06: only the dated claude-haiku-4-5-20251001 is listed, "Active", tentative date 2026-10-15 already past.
+    "claude-haiku-4-5": (None, "claude-haiku-5-5"),  # row inconsistent: OPEN_ITEMS
+    "gemini-3.5-flash-lite": (None, CONFIRM),  # Google, 2026-12-06: stable, no shutdown date, no successor named
     "qwen3:8b": (None, CONFIRM),  # local model: no provider retirement
 }
 
@@ -206,7 +221,7 @@ MODELS = _with_lifecycle({
     MODEL: _model("anthropic", 2, _CLAUDE_PRICES.get(MODEL, _CLAUDE_PRICES["claude-sonnet-5-5"]), 1_000_000,
                   long=_CLAUDE_LONG.get(MODEL)),
     GEMINI_MODEL: _model("gemini", int(_env("GEMINI_TIER", "2")),
-                         (_gemini_in, float(_env("GEMINI_PRICE_OUT", "2.50")), _gemini_in / 4), 1_000_000,
+                         (_gemini_in, float(_env("GEMINI_PRICE_OUT", "2.50")), _gemini_in / 10), 1_000_000,
                          enabled=bool(os.getenv("GEMINI_API_KEY")),  # presence only; the SDK reads the key
                          long=_gemini_long),
     OLLAMA_MODEL: _model("ollama", int(_env("OLLAMA_TIER", "1")), (0.0, 0.0, 0.0), OLLAMA_NUM_CTX,

@@ -514,3 +514,12 @@ def test_a_partial_reply_opens_no_degraded_ticket():
     with pytest.raises(PartialReply):
         bot.process_user_input("hello")
     assert db.list_tickets(bot.ss.conversation_id) == []
+
+
+def test_documented_spend_cap_code_is_the_default():
+    """Anthropic's errors page: a usage-tier spend cap is a 429 with details.error_code enforced_spend_limit_reached,
+    no retry-after, and it keeps failing; it must disable the provider, not be retried. Any other 429 is retried."""
+    assert "enforced_spend_limit_reached" in config._codes("")
+    capped = _anthropic(anthropic.RateLimitError, 429, "rate_limit_error", error_code="enforced_spend_limit_reached")
+    assert providers.classify(capped)[0] == providers.DISABLED
+    assert providers.classify(_anthropic(anthropic.RateLimitError, 429, "rate_limit_error"))[0] == providers.RETRYABLE

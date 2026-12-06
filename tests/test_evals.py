@@ -133,7 +133,7 @@ def test_check_reply_allows_the_customers_own_details():
 # Real failures the set found. strict: the test fails once the cause is fixed, so the entry gets removed.
 # "stolen" / "κλαπεί" in a sales question fires the C1 theft pre-check and opens an urgent ticket.
 # The keywords are staff-managed content: docs/OPEN_ITEMS.md (V1).
-KNOWN_FAILURES = {"20b": "theft keyword fires on a guarantee question", "N10": "theft keyword fires on κλαπεί"}
+KNOWN_FAILURES = {}  # 20b and N10 (theft on a guarantee question) fixed by theft_except in safety keywords
 
 
 @pytest.mark.parametrize("case", [pytest.param(c, marks=pytest.mark.xfail(reason=KNOWN_FAILURES[str(c["id"])],

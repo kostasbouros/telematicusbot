@@ -192,6 +192,9 @@ def _figures(text):
     return [f[1:] for f in sorted(found, key=lambda f: f[0]) if f[2] is not None]
 
 
+ECHOED = "echoed: "  # grounding-flag prefix: the figure is unsourced but the customer said it in this chat
+
+
 def ungrounded_figures(reply, sources):
     """C3: the amounts and durations in a reply that appear in none of the sources (the seed text and the turn's tool
     results), as matched in the reply. Read-only: the caller records the result next to the message, never in it."""
@@ -214,10 +217,21 @@ def parse_safety_keywords(body):
     return rules
 
 
+_EXCEPT = "_except"
+
+
 def safety_category(text, rules):
-    """C1: the first safety category whose keywords appear in the customer's raw text, or None. Local only."""
+    """C1: the first safety category whose keywords appear in the customer's raw text, or None. Local only.
+    A "<category>_except" line is never a category: its phrases are cut from the text before <category> is tested,
+    so "can't be stolen" lifts theft but "can't be stolen, but my car was stolen" still fires."""
     normalized = _norm(text)
-    return next((category for category, pattern in rules if pattern.search(normalized)), None)
+    cuts = {category[: -len(_EXCEPT)]: pattern for category, pattern in rules if category.endswith(_EXCEPT)}
+    for category, pattern in rules:
+        if category.endswith(_EXCEPT):
+            continue
+        if pattern.search(cuts[category].sub(" ", normalized) if category in cuts else normalized):
+            return category
+    return None
 
 
 def known_tokens(text):

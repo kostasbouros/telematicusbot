@@ -21,6 +21,7 @@ def fresh_db(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MAX_TICKETS_PER_CONVERSATION", 3)
     monkeypatch.setattr(config, "CONTENT_TWO_PERSON", False)  # K1: tests that need the rule switch it on
     monkeypatch.setattr(config, "CONTENT_EXPIRY_WARN_DAYS", 14)
+    monkeypatch.setattr(config, "CONTENT_REVIEW_DAYS", 180)
     # V3 lessons: the defaults, whatever .env says.
     monkeypatch.setattr(config, "LESSON_MAX_ACTIVE", 5)
     monkeypatch.setattr(config, "LESSON_MAX_TOKENS", 400)

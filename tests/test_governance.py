@@ -257,7 +257,34 @@ def test_migration_18_keeps_live_content_and_old_chats_identical(tmp_path, monke
     assert _resume(1).messages[:2] == old_seed
 
 
+def test_never_verified_lists_live_grandfathered_content_until_reverified():
+    live = db.never_verified()
+    assert live and {r["revision_id"] for r in live} == {c["revision_id"] for c in db.current_content()}
+    first = live[0]["revision_id"]
+    db.approve_revision(first, "ana@example.com")  # re-verify the published version
+    assert first not in {r["revision_id"] for r in db.never_verified()}
+    item = db.create_item(_products(), "Draft only", "x")  # unpublished drafts are not part of the go-live pass
+    assert item not in {r["item_id"] for r in db.never_verified()}
+
+
 # --- admin page -------------------------------------------------------------------------------------------
+
+def test_approve_form_prefills_review_due_180_days_but_keeps_a_set_date(sign_in):
+    from datetime import date, timedelta
+    fresh = db.create_item(_products(), "Fresh", "x", actor="bob@example.com")
+    db.move_revision(_latest(fresh), "submit")
+    dated = _approved("Dated", "y")
+    db.approve_revision(_latest(dated), "approver@example.com", review_due="2027-03-01 00:00:00")
+    at = _admin(sign_in)
+    assert at.date_input(key=f"due_{_latest(fresh)}").value == date.today() + timedelta(days=config.CONTENT_REVIEW_DAYS)
+    assert at.date_input(key=f"due_{_latest(dated)}").value == date(2027, 3, 1)
+    assert config.CONTENT_REVIEW_DAYS == 180
+
+
+def test_admin_never_verified_tab_lists_live_content(sign_in):
+    at = _admin(sign_in)
+    assert any("Never verified" in t.label for t in at.tabs)
+    assert any(len(d.value) == len(db.never_verified()) for d in at.dataframe)
 
 def _admin(sign_in, email="ana@example.com", role="editor"):
     sign_in(email, role)

@@ -113,6 +113,20 @@ def test_feedback_page_lists_unsupported_figures_until_reviewed(monkeypatch, sig
     assert not at.exception and db.list_grounding_flags() == []
 
 
+def test_feedback_page_labels_echoed_figures_and_can_hide_echo_only_rows(monkeypatch, sign_in):
+    cid = db.create_conversation("t")
+    db.append_messages(cid, [{"role": "assistant", "content": [{"type": "text", "text": "You paid €50."}]}],
+                       grounding_flags=["echoed: €50"])
+    db.append_messages(cid, [{"role": "assistant", "content": [{"type": "text", "text": "€50 now, €70 later."}]}],
+                       grounding_flags=["echoed: €50", "€70"])
+    at = _logged_in(sign_in, FEEDBACK)
+    assert any(m.value == "**The customer said it:** €50" for m in at.markdown)
+    assert sum("You paid €50." in t.value for t in at.text) == 1  # shown by default: echoes can hide a G3 claim
+    at.checkbox(key="hide_echo_only").check().run(timeout=30)
+    assert not any("You paid €50." in t.value for t in at.text)
+    assert any("€70 later." in t.value for t in at.text)  # a row with an invented figure always stays
+
+
 AUDIT = str(Path(__file__).parent.parent / "pages" / "audit.py")
 
 

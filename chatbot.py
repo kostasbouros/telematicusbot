@@ -26,7 +26,7 @@ import logs
 import providers
 import routing
 import tools
-from guardrails import (_norm, filter_competitors, handoff_category, is_unresolved, known_tokens, output_flags,
+from guardrails import (ECHOED, _norm, filter_competitors, handoff_category, is_unresolved, known_tokens, output_flags,
                         parse_safety_keywords, redact_pii, safety_category, screen_input, source_ids,
                         strip_confirm_stream, strip_markers, ungrounded_figures, unmask)
 from i18n import TEXT
@@ -616,7 +616,13 @@ class ChatBot:
         # C3: figures with no source are flagged next to the message for staff review; the stored text is unchanged.
         tool_results = [b["content"] for m in turn if isinstance(m["content"], list) for b in m["content"]
                         if isinstance(b, dict) and b.get("type") == "tool_result"]
-        flags = ungrounded_figures(reply, [seed_text(self.ss.messages[0]), *tool_results])
+        sources = [seed_text(self.ss.messages[0]), *tool_results]
+        flags = ungrounded_figures(reply, sources)
+        # A figure the customer said in this chat is still flagged ("my plan includes 2 years" -> "yes, 2 years" is
+        # the risk), but labelled ECHOED so staff can tell "you paid €50" noise from an invented figure.
+        customer = [_text_of(m["content"]) for m in self.ss.messages[1:] if m["role"] == "user"]
+        said = set(flags) - set(ungrounded_figures(reply, sources + customer))
+        flags = [ECHOED + f if f in said else f for f in flags]
         # K4: the frozen revision ids the reply named; an unknown id is dropped. v2+ replies with none go to review.
         frozen = set(getattr(self.ss, "content_revision_ids", []))
         sources = [i for i in dict.fromkeys(source_ids(reply)) if i in frozen]

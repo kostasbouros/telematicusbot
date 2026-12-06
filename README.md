@@ -60,7 +60,8 @@ Checked before any model call, after the safety keywords (`ChatBot.gate`):
   model answers, the message is stored (hidden), the customer gets a static reply with the business hours, and
   one ticket per chat is opened (`ai_unavailable`).
 - **Per conversation**: above `CONVERSATION_SOFT_CAP_USD` only tier-1 models answer and the chat offers a
-  person; above `CONVERSATION_HARD_CAP_USD` no model answers.
+  person; above `CONVERSATION_HARD_CAP_USD` no model answers. Defaults $0.25 and $1.00; set either to 0 to
+  switch it off.
 - **Loop guard**: a tool call repeated with identical arguments in one turn is not run; the turn ends with
   "couldn't finish" and `status='loop_guard'`.
 
@@ -283,3 +284,13 @@ chats are rebuilt with the version they started on, so they stay byte-identical.
    from `.env.example`. Streamlit exposes top-level secrets as environment variables.
 4. Community Cloud's disk is ephemeral: `data/eva.db` is lost when the app restarts or redeploys.
    For lasting history, point `DB_PATH` at persistent storage on a host that has it.
+
+## Before go-live
+- **Content verification pass** (decided 2026-12-06): Content admin > **Never verified** lists every published
+  version that no editor has checked (the first-run defaults and anything approved by migration 18). Open each
+  one under Content and re-verify it (the approve form prefills a review date 180 days ahead,
+  `CONTENT_REVIEW_DAYS`), or publish a corrected version. Go live when the tab shows none.
+- **Safety keywords**: an existing database keeps its own "Safety keywords" item. Add the `theft_except:` line from
+  `knowledge/safety_keywords.md` in the admin page, so a "can it be stolen?" sales question is not answered as a
+  theft report.
+- Open decisions for counsel, operations and the Greek reviewer: docs/OPEN_ITEMS.md.

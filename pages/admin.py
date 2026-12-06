@@ -8,7 +8,7 @@ the editor to review a diff and acknowledge it.
 """
 import difflib
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import streamlit as st
@@ -184,7 +184,8 @@ def _approve_form(item):
         st.info("Two-person rule: another editor must approve your version.", icon=":material/group:")
     with st.form(f"approve_{rid}"):
         due_col, expiry_col = st.columns(2)
-        review_due = due_col.date_input("Review due", value=_day(item["review_due"]), key=f"due_{rid}")
+        due = _day(item["review_due"]) or date.today() + timedelta(days=config.CONTENT_REVIEW_DAYS)
+        review_due = due_col.date_input("Review due", value=due, key=f"due_{rid}")
         expires = expiry_col.date_input("Expires", value=_day(item["expires_at"]), key=f"expires_{rid}")
         confidence = st.radio("Confidence", ["verified", "unverified"], horizontal=True, key=f"confidence_{rid}",
                               index=["verified", "unverified"].index(item["confidence"]))
@@ -390,6 +391,18 @@ def _unverified_tab():
                  hide_index=True)
 
 
+def _never_verified_tab():
+    rows = db.never_verified()
+    st.caption("Go-live pass: versions customers get today that no editor has verified (approved automatically by a "
+               "migration or the first-run import). Open each one under Content and re-verify it, or publish a "
+               "corrected version.")
+    if not rows:
+        st.success("Every published version has been verified by an editor.")
+        return
+    st.dataframe([{"Category": r["category"], "Item": r["title"], "Version": r["revision_id"],
+                   "Confidence": r["confidence"]} for r in rows], hide_index=True)
+
+
 if notice := st.session_state.pop("admin_notice", None):
     st.success(notice)
 if error := st.session_state.pop("admin_error", None):
@@ -400,8 +413,8 @@ _pending_review()
 _overview()
 _publish_panel()
 all_categories = db.list_categories()
-content_tab, categories_tab, expiry_tab, unverified_tab = st.tabs(
-    ["Content", "Categories", "Expiry queue", "Unverified"])
+content_tab, categories_tab, expiry_tab, unverified_tab, never_tab = st.tabs(
+    ["Content", "Categories", "Expiry queue", "Unverified", f"Never verified ({len(db.never_verified())})"])
 with content_tab:
     _content_tab(all_categories)
 with categories_tab:
@@ -410,3 +423,5 @@ with expiry_tab:
     _expiry_tab()
 with unverified_tab:
     _unverified_tab()
+with never_tab:
+    _never_verified_tab()

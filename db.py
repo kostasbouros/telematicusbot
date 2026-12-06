@@ -1334,6 +1334,20 @@ def unverified_items():
     return [dict(r) for r in rows]
 
 
+def never_verified():
+    """Go-live pass: published versions customers get today that no editor has verified (grandfathered by migration
+    18 or the first-run import). Re-verifying one in the admin page sets verified_by and drops it from this list."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT r.id AS revision_id, r.item_id, c.name AS category, i.title, r.confidence "
+            "FROM content_publication_items p JOIN content_revisions r ON r.id = p.revision_id "
+            "JOIN content_items i ON i.id = r.item_id JOIN content_categories c ON c.id = i.category_id "
+            "WHERE p.publication_id = (SELECT MAX(id) FROM content_publications) AND r.status = 'approved' "
+            "AND r.verified_by IS NULL AND i.active = 1 AND c.active = 1 "
+            "ORDER BY c.position, c.id, i.position, i.id").fetchall()
+    return [dict(r) for r in rows]
+
+
 def list_revisions(item_id):
     with connect() as conn:
         rows = conn.execute(

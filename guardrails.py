@@ -1,5 +1,6 @@
 """PII redaction, competitor filtering and a cheap jailbreak screen."""
 import re
+import unicodedata
 
 import config
 import routing
@@ -46,6 +47,45 @@ def _numbered(mapping, token, value):
     key = f"{prefix}{len(same_kind) + 1}]"
     mapping[key] = value
     return key
+
+
+def _norm(text):
+    """Lowercase, accents stripped, final sigma folded, curly apostrophes straightened: ΚΛΑΠΗΚΕ == κλάπηκε."""
+    decomposed = unicodedata.normalize("NFD", text.lower())
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).replace("ς", "σ").replace("’", "'")
+
+
+# Handoff triggers (C2). Patterns match _norm() text. shortcut: short keyword lists, Greek not yet reviewed by a
+# native speaker (docs/OPEN_ITEMS.md); upgrade to staff-managed lists if false positives or misses show up.
+_HANDOFF = [
+    ("human_request", re.compile(
+        r"\b(?:talk|speak|chat)\w* (?:to|with) (?:a |an |some |a real )?(?:human|person|someone|agent|"
+        r"representative|operator|colleague)|\breal person\b|\bhuman agent\b|\b(?:representative|operator)\b|"
+        r"\b(?:με|σε) (?:εναν? |καποιον? |καποια |πραγματικο )?(?:ανθρωπ|εκπροσωπ|συναδελφ|υπαλληλ)|εκπροσωπ")),
+    ("billing_dispute", re.compile(
+        r"\bdisput\w*|\bovercharg\w*|\bcharged (?:me )?twice|\bdouble[- ]charg\w*|"
+        r"\b(?:wrong|incorrect) (?:invoice|bill|charge)|αμφισβητ|διπλη χρεωσ|χρεωθηκα διπλα|υπερχρεωσ|"
+        r"λαθοσ (?:στο |στον |στη |στην )?(?:τιμολογ|χρεωσ|λογαριασμ)")),
+    ("cancellation_refund", re.compile(
+        r"\brefund|\bmoney back\b|\bcancel\w* (?:my |the |our )?(?:contract|subscription|service|account|plan)|"
+        r"\bterminat\w* (?:my |the |our )?(?:contract|subscription)|επιστροφη (?:των )?χρηματ|αποζημιωσ|"
+        r"ακυρωσ\w* (?:του |τησ |το |την |τη )?(?:συμβολαι|συνδρομ|υπηρεσι|λογαριασμ)|διακοπη (?:τησ )?συνδρομ")),
+]
+_UNRESOLVED = re.compile(
+    r"\bi don'?t know\b|\bi(?: a|')m not sure\b|\bi (?:can'?t|cannot|couldn'?t) find\b|"
+    r"\bi don'?t have (?:that |this |the )?information\b|δεν (?:το )?(?:γνωριζω|ξερω)|δεν ειμαι σιγουρ|"
+    r"δεν (?:μπορω να )?(?:το )?βρισκω|δεν (?:το )?βρηκα|δεν εχω (?:αυτη την |αυτεσ τισ )?πληροφορι")
+
+
+def handoff_category(text):
+    """'human_request', 'billing_dispute', 'cancellation_refund' or None, from the customer's own text."""
+    normalized = _norm(text)
+    return next((category for category, pattern in _HANDOFF if pattern.search(normalized)), None)
+
+
+def is_unresolved(reply):
+    """True when Eva's reply says it does not know or could not find the answer (EL or EN)."""
+    return bool(_UNRESOLVED.search(_norm(reply)))
 
 
 def known_tokens(text):

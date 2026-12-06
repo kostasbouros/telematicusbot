@@ -17,8 +17,9 @@ import escalation
 import providers
 import routing
 import tools
-from guardrails import (filter_competitors, known_tokens, redact_pii, screen_input, strip_confirm,
-                        strip_confirm_stream, unmask)
+from guardrails import (filter_competitors, handoff_category, is_unresolved, known_tokens, redact_pii, screen_input,
+                        strip_confirm, strip_confirm_stream, unmask)
+from i18n import TEXT
 from prompts import LANGUAGES, identity, seed_messages
 
 # Lets the API drop (not reject) a replayed thinking block whose history changed, e.g. after a
@@ -33,6 +34,11 @@ TOOL_LIMIT_REPLY = {
     "el": "Συγγνώμη, δεν μπόρεσα να ολοκληρώσω το αίτημα. Δοκιμάστε ξανά ή ζητήστε να σας καλέσει συνάδελφος.",
     "en": "Sorry, I couldn't finish that request. Please try again or ask for a colleague to call you.",
 }
+
+
+# C2: after this many unresolved turns in a row a ticket is created; one turn earlier the UI offers a person.
+UNRESOLVED_LIMIT = 3
+_REQUEST_TYPE = {"billing_dispute": "billing", "cancellation_refund": "cancellation_or_transfer"}
 
 
 # A token whose real value this session does not know (typed before a restart, or a generic token).
@@ -90,6 +96,7 @@ class ChatBot:
         self._usage = []  # this turn's API calls, logged to usage_log once the turn is saved
         self.reason = None  # why this turn's model was chosen (routing.explain), logged on reply rows
         self._title = ""
+        self._tool_failed = False  # a tool raised during this turn (a C2 handoff trigger)
         if getattr(self.ss, "lang", None) not in LANGUAGES:
             self.ss.lang = LANGUAGES[0]
         if not hasattr(self.ss, "session_conversation_ids"):  # the sidebar history: this session's chats only
@@ -110,6 +117,8 @@ class ChatBot:
         self.ss.display = []
         self.ss.conversation_id = None
         self.ss.handoff_ticket = None
+        # shortcut: kept in session state only, so reopening a chat restarts the count; store it if that matters.
+        self.ss.unresolved_turns = 0
         self.ss.last_model = None  # for routing: a warm Claude cache makes staying on that model cheaper
         # token -> real phone or plate, for this browser session only: never stored, never sent to the model.
         self.ss.pii = {}
@@ -141,13 +150,15 @@ class ChatBot:
         self.ss.lang = conversation["language"] if conversation["language"] in LANGUAGES else LANGUAGES[0]
         tickets = db.list_tickets(conversation_id)
         self.ss.handoff_ticket = tickets[0]["id"] if tickets else None
+        self.ss.unresolved_turns = 0
         self.ss.last_model = next((r["model"] for r in reversed(rows) if r["model"]), None)
 
     def _conversation_id(self, title):
         if self.ss.conversation_id is None:
             self.ss.conversation_id = db.create_conversation(  # IP and browser: staff audit only, never sent
                 title[:60], self.ss.lesson_ids, self.ss.content_revision_ids, self.ss.lang,
-                getattr(self.ss, "client_ip", None), getattr(self.ss, "user_agent", None))
+                getattr(self.ss, "client_ip", None), getattr(self.ss, "user_agent", None),
+                getattr(self.ss, "disclosure_shown_at", None))  # set by app.py when the AI notice renders
             self.ss.session_conversation_ids.append(self.ss.conversation_id)
         return self.ss.conversation_id
 
@@ -238,6 +249,7 @@ class ChatBot:
         self.reason = self.reason or f"No routing for this call; {model} was requested directly."
         text = self._prepare(user_input)
         self._title = text
+        self._tool_failed = False
         start = len(self.ss.messages)
         self.ss.messages.append({"role": "user", "content": text})
         try:
@@ -269,6 +281,52 @@ class ChatBot:
         self._flush_usage(self.ss.conversation_id, self.last_message_id)
         self.ss.last_model = self.last_model
         self.reason = None
+        self._after_turn(text, self.last_reply)
+
+    # --- human handoff (C2): no model call ------------------------------------------------
+
+    def _after_turn(self, customer_text, reply):
+        """Code-level handoff triggers, checked after every saved turn. The first that fires opens a ticket."""
+        unresolved = is_unresolved(reply) or any(r[self.ss.lang] in reply for r in (FALLBACK_REPLY, TOOL_LIMIT_REPLY))
+        self.ss.unresolved_turns = getattr(self.ss, "unresolved_turns", 0) + 1 if unresolved else 0
+        if self.ss.handoff_ticket:
+            return
+        trigger = (handoff_category(customer_text) or ("tool_failure" if self._tool_failed else None)
+                   or ("unresolved" if self.ss.unresolved_turns >= UNRESOLVED_LIMIT else None))
+        if trigger:
+            self.request_human(trigger)
+
+    def request_human(self, trigger):
+        """Open an escalation ticket for a person, without any model call: the "Talk to a person" button and the
+        code triggers both end here. Returns the ticket id (the existing one if this chat already has a ticket)."""
+        if self.ss.handoff_ticket:
+            return self.ss.handoff_ticket
+        history = self.ss.messages[2:]  # stored history: customer text is already redacted
+        words = [_text_of(m["content"]) for m in history if _is_plain_user(m) and _text_of(m["content"])]
+        blocks = [(m["role"], b) for m in history if isinstance(m["content"], list) for b in m["content"]]
+        category = handoff_category(words[-1]) if words else None
+        cid = self._conversation_id(words[-1] if words else TEXT[self.ss.lang]["talk_to_person"])
+        payload = {
+            "trigger": trigger, "category": category or "general", "language": self.ss.lang,
+            "session_conversation_ids": list(self.ss.session_conversation_ids),  # no login: the session is the id
+            "customer_words": words,
+            "bot_said": [_text_of(m["content"]) for m in history if m["role"] == "assistant" and _text_of(m["content"])],
+            "bot_tried": [b["name"] for role, b in blocks if b.get("type") == "tool_use"],
+            "tool_errors": [b["content"] for role, b in blocks if b.get("type") == "tool_result" and b.get("is_error")],
+        }
+        fields = {"reason": trigger, "summary": (words[-1] if words else trigger)[:300], "urgency": "high",
+                  "request_type": _REQUEST_TYPE.get(category, "other"), "language": self.ss.lang,
+                  "payload": json.dumps(payload, ensure_ascii=False)}
+        ticket = escalation.create_handoff(cid, "escalation", fields, self._session_contact())
+        db.set_handoff_reason(cid, trigger)
+        self.ss.handoff_ticket = ticket
+        return ticket
+
+    def _session_contact(self):
+        """The latest real phone and plate the customer typed in this session (identity from session state)."""
+        def latest(kind):
+            return next((v for k, v in reversed(list(self.ss.pii.items())) if k.startswith(f"[{kind}_") and v), None)
+        return {"contact_phone": latest("PHONE"), "plate": latest("PLATE")}
 
     def _run_turn(self, start, model):
         # Trim once per turn: a window that shifted between tool rounds would change the prefix
@@ -325,6 +383,7 @@ class ChatBot:
             try:
                 output = self.handle_tool_use(block.name, block.input)
             except Exception as exc:
+                self._tool_failed = True  # a real failure, not a validation error the model can fix
                 output = {"error": f"Tool failed: {exc}"}
             results.append({"type": "tool_result", "tool_use_id": block.id,
                             "content": json.dumps(output), "is_error": "error" in output})
@@ -350,7 +409,11 @@ class ChatBot:
             contact[field] = unmask(value, self.ss.pii)
         kind = "request" if func_name == "create_support_request" else "escalation"
         params = func_params | {"language": self.ss.lang}  # from the session, not the model
-        ticket = escalation.create_handoff(self._conversation_id(self._title), kind, params, contact)
+        cid = self._conversation_id(self._title)
+        # shortcut: a code-triggered ticket earlier in the chat does not stop this one, so staff may see two
+        # tickets on one conversation; dedupe here if that becomes a problem.
+        ticket = escalation.create_handoff(cid, kind, params, contact)
+        db.set_handoff_reason(cid, f"model_{kind}")
         self.ss.handoff_ticket = ticket
         return {"request_number": f"REQ-{ticket}",
                 "message": "Give the customer this request number. A person will follow up."}

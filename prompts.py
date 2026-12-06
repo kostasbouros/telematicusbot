@@ -19,6 +19,7 @@ _IDENTITY = (
 _REPLY_IN = {"el": "Always reply in Greek only, whatever language the customer writes in.",
              "en": "Always reply in English only, whatever language the customer writes in."}
 
+BUSINESS_HOURS = "Business hours"  # the item the handoff banner reads (business_hours_line)
 # (category, [(item title, default file)]): the first-run content, in prompt order.
 DEFAULT_CONTENT = [
     ("General", [("Company & greetings", "greetings_general.md")]),
@@ -26,8 +27,9 @@ DEFAULT_CONTENT = [
     ("Manuals", [("Platform user manual (3Dtracking, used with permission)", "platform_manual.md")]),
     ("Products", []),
     ("Examples", [("Example interactions", "examples.md")]),
-    ("Guardrails", [("Guardrails", "guardrails.md")]),
-    ("Escalation policy", [("Tools & escalation", "tools_and_escalation.md")]),
+    ("Guardrails", [("Guardrails", "guardrails.md"), ("AI identity", "ai_identity.md")]),
+    ("Escalation policy", [("Tools & escalation", "tools_and_escalation.md"),
+                           (BUSINESS_HOURS, "business_hours.md")]),
 ]
 
 
@@ -35,14 +37,35 @@ def identity(lang="el"):
     return _IDENTITY + _REPLY_IN[lang if lang in _REPLY_IN else "el"]
 
 
+def _default_body(filename):
+    return (KNOWLEDGE_DIR / filename).read_text(encoding="utf-8").strip()
+
+
 def ensure_default_content():
-    """Import knowledge/*.md once, into an empty database."""
+    """Import knowledge/*.md once, into an empty database. In an existing one, add only default items whose title
+    is missing from their category (archived items count as present, so staff archiving is never undone).
+    New items reach new conversations only: old ones keep their frozen revision ids."""
     if db.content_is_empty():
-        db.import_content([
-            (category, [(title, (KNOWLEDGE_DIR / filename).read_text(encoding="utf-8").strip())
-                        for title, filename in items])
-            for category, items in DEFAULT_CONTENT
-        ])
+        db.import_content([(category, [(title, _default_body(filename)) for title, filename in items])
+                           for category, items in DEFAULT_CONTENT])
+        return
+    categories = {c["name"]: c["id"] for c in db.list_categories()}
+    for category, items in DEFAULT_CONTENT:
+        if category not in categories:  # renamed or never created by staff: leave their structure alone
+            continue
+        titles = {item["title"] for item in db.list_items(categories[category])}
+        for title, filename in items:
+            if title not in titles:
+                db.create_item(categories[category], title, _default_body(filename))
+
+
+def business_hours_line(lang):
+    """The staff-managed hours line for the customer's language, or None while it is missing or unconfirmed."""
+    item = next((c for c in db.current_content() if c["title"] == BUSINESS_HOURS), None)
+    prefix = f"{lang.upper()}:"
+    lines = [ln.strip() for ln in (item["body"] if item else "").splitlines()]
+    line = next((ln[len(prefix):].strip() for ln in lines if ln.upper().startswith(prefix)), "")
+    return line if line and "[CONFIRM" not in line else None
 
 
 def task_instructions(content):

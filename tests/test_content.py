@@ -16,11 +16,11 @@ def test_defaults_imported_once_in_order():
     names = [c["name"] for c in db.list_categories()]
     assert names == [name for name, _ in DEFAULT_CONTENT]
     content = db.current_content()
-    assert [c["category"] for c in content] == ["General", "FAQ", "Manuals", "Examples", "Guardrails",
-                                                "Escalation policy"]
+    assert [c["category"] for c in content] == ["General", "FAQ", "Manuals", "Examples", "Guardrails", "Guardrails",
+                                                "Escalation policy", "Escalation policy"]
     assert content[1]["body"] == (KNOWLEDGE_DIR / "faq.md").read_text(encoding="utf-8").strip()
     ensure_default_content()  # idempotent: never re-imports or duplicates
-    assert len(db.list_categories()) == len(DEFAULT_CONTENT) and len(db.current_content()) == 6
+    assert len(db.list_categories()) == len(DEFAULT_CONTENT) and len(db.current_content()) == 8
 
 
 def test_migration_4_from_version_3_keeps_conversations(tmp_path, monkeypatch):

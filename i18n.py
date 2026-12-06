@@ -4,7 +4,16 @@ LANGUAGE_LABELS = {"el": "Ελληνικά", "en": "English"}
 
 TEXT = {
     "el": {
-        "subtitle": "Telematix · Ψηφιακή βοηθός υποστήριξης",
+        # [COUNSEL] placeholder wording (docs/OPEN_ITEMS.md): AI disclosure, Art. 50.
+        "subtitle": "Telematix · Βοηθός τεχνητής νοημοσύνης, όχι άνθρωπος",
+        "disclosure": ("Συνομιλείτε με την Eva, ένα σύστημα τεχνητής νοημοσύνης και όχι με άνθρωπο. Οι απαντήσεις "
+                       "δημιουργούνται αυτόματα και μπορεί να περιέχουν λάθη. Μπορείτε να ζητήσετε συνάδελφο "
+                       "οποιαδήποτε στιγμή."),
+        "disclosure_label": "Ενημέρωση: συνομιλία με τεχνητή νοημοσύνη",
+        "talk_to_person": "Μιλήστε με άνθρωπο",
+        "talk_to_person_help": "Ανοίγει αίτημα για να σας καλέσει συνάδελφος, χωρίς τεχνητή νοημοσύνη.",
+        "offer_human": "Δεν μπόρεσα να βρω απάντηση. Θέλετε να αναλάβει συνάδελφος; Πατήστε «Μιλήστε με άνθρωπο».",
+        "handoff_no_phone": "Γράψτε το τηλέφωνό σας στη συνομιλία για να σας καλέσει συνάδελφος.",
         "new": "Νέα",
         "new_help": "Νέα συνομιλία",
         "new_chat": "Νέα συνομιλία",
@@ -29,7 +38,14 @@ TEXT = {
         "screened": "Συγγνώμη, μπορώ να βοηθήσω μόνο με θέματα υποστήριξης του συστήματος εντοπισμού.",
     },
     "en": {
-        "subtitle": "Telematix · Virtual support assistant",
+        "subtitle": "Telematix · AI assistant, not a person",
+        "disclosure": ("You are chatting with Eva, an artificial intelligence system, not a person. Replies are "
+                       "generated automatically and may contain mistakes. You can ask for a colleague at any time."),
+        "disclosure_label": "Notice: you are chatting with an AI",
+        "talk_to_person": "Talk to a person",
+        "talk_to_person_help": "Opens a request for a colleague to call you. No AI involved.",
+        "offer_human": "I couldn't find an answer. Would you like a colleague to take over? Press “Talk to a person”.",
+        "handoff_no_phone": "Type your phone number in the chat so a colleague can call you.",
         "new": "New",
         "new_help": "Start a new chat",
         "new_chat": "New chat",

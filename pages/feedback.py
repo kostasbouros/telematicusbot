@@ -65,7 +65,8 @@ if tickets:
         [{"request": f"REQ-{t['id']}", "created": t["created_at"], "kind": t["kind"], "type": t["request_type"],
           "urgency": t["urgency"], "plate": t["plate"], "phone": t["contact_phone"], "name": t["contact_name"],
           "call": t["preferred_contact_time"], "language": t["language"], "summary": t["summary"],
-          "reason": t["reason"], "conversation": t["conversation_id"]} for t in tickets],
+          "reason": t["reason"], "conversation": t["conversation_id"],
+          "handoff payload": t["payload"]} for t in tickets],  # set on button and code-triggered handoffs
         hide_index=True,
     )
 else:

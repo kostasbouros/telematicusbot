@@ -162,9 +162,20 @@ MIGRATIONS = [
     PRAGMA user_version = 6;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- When the AI disclosure was first shown in this browser session (S1, Art. 50 evidence). NULL = older chat.
+    ALTER TABLE conversations ADD COLUMN disclosure_shown_at TEXT;
+    -- The first handoff's trigger (customer_button, human_request, unresolved, model_escalation, ...), for KPIs.
+    ALTER TABLE conversations ADD COLUMN handoff_reason TEXT;
+    -- JSON: category, the customer's words, what the bot said and tried, trigger, session conversation ids.
+    ALTER TABLE handoff_tickets ADD COLUMN payload TEXT;
+    PRAGMA user_version = 7;
+    COMMIT;
+    """,
 ]
 TICKET_FIELDS = ("reason", "summary", "urgency", "request_type", "plate", "contact_name", "contact_phone",
-                 "preferred_contact_time", "language")
+                 "preferred_contact_time", "language", "payload")
 
 
 @contextmanager
@@ -202,13 +213,13 @@ def init_db():
 # --- conversations -----------------------------------------------------------------------
 
 def create_conversation(title="", lesson_ids=(), content_revision_ids=(), language="el", client_ip=None,
-                        user_agent=None):
+                        user_agent=None, disclosure_shown_at=None):
     with connect(write=True) as conn:
         return conn.execute(
-            "INSERT INTO conversations (title, lesson_ids, content_revision_ids, language, client_ip, user_agent) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO conversations (title, lesson_ids, content_revision_ids, language, client_ip, user_agent, "
+            "disclosure_shown_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (title, json.dumps(list(lesson_ids)), json.dumps(list(content_revision_ids)), language, client_ip,
-             user_agent),
+             user_agent, disclosure_shown_at),
         ).lastrowid
 
 
@@ -239,6 +250,13 @@ def list_conversations(ids=None, limit=50):
 def set_conversation_language(conversation_id, language):
     with connect(write=True) as conn:
         conn.execute("UPDATE conversations SET language = ? WHERE id = ?", (language, conversation_id))
+
+
+def set_handoff_reason(conversation_id, reason):
+    """The first handoff's trigger wins; a later handoff in the same chat does not overwrite it."""
+    with connect(write=True) as conn:
+        conn.execute("UPDATE conversations SET handoff_reason = ? WHERE id = ? AND handoff_reason IS NULL",
+                     (reason, conversation_id))
 
 
 def delete_conversation(conversation_id):
@@ -304,9 +322,9 @@ def create_ticket(conversation_id, kind, fields):
     with connect(write=True) as conn:
         return conn.execute(
             "INSERT INTO handoff_tickets (conversation_id, kind, reason, summary, urgency, request_type, plate, "
-            "contact_name, contact_phone, preferred_contact_time, language) VALUES (:conversation_id, :kind, "
-            ":reason, :summary, :urgency, :request_type, :plate, :contact_name, :contact_phone, "
-            ":preferred_contact_time, :language)",
+            "contact_name, contact_phone, preferred_contact_time, language, payload) VALUES (:conversation_id, "
+            ":kind, :reason, :summary, :urgency, :request_type, :plate, :contact_name, :contact_phone, "
+            ":preferred_contact_time, :language, :payload)",
             values | {"conversation_id": conversation_id, "kind": kind},
         ).lastrowid
 

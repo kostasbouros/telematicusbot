@@ -1,5 +1,7 @@
 """Streamlit UI. Generation goes through chatbot.ChatBot only."""
 import logging
+from datetime import datetime, timezone
+from html import escape
 from itertools import chain
 
 import streamlit as st
@@ -7,13 +9,13 @@ import streamlit as st
 import config
 import db
 import routing
-from chatbot import ChatBot
+from chatbot import UNRESOLVED_LIMIT, ChatBot
 from guardrails import redact_pii
 from i18n import LANGUAGE_LABELS, SUGGESTIONS, TEXT
-from prompts import LANGUAGES, ensure_default_content
+from prompts import LANGUAGES, business_hours_line, ensure_default_content
 
 TITLE = "Eva, virtual support assistant"
-AVATARS = {"assistant": ":material/support_agent:", "user": ":material/person:"}
+AVATARS = {"assistant": ":material/smart_toy:", "user": ":material/person:"}  # S1: no human-like avatar for Eva
 
 CSS = """
 <style>
@@ -22,6 +24,9 @@ header[data-testid="stHeader"] {background: #F8FAFC;}  /* scrolled text passes u
 .st-key-lang_picker {display: flex; justify-content: flex-end;}
 h1 {font-size: 1.5rem !important; font-weight: 700 !important; letter-spacing: -0.01em; padding: 0 !important;}
 .eva-sub {color: #475569; font-size: 0.9rem; margin-top: -0.4rem;}
+/* The AI notice (S1): dark text on a light tint, well above WCAG AA contrast. */
+.eva-disclosure {background: #EFF6FF; color: #1E3A8A; border: 1px solid #BFDBFE; border-left: 4px solid #2563EB;
+                 border-radius: 10px; padding: 0.6rem 0.85rem; margin: 0.75rem 0 0.25rem; font-size: 0.9rem;}
 .eva-hero {background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 20px; padding: 1.75rem 1.5rem;
            margin: 1.25rem 0 1rem; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);}
 .eva-hero h2 {font-size: 1.35rem; margin: 0 0 0.35rem; padding: 0;}
@@ -97,6 +102,11 @@ def _new_chat():
     ChatBot(st.session_state).new_conversation()
 
 
+def _talk_to_person():
+    """C2: a ticket for a person with no model call, so it works even when every model is down."""
+    ChatBot(st.session_state).request_human("customer_button")
+
+
 def _change_language():
     ss = st.session_state
     if ss.lang_picker in LANGUAGES:  # clicking the selected option clears it: keep the current language
@@ -113,7 +123,7 @@ def _with_typing_indicator(chunks, label):
 
 
 _init_db()
-st.set_page_config(page_title="Eva · Telematix", page_icon=":material/support_agent:",
+st.set_page_config(page_title="Eva · Telematix", page_icon=":material/smart_toy:",
                    initial_sidebar_state="collapsed")
 st.markdown(CSS, unsafe_allow_html=True)
 ss = st.session_state
@@ -145,6 +155,15 @@ with lang_col:
                          on_change=_change_language, label_visibility="collapsed")
 if ss.display:
     new_col.button(t["new"], icon=":material/add:", key="new_chat_top", on_click=_new_chat, help=t["new_help"])
+# Always on screen and a native button, so it is reachable with Tab and Enter.
+new_col.button(t["talk_to_person"], icon=":material/person:", key="talk_to_person", on_click=_talk_to_person,
+               help=t["talk_to_person_help"], disabled=bool(ss.handoff_ticket))
+
+# S1: the AI notice is the first item of every chat, from i18n.py only; display-only, never in stored history.
+st.markdown(f'<div class="eva-disclosure" role="note" aria-label="{escape(t["disclosure_label"])}">'
+            f'{escape(t["disclosure"])}</div>', unsafe_allow_html=True)
+if "disclosure_shown_at" not in ss:  # stored on the conversation when it is created (chatbot._conversation_id)
+    ss.disclosure_shown_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 with st.sidebar:
     st.button(t["new_chat"], icon=":material/add:", type="primary", on_click=_new_chat, use_container_width=True)
@@ -203,8 +222,10 @@ if ss.handoff_ticket:
         ticket["plate"] and f"{t['plate']}: **{ticket['plate']}**",
         ticket["contact_phone"] and f"{t['phone']}: **{ticket['contact_phone']}**",
     ]))
+    hours = business_hours_line(ss.lang)  # staff-managed content only; hidden while unconfirmed
     st.info(f"{t['request_number']}: **REQ-{ss.handoff_ticket}**  \n" + (details + "  \n" if details else "")
-            + t["colleague"], icon=":material/confirmation_number:")
+            + t["colleague"] + (f"  \n{hours}" if hours else "")
+            + ("" if ticket["contact_phone"] else f"  \n{t['handoff_no_phone']}"), icon=":material/confirmation_number:")
 
 for i, entry in enumerate(ss.display):
     with st.chat_message(entry["role"], avatar=AVATARS[entry["role"]]):
@@ -216,6 +237,9 @@ for i, entry in enumerate(ss.display):
             if ss.get(key) is not None:
                 st.text_input(t["reply_feedback"], key=f"{key}_comment",
                               on_change=_save_reply_feedback, args=(entry, question))
+
+if ss.get("unresolved_turns", 0) >= UNRESOLVED_LIMIT - 1 and not ss.handoff_ticket:
+    st.info(t["offer_human"], icon=":material/person:")  # display-only; the next unresolved turn opens a ticket
 
 if prompt:
     ss.display.append({"role": "user", "content": prompt})

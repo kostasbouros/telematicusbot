@@ -1,5 +1,8 @@
+import json
+from html import escape
 from pathlib import Path
 
+import pytest
 from streamlit.testing.v1 import AppTest
 
 import chatbot
@@ -96,6 +99,56 @@ def test_language_toggle_shows_one_language_and_reaches_the_model(monkeypatch):
     at.button(key="suggest_0").click().run(timeout=30)
     assert client.calls[-1]["system"] == identity("en")
     assert db.get_conversation(at.session_state.conversation_id)["language"] == "en"
+
+
+def _markdown_index(at, start):
+    return next((i for i, m in enumerate(at.markdown) if m.value.startswith(start)), None)
+
+
+@pytest.mark.parametrize("lang, other", [("el", "en"), ("en", "el")])
+def test_first_screen_discloses_ai_before_any_model_call(monkeypatch, lang, other):
+    client = _fake(monkeypatch)
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = lang
+    at.run(timeout=30)
+    notice = _markdown_index(at, '<div class="eva-disclosure"')
+    assert notice is not None and notice < _markdown_index(at, '<div class="eva-hero"')  # first item of the chat
+    value = at.markdown[notice].value
+    assert escape(TEXT[lang]["disclosure"]) in value and escape(TEXT[other]["disclosure"]) not in value
+    assert 'role="note"' in value and f'aria-label="{escape(TEXT[lang]["disclosure_label"])}"' in value
+    assert any(TEXT[lang]["subtitle"] in m.value for m in at.markdown)  # repeated in the header
+    assert client.calls == []
+    assert at.session_state.disclosure_shown_at
+
+
+def test_talk_to_person_works_when_the_model_is_down(monkeypatch):
+    client = FakeClient(error=RuntimeError("provider down"))
+    monkeypatch.setattr(chatbot, "_default_client", lambda: client)
+    at = AppTest.from_file(APP).run(timeout=30)
+    at.button(key="talk_to_person").click().run(timeout=30)
+    assert not at.exception and client.calls == []
+    assert "REQ-1" in at.info[0].value and TEXT["el"]["handoff_no_phone"] in at.info[0].value
+    assert at.button(key="talk_to_person").disabled
+    conversation = db.get_conversation(at.session_state.conversation_id)
+    assert conversation["handoff_reason"] == "customer_button" and conversation["disclosure_shown_at"]
+
+
+def test_two_unknown_answers_offer_a_person_and_the_third_opens_a_ticket(monkeypatch):
+    dont_know = "I don't know that, sorry."
+    client = _fake(monkeypatch, *[r for _ in range(3) for r in (message(text("S")), message(text(dont_know)))])
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    for question in ("Q1", "Q2"):
+        at.chat_input[0].set_value(question).run(timeout=30)
+    assert TEXT["en"]["offer_human"] in [i.value for i in at.info] and not db.list_tickets()
+    at.chat_input[0].set_value("Q3").run(timeout=30)
+    assert db.list_tickets()[0]["reason"] == "unresolved"
+    assert TEXT["en"]["offer_human"] not in [i.value for i in at.info] and "REQ-1" in at.info[0].value
+    # Display-only: the notice never reaches the model or the stored history.
+    stored = json.dumps([m["content"] for m in db.load_messages(at.session_state.conversation_id)])
+    sent = json.dumps([c["messages"] for c in client.calls if "messages" in c], ensure_ascii=False)
+    assert TEXT["en"]["disclosure"] not in stored and TEXT["en"]["disclosure"] not in sent
 
 
 def test_staff_page_needs_password(monkeypatch):

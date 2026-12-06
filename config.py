@@ -20,7 +20,7 @@ def _bool(name, default):
 MODEL = _env("MODEL", "claude-sonnet-5-5")
 FAST_MODEL = _env("FAST_MODEL", "claude-haiku-5-5")
 MAX_TOKENS = int(_env("MAX_TOKENS", "2048"))  # a model whose tier is not in MAX_TOKENS_BY_TIER
-# O3 per-request caps by model tier. [CONFIRM] docs/OPEN_ITEMS.md: judgements, not sources.
+# O3 per-request caps by model tier: judgements, not sources; accepted as defaults 2026-12-06.
 MAX_TOKENS_BY_TIER = {1: int(_env("MAX_TOKENS_TIER1", "1024")), 2: int(_env("MAX_TOKENS_TIER2", "2048"))}
 # Effort is sent explicitly per tier because the API defaults differ (Haiku 5.5 medium, Sonnet 5.5 high).
 # Thinking stays adaptive: Sonnet 5.5 rejects "disabled", and its only off mode cannot carry block_binding.
@@ -28,7 +28,7 @@ MAX_TOKENS_BY_TIER = {1: int(_env("MAX_TOKENS_TIER1", "1024")), 2: int(_env("MAX
 EFFORT_BY_TIER = {1: _env("EFFORT_TIER1", "low"), 2: _env("EFFORT_TIER2", "medium")}
 EFFORT = _env("EFFORT", "")  # if set, overrides EFFORT_BY_TIER for every model (the pre-O3 setting)
 MAX_TOOL_ROUNDS = int(_env("MAX_TOOL_ROUNDS", "5"))
-# O3 loop guard: a (tool, arguments hash) already run this many times in a turn stops the turn. [CONFIRM]
+# O3 loop guard: a (tool, arguments hash) already run this many times in a turn stops the turn. Accepted default 2026-12-06.
 LOOP_GUARD_REPEATS = int(_env("LOOP_GUARD_REPEATS", "1"))
 # Trimming edits history and makes the API drop replayed thinking from the cut on; keep it a rare safety net.
 MAX_HISTORY = int(_env("MAX_HISTORY", "100"))
@@ -40,29 +40,42 @@ REDACT_STORED = _bool("REDACT_STORED", True)
 RETENTION_DAYS = int(_env("RETENTION_DAYS", "90"))
 # O5 (ops.py). Decided 2026-12-06, [COUNSEL] to confirm: daily backups kept this many days, no monthly/yearly copies.
 BACKUP_RETENTION_DAYS = int(_env("BACKUP_RETENTION_DAYS", "30"))
-HEALTH_MIN_FREE_MB = int(_env("HEALTH_MIN_FREE_MB", "500"))  # [CONFIRM]
-HEALTH_STALE_HOURS = float(_env("HEALTH_STALE_HOURS", "24"))  # [CONFIRM] a provider with no traffic also reads stale
-STAFF_PASSWORD = _env("STAFF_PASSWORD", "")  # used only when STAFF_AUTH=password (local development)
+HEALTH_MIN_FREE_MB = int(_env("HEALTH_MIN_FREE_MB", "500"))  # accepted default 2026-12-06
+HEALTH_STALE_HOURS = float(_env("HEALTH_STALE_HOURS", "24"))  # accepted default 2026-12-06; a provider with no traffic also reads stale
 # S4 staff sign-in: "oidc" (st.login against the company identity provider, configured in the [auth] section of
-# .streamlit/secrets.toml) or "password" (dev only: STAFF_PASSWORD, read-only, no actor recorded; see DEV_ONLINE).
+# .streamlit/secrets.toml) or "password" (username = staff email + that person's own password, see below).
 STAFF_AUTH = _env("STAFF_AUTH", "oidc").lower()
-# shortcut: with STAFF_AUTH=password, the password grants editor rights as the ONE email in STAFF_EDITORS (it is the
-# recorded actor). Anyone with the password acts as that person; switch to oidc before more people need access.
-DEV_ONLINE = _bool("DEV_ONLINE", False)
+
+
+def _password_hashes(raw):
+    """'email=scrypt$salt$hash,...' -> {email: hash}. Hashes come from `python ops.py hash-password`."""
+    pairs = (p.split("=", 1) for p in raw.split(",") if "=" in p)
+    return {email.strip().lower(): digest.strip() for email, digest in pairs if email.strip() and digest.strip()}
+
+
+# Password mode: one hashed password per staff email; the role still comes from the allowlists below.
+STAFF_PASSWORD_HASHES = _password_hashes(_env("STAFF_PASSWORD_HASHES", ""))
 STAFF_EDITORS = {e.strip().lower() for e in _env("STAFF_EDITORS", "").split(",") if e.strip()}
 STAFF_VIEWERS = {e.strip().lower() for e in _env("STAFF_VIEWERS", "").split(",") if e.strip()}
-STAFF_IDLE_MINUTES = float(_env("STAFF_IDLE_MINUTES", "30"))  # [CONFIRM] docs/OPEN_ITEMS.md
+# Admin settings page (app_settings.py): may change settings in the UI. Env-only and locked there, so nobody can
+# grant themselves rights. Admins also count as editors.
+STAFF_ADMINS = {e.strip().lower() for e in _env("STAFF_ADMINS", "").split(",") if e.strip()}
+STAFF_IDLE_MINUTES = float(_env("STAFF_IDLE_MINUTES", "30"))  # accepted default 2026-12-06
 # C4: tickets the model may open in one conversation (code-triggered safety tickets are not limited). [CONFIRM]
 MAX_TICKETS_PER_CONVERSATION = int(_env("MAX_TICKETS_PER_CONVERSATION", "3"))
 # K1: an author may not approve their own content version. An env setting, not an admin toggle, so an editor cannot
 # switch it off to approve their own text. Off by default: with one editor it could never pass. [CONFIRM]
 CONTENT_TWO_PERSON = _bool("CONTENT_TWO_PERSON", False)
-CONTENT_EXPIRY_WARN_DAYS = int(_env("CONTENT_EXPIRY_WARN_DAYS", "14"))  # admin expiry queue window. [CONFIRM]
-# V3 lessons (db.activate_lesson, lessons.py). Hard caps: retire one to add one. [CONFIRM] docs/OPEN_ITEMS.md,
+CONTENT_EXPIRY_WARN_DAYS = int(_env("CONTENT_EXPIRY_WARN_DAYS", "14"))  # admin expiry queue window. Accepted default 2026-12-06
+CONTENT_REVIEW_DAYS = int(_env("CONTENT_REVIEW_DAYS", "180"))  # approve form prefills review due (decided 2026-12-06)
+# V3 lessons (db.activate_lesson, lessons.py). Hard caps: retire one to add one. Accepted defaults 2026-12-06; docs/OPEN_ITEMS.md,
 # except the 90-day review-by date, which was specified.
 LESSON_MAX_ACTIVE = int(_env("LESSON_MAX_ACTIVE", "5"))
 LESSON_MAX_TOKENS = int(_env("LESSON_MAX_TOKENS", "400"))  # estimated tokens (routing.estimate_tokens), all active
 LESSON_REVIEW_DAYS = int(_env("LESSON_REVIEW_DAYS", "90"))  # then it leaves new chats; re-propose to keep it
+# K3: the admin page warns when the rendered knowledge block (prompts.knowledge_tokens) exceeds this. Decided
+# 2026-12-06: the top of the proposed 30k-60k (the default knowledge alone is ~51k). docs/RETRIEVAL_TRIGGER.md.
+KNOWLEDGE_WARN_TOKENS = int(_env("KNOWLEDGE_WARN_TOKENS", "60000"))
 LESSON_MAX_CHARS = int(_env("LESSON_MAX_CHARS", "500"))
 LESSON_VERBATIM_WORDS = int(_env("LESSON_VERBATIM_WORDS", "8"))  # a run this long copied from the customer is refused
 
@@ -77,7 +90,7 @@ OLLAMA_MODEL = _env("OLLAMA_MODEL", "qwen3:8b")  # must support tool calling
 OLLAMA_NUM_CTX = int(_env("OLLAMA_NUM_CTX", "32768"))
 EXPECTED_OUTPUT_TOKENS = int(_env("EXPECTED_OUTPUT_TOKENS", "500"))  # reply length assumed when ranking models
 
-# --- O2/O5 resilience. Every number here is a judgement from BEST_PRACTICES, not a source: [CONFIRM] docs/OPEN_ITEMS.md
+# --- O2/O5 resilience. Judgements from BEST_PRACTICES, not sources; accepted as defaults 2026-12-06
 TURN_DEADLINE_S = float(_env("TURN_DEADLINE_S", "25"))  # no new reply attempt starts after this; a person is waiting
 MAX_ATTEMPTS_PER_MODEL = int(_env("MAX_ATTEMPTS_PER_MODEL", "3"))  # first try + retries of retryable errors
 BACKOFF_BASE_S = float(_env("BACKOFF_BASE_S", "0.5"))  # full jitter: uniform(0, min(cap, base * 2^n))
@@ -88,26 +101,32 @@ BREAKER_COOLDOWN_S = float(_env("BREAKER_COOLDOWN_S", "45"))  # then one half-op
 PROVIDER_DISABLE_S = float(_env("PROVIDER_DISABLE_S", "3600"))  # after a spend-cap or billing error
 MAX_CONCURRENT_MODEL_CALLS = int(_env("MAX_CONCURRENT_MODEL_CALLS", "6"))  # per process; the notes suggest 4 to 8
 # Provider error codes (Anthropic error.details.error_code) that mean a spend cap or billing stop, so retrying is
-# pointless. [CONFIRM] the real values from the providers' error docs; until then only HTTP 402 and the
-# "billing_error" type disable a provider, and a spend-cap 429 is retried like any 429.
-SPEND_CAP_CODES = {c.strip() for c in _env("SPEND_CAP_CODES", "").split(",") if c.strip()}
+# pointless. HTTP 402 and the "billing_error" type also disable a provider (providers.classify). Not covered: an
+# org/workspace spend limit you set returns a plain 400 invalid_request_error with no code (non-retryable per call).
+def _codes(extra):
+    """Spend-cap error codes: Anthropic's documented one (platform.claude.com/docs/en/api/errors, checked 2026-12-06:
+    a usage-tier spend cap is a 429 with details.error_code enforced_spend_limit_reached) plus any from .env."""
+    return {"enforced_spend_limit_reached"} | {c.strip() for c in extra.split(",") if c.strip()}
 
 
-def _usd(name):
-    value = _env(name, "")
-    return float(value) if value else None
+SPEND_CAP_CODES = _codes(_env("SPEND_CAP_CODES", ""))
 
 
-# --- O3 budgets and abuse limits. Every value is a placeholder: [CONFIRM] docs/OPEN_ITEMS.md.
+def _usd(name, default=""):
+    value = float(_env(name, default) or 0)
+    return value or None  # 0 switches a cap off
+
+
+# --- O3 budgets and abuse limits. Accepted as defaults 2026-12-06 (spend caps still off); revisit from audit data.
 # Global caps in USD, summed from usage_log.cost_usd per UTC day and calendar month. Empty = off (startup warning).
 # Set them BELOW the provider console limit so Eva degrades before the provider refuses.
 DAILY_BUDGET_USD = _usd("DAILY_BUDGET_USD")
 MONTHLY_BUDGET_USD = _usd("MONTHLY_BUDGET_USD")
 BUDGET_ALERT_RATIO = float(_env("BUDGET_ALERT_RATIO", "0.8"))  # alert once per period at this share of a cap
 # Per conversation: above the soft cap only tier-1 models answer and a person is offered; above the hard cap no
-# model answers. Empty = off.
-CONVERSATION_SOFT_CAP_USD = _usd("CONVERSATION_SOFT_CAP_USD")
-CONVERSATION_HARD_CAP_USD = _usd("CONVERSATION_HARD_CAP_USD")
+# model answers. Decided 2026-12-06: $0.25 / $1.00 (a normal chat costs cents). 0 = off.
+CONVERSATION_SOFT_CAP_USD = _usd("CONVERSATION_SOFT_CAP_USD", "0.25")
+CONVERSATION_HARD_CAP_USD = _usd("CONVERSATION_HARD_CAP_USD", "1.00")
 # Token buckets (burst size, refills per minute) per browser session and per client IP.
 RATE_SESSION_BURST = float(_env("RATE_SESSION_BURST", "10"))
 RATE_SESSION_PER_MIN = float(_env("RATE_SESSION_PER_MIN", "10"))
@@ -117,14 +136,16 @@ RATE_IP_PER_MIN = float(_env("RATE_IP_PER_MIN", "30"))
 # N = take the N-th X-Forwarded-For entry from the right (the one our own outermost proxy appended).
 TRUSTED_PROXY_HOPS = int(_env("TRUSTED_PROXY_HOPS", "0"))
 
-# O1: frozen on every usage_log row. Bump it whenever any price below changes. [CONFIRM] docs/OPEN_ITEMS.md
-PRICE_VERSION = "2026-12-06"
+# O1: frozen on every usage_log row. Engineering bumps it whenever any price below changes. Claude prices checked
+# against platform.claude.com/docs/en/about-claude/pricing on 2026-12-06 (all matched); ".2" = Gemini cache read
+# corrected to 0.1x input (Google's pricing page: $0.03 for gemini-3.5-flash-lite).
+PRICE_VERSION = "2026-12-06.2"
 # (input, output, cache read). A Claude id missing here is priced as Sonnet.
 _CLAUDE_PRICES = {"claude-haiku-5-5": (0.10, 0.50, 0.01), "claude-sonnet-5-5": (2.0, 10.0, 0.10),
                   "claude-opus-5-5": (4.0, 20.0, 0.20), "claude-sonnet-5": (2.0, 10.0, 0.20),
                   "claude-sonnet-4-6": (3.0, 15.0, 0.30), "claude-haiku-4-5": (1.0, 5.0, 0.10)}
 
-# V1 evals (evals/run_evals.py). [CONFIRM] docs/OPEN_ITEMS.md: judge model and reply cap are placeholders.
+# V1 evals (evals/run_evals.py). [CONFIRM] docs/OPEN_ITEMS.md: the judge model; the reply cap is an accepted default (2026-12-06).
 # The judge must differ from FAST_MODEL and MODEL (the runner refuses otherwise).
 EVAL_JUDGE_MODEL = _env("EVAL_JUDGE_MODEL", "claude-opus-5-5")
 EVAL_JUDGE_PRICES = _CLAUDE_PRICES.get(EVAL_JUDGE_MODEL, _CLAUDE_PRICES["claude-opus-5-5"])[:2]  # (input, output)
@@ -156,7 +177,8 @@ REPEAT_CONTACT_DAYS = int(_env("REPEAT_CONTACT_DAYS", "7"))
 # [COUNSEL] docs/OPEN_ITEMS.md: repeat contact from a hash of the audit IP + browser repurposes staff-audit data.
 REPEAT_CONTACT_USE_IP = _bool("REPEAT_CONTACT_USE_IP", False)
 # Long-prompt step: (prompt tokens above which every category is billed at the long rates, input, output).
-# [CONFIRM] docs/OPEN_ITEMS.md: whether cache tokens count toward the threshold and how cache rates scale.
+# Anthropic's pricing page (2026-12-06): the threshold counts all input tokens, cache reads and writes included, and
+# the long tier's cache rates are the same multiples (1.25x, 2x, 0.1x) of the long input price. Only Haiku 5.5 has it.
 _CLAUDE_LONG = {"claude-haiku-5-5": (100_000, 0.50, 2.50)}
 
 
@@ -172,14 +194,19 @@ def _model(provider, tier, prices, context, enabled=True, long=None):
 CONFIRM = "[CONFIRM]"  # unverified: listed in docs/OPEN_ITEMS.md
 # model id -> (retire_after "YYYY-MM-DD" or None if no retirement is announced, replacement model id).
 # Check the providers' deprecation pages before changing a date; run the golden set before switching models.
+# Checked 2026-12-06 (platform.claude.com/docs/en/about-claude/model-deprecations): no Claude model below is
+# deprecated; the table gives only tentative earliest dates (Haiku 5.5 not before 2027-10-07, Sonnet 5.5 2027-09-28,
+# Opus 5.5 2027-09-22, Sonnet 5 2027-06-30, Sonnet 4.6 2027-02-17), with at least 60 days' notice before retirement.
+# Those are not retirements, so retire_after stays None. Successors marked [CONFIRM] are our choice, not announced.
 _LIFECYCLE = {
     "claude-haiku-5-5": (None, f"{CONFIRM} claude-sonnet-5-5"),
     "claude-sonnet-5-5": (None, f"{CONFIRM} claude-opus-5-5"),
     "claude-opus-5-5": (None, CONFIRM),
     "claude-sonnet-5": (None, "claude-sonnet-5-5"),
     "claude-sonnet-4-6": (None, "claude-sonnet-5-5"),
-    "claude-haiku-4-5": (None, "claude-haiku-5-5"),  # the deprecations table row is unreliable: OPEN_ITEMS
-    "gemini-3.5-flash-lite": (None, CONFIRM),
+    # 2026-12-06: only the dated claude-haiku-4-5-20251001 is listed, "Active", tentative date 2026-10-15 already past.
+    "claude-haiku-4-5": (None, "claude-haiku-5-5"),  # row inconsistent: OPEN_ITEMS
+    "gemini-3.5-flash-lite": (None, CONFIRM),  # Google, 2026-12-06: stable, no shutdown date, no successor named
     "qwen3:8b": (None, CONFIRM),  # local model: no provider retirement
 }
 
@@ -203,7 +230,7 @@ MODELS = _with_lifecycle({
     MODEL: _model("anthropic", 2, _CLAUDE_PRICES.get(MODEL, _CLAUDE_PRICES["claude-sonnet-5-5"]), 1_000_000,
                   long=_CLAUDE_LONG.get(MODEL)),
     GEMINI_MODEL: _model("gemini", int(_env("GEMINI_TIER", "2")),
-                         (_gemini_in, float(_env("GEMINI_PRICE_OUT", "2.50")), _gemini_in / 4), 1_000_000,
+                         (_gemini_in, float(_env("GEMINI_PRICE_OUT", "2.50")), _gemini_in / 10), 1_000_000,
                          enabled=bool(os.getenv("GEMINI_API_KEY")),  # presence only; the SDK reads the key
                          long=_gemini_long),
     OLLAMA_MODEL: _model("ollama", int(_env("OLLAMA_TIER", "1")), (0.0, 0.0, 0.0), OLLAMA_NUM_CTX,

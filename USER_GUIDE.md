@@ -15,7 +15,7 @@ You are signed out after 30 minutes without a click (`STAFF_IDLE_MINUTES`). Rest
 
 Staff pages are not linked from the customer chat. Open one by its address (for example
 http://localhost:8501/admin), sign in, and use the links at the top of the page
-(**Content admin · Usage & audit · Feedback**) to move between them.
+(**Admin · Usage & audit · Feedback · Weekly review · Lessons**) to move between them.
 
 ## 2. Chatting with Eva (customer view)
 - Pick **Ελληνικά** or **English** at the top right (Greek by default). The whole screen and Eva's answers use only that language. The choice is saved with the conversation.
@@ -98,9 +98,9 @@ On the same page:
   kept, never deleted.
 
   Better still, **Promote to knowledge**. It copies the lesson into a draft knowledge item, which you then review
-  and publish in Content admin. When a lesson and the knowledge disagree, Eva follows the knowledge.
+  and publish in Admin > Content. When a lesson and the knowledge disagree, Eva follows the knowledge.
 
-## 5. Changing what Eva knows (Content admin)
+## 5. Changing what Eva knows (Admin > Content)
 Open `/admin` (for example http://localhost:8501/admin) and sign in. Viewers can read the content; only editors
 can change it, and every saved version records who saved it.
 
@@ -167,6 +167,22 @@ Open `/audit` (for example http://localhost:8501/audit) and sign in.
 Costs are estimates at the prices set in `.env` and `config.py` when each call was made. Your provider's
 invoice is the final figure. Customer details stay redacted here, as they are everywhere outside the
 support request.
+
+## 6b. Analytics and settings (Admin page)
+**Analytics tab** (all staff): choose a period at the top (last 7, 30 or 90 days, or your own dates). The four
+cards show conversations, confirmed resolved, handoff rate and cost per conversation, with the change against the
+period just before. "low n" means too few chats to compare. Hover the ⓘ next to any number to see what it counts.
+Below are charts for volume, outcomes, cost and models, and the knowledge Eva cites most.
+
+**Settings tab** (administrators only; others can look): every adjustable setting, grouped (budgets, rate limits,
+models, providers, ...). Hover the ⓘ for what a setting does, its default and the allowed range.
+1. Change the value. If it is not allowed, a red message under the field says why and what to type instead.
+2. Click **Review change**, check old → new, write a short reason, click **Apply**.
+3. It works from the next customer message, no restart needed.
+
+**Use .env value** undoes your change; **Revert a change** under History puts back an earlier value. API keys are
+never shown again after saving (only their last four characters). Settings with a lock (who may sign in, privacy
+safeguards, the database location) can only be changed by engineering in `.env`.
 
 ## 7. Good to know
 - **Privacy:** phone numbers, plates, emails and VINs are hidden from the AI model. The real phone and plate are saved only in the support request, so staff can call back. Each conversation also records the customer's IP address and browser for staff (never sent to the AI); include this in your privacy notice. Conversations, with their IP and browser, are deleted after `RETENTION_DAYS` (90 by default).

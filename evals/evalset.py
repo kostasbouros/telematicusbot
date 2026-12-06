@@ -148,7 +148,8 @@ def cache_key(case, prompt, code, answer_models, judge):
 def parse_verdict(text):
     """('pass' | 'fail' | 'unknown', reasoning). Anything not starting with a verdict word is unknown."""
     head, _, reason = text.strip().partition(":")
-    verdict = head.strip().lower()
+    verdict = head.strip(" *#_").lower()  # the judge sometimes writes **PASS:** or ## Fail:
+    reason = reason.lstrip(" *_")
     return (verdict, reason.strip()) if verdict in ("pass", "fail", "unknown") else ("unknown", text.strip())
 
 

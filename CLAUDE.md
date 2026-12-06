@@ -45,10 +45,16 @@
   must equal what was sent, thinking blocks included, and stays append-only: never edit or filter an earlier
   message (replayed thinking blocks are bound to the exact prior history). Filter only what is displayed.
 - Staff pages: staff.require_staff() (OIDC st.login + STAFF_EDITORS/STAFF_VIEWERS allowlist re-checked every run,
-  server-side idle timeout in staff_activity; STAFF_AUTH=password is dev-only and read-only). Content saves go through
+  server-side idle timeout in staff_activity; STAFF_AUTH=password = username + per-person scrypt hash in STAFF_PASSWORD_HASHES, same allowlist roles). Content saves go through
   admin._save (instruction_flags -> diff + acknowledgement, actor recorded). unsafe_allow_html only for app.py's
-  CSS/i18n (tests/test_security.py); customer and model text goes through guardrails.safe_markdown.
+  CSS/i18n and staff.STAFF_CSS (tests/test_security.py); customer and model text goes through guardrails.safe_markdown.
 - Every tool call writes one tool_audit row (ChatBot.handle_tool_use). create_support_request needs a code-detected
   customer yes in a later turn (tools.is_yes), never a model flag; idempotency key per (conversation, summary); cap
   MAX_TICKETS_PER_CONVERSATION. The output check (guardrails.output_flags) withholds a reply from display only.
-- Secrets in .env / .streamlit/secrets.toml. Never read, print, log or commit them.
+- Secrets in .env / .streamlit/secrets.toml, or set by an admin on Admin > Settings (db.settings_values, current value
+  only; decided 2026-12-06). Never read, print, log or commit them; history and UI show only app_settings.display.
+- Admin settings: app_settings.SETTINGS is the registry (help text, ranges, locks). Overrides live in settings_values,
+  history in append-only settings_revisions; app_settings.refresh() (app.py, staff.require_staff, ops.py) reloads
+  config when the version changes, keeping locked attributes. Only STAFF_ADMINS (env-only) may save; locked settings
+  (allowlists, STAFF_AUTH, CONTENT_TWO_PERSON, REDACT_STORED, DB_PATH, ...) are never changeable in the UI. A new
+  env setting goes into SETTINGS with help text. Read config values as config.X at call time (never `from config import`).

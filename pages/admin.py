@@ -5,11 +5,15 @@ approved (by someone else when CONTENT_TWO_PERSON is on), then published with a 
 conversations get it. A conversation keeps the revisions it started with. Archiving or retiring applies at once.
 Viewers see the content but cannot change it. A save whose text looks like instructions to the model (S3) waits for
 the editor to review a diff and acknowledge it.
+
+Two more tabs: Analytics (staff_analytics.py, every staff role) and Settings (staff_settings.py: admins change
+.env parameters live; everyone else reads them, secrets masked).
 """
 import difflib
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
+import sqlite3
 
 import streamlit as st
 
@@ -17,14 +21,17 @@ import config
 import db
 import limits
 import routing
+import staff_analytics
+import staff_settings
 from guardrails import instruction_flags, url_hosts
-from prompts import CONFIRM_ITEMS, confirm_mode, ensure_default_content, task_instructions
-from staff import require_staff, staff_email, staff_nav
+from prompts import (CONFIRM_ITEMS, confirm_mode, ensure_default_content, knowledge_tokens, seed_messages,
+                     seed_text)
+from staff import friendly_error, is_admin, require_staff, staff_email, staff_nav
 from uploads import TYPES, extract_text
 
 SAFETY_CATEGORIES = ("Guardrails", "Escalation policy")
 
-st.title("Content admin")
+st.title("Admin")
 EDITOR = require_staff() == "editor"
 staff_nav()
 db.init_db()
@@ -88,11 +95,17 @@ def _category_label(category):
 
 def _overview():
     content = db.current_content()
-    rendered = task_instructions(content)
+    seed = seed_messages(content)
+    tokens = knowledge_tokens(seed)  # K3: the block a new conversation gets
     items_col, size_col = st.columns(2)
-    items_col.metric("Published items", len(content))
-    size_col.metric("Prompt size", f"{len(rendered):,} characters", f"about {len(rendered) // 4:,} tokens",
-                    delta_color="off")
+    items_col.metric("Published items", len(content),
+                     help="Knowledge items whose approved, unexpired version new conversations get today.")
+    size_col.metric("Knowledge block", f"~{tokens:,} tokens",
+                    help="Estimated size of the knowledge sent at the start of every new conversation. Bigger "
+                         f"costs more per chat; above {config.KNOWLEDGE_WARN_TOKENS:,} tokens a warning appears.")
+    if tokens > config.KNOWLEDGE_WARN_TOKENS:
+        st.warning(f"The knowledge block is about {tokens:,} tokens, above the {config.KNOWLEDGE_WARN_TOKENS:,}-token "
+                   "warning threshold. Check the retrieval trigger rule in docs/RETRIEVAL_TRIGGER.md.")
     st.caption("Approved changes reach new conversations when they are published; open conversations keep the "
                "content they started with.")
     active = {c["category"].lower() for c in content}
@@ -106,7 +119,7 @@ def _overview():
     if budget != limits.OK:
         st.warning(f"Spend budget: {budget}. See the Usage & audit page.", icon=":material/savings:")
     with st.expander("Preview the knowledge Eva receives (published)"):
-        st.code(rendered or "(empty)", language="markdown", wrap_lines=True)
+        st.code(seed_text(seed[0]), language="markdown", wrap_lines=True)
 
 
 def _publish_panel():
@@ -134,8 +147,8 @@ def _run(action, notice):
     """A K1 action; a refused one (ValueError from db, e.g. the two-person rule) is shown, not raised."""
     try:
         action()
-    except ValueError as exc:
-        st.session_state.admin_error = str(exc)
+    except (ValueError, sqlite3.Error) as exc:
+        st.session_state.admin_error = friendly_error(exc)
     else:
         st.session_state.admin_notice = notice
     st.rerun()
@@ -180,7 +193,8 @@ def _approve_form(item):
         st.info("Two-person rule: another editor must approve your version.", icon=":material/group:")
     with st.form(f"approve_{rid}"):
         due_col, expiry_col = st.columns(2)
-        review_due = due_col.date_input("Review due", value=_day(item["review_due"]), key=f"due_{rid}")
+        due = _day(item["review_due"]) or date.today() + timedelta(days=config.CONTENT_REVIEW_DAYS)
+        review_due = due_col.date_input("Review due", value=due, key=f"due_{rid}")
         expires = expiry_col.date_input("Expires", value=_day(item["expires_at"]), key=f"expires_{rid}")
         confidence = st.radio("Confidence", ["verified", "unverified"], horizontal=True, key=f"confidence_{rid}",
                               index=["verified", "unverified"].index(item["confidence"]))
@@ -336,7 +350,8 @@ def _categories_tab(categories):
             name_col, position_col, items_col = st.columns([3, 1, 1])
             name = name_col.text_input("Name", category["name"])
             position = position_col.number_input("Order", value=category["position"], step=1)
-            items_col.metric("Active items", category["active_items"])
+            items_col.metric("Active items", category["active_items"],
+                             help="Items in this category that are not archived.")
             save_col, archive_col = st.columns(2)
             save = save_col.form_submit_button("Save")
             toggle = archive_col.form_submit_button("Restore" if not category["active"] else "Archive")
@@ -346,8 +361,8 @@ def _categories_tab(categories):
                     db.update_category(category["id"], name=name.strip() or None, position=int(position))
                 else:
                     db.update_category(category["id"], active=not category["active"])
-            except ValueError as exc:
-                st.error(str(exc))
+            except (ValueError, sqlite3.Error) as exc:
+                st.error(friendly_error(exc))
             else:
                 st.rerun()
     with st.form("new_category", clear_on_submit=True):
@@ -355,8 +370,8 @@ def _categories_tab(categories):
         if st.form_submit_button("Add category") and name.strip():
             try:
                 db.create_category(name.strip())
-            except ValueError as exc:
-                st.error(str(exc))
+            except (ValueError, sqlite3.Error) as exc:
+                st.error(friendly_error(exc))
             else:
                 st.rerun()
 
@@ -386,23 +401,52 @@ def _unverified_tab():
                  hide_index=True)
 
 
-if notice := st.session_state.pop("admin_notice", None):
-    st.success(notice)
-if error := st.session_state.pop("admin_error", None):
-    st.error(error)
-if not EDITOR:
-    st.info("Read-only access: ask an administrator for editor rights to change content.", icon=":material/visibility:")
-_pending_review()
-_overview()
-_publish_panel()
-all_categories = db.list_categories()
-content_tab, categories_tab, expiry_tab, unverified_tab = st.tabs(
-    ["Content", "Categories", "Expiry queue", "Unverified"])
-with content_tab:
-    _content_tab(all_categories)
-with categories_tab:
-    _categories_tab(all_categories)
-with expiry_tab:
-    _expiry_tab()
-with unverified_tab:
-    _unverified_tab()
+def _never_verified_tab():
+    rows = db.never_verified()
+    st.caption("Go-live pass: versions customers get today that no editor has verified (approved automatically by a "
+               "migration or the first-run import). Open each one under Content and re-verify it, or publish a "
+               "corrected version.")
+    if not rows:
+        st.success("Every published version has been verified by an editor.")
+        return
+    st.dataframe([{"Category": r["category"], "Item": r["title"], "Version": r["revision_id"],
+                   "Confidence": r["confidence"]} for r in rows], hide_index=True)
+
+
+def _content_section():
+    if notice := st.session_state.pop("admin_notice", None):
+        st.success(notice)
+    if error := st.session_state.pop("admin_error", None):
+        st.error(error)
+    if not EDITOR:
+        st.info("Read-only access: ask an administrator for editor rights to change content.",
+                icon=":material/visibility:")
+    _pending_review()
+    _overview()
+    _publish_panel()
+    all_categories = db.list_categories()
+    content_tab, categories_tab, expiry_tab, unverified_tab, never_tab = st.tabs(
+        ["Content", "Categories", "Expiry queue", "Unverified", f"Never verified ({len(db.never_verified())})"])
+    with content_tab:
+        _content_tab(all_categories)
+    with categories_tab:
+        _categories_tab(all_categories)
+    with expiry_tab:
+        _expiry_tab()
+    with unverified_tab:
+        _unverified_tab()
+    with never_tab:
+        _never_verified_tab()
+
+
+_SECTIONS = {"Content": ":material/library_books: Content", "Analytics": ":material/insights: Analytics",
+             "Settings": ":material/tune: Settings"}
+# A switcher, not st.tabs: only the chosen section runs, and it reads as the page's main menu above the inner tabs.
+SECTION = st.segmented_control("Section", list(_SECTIONS), default="Content", key="admin_section", required=True,
+                               format_func=_SECTIONS.get, label_visibility="collapsed")
+if SECTION == "Analytics":
+    staff_analytics.render()
+elif SECTION == "Settings":
+    staff_settings.render(is_admin(), staff_email())
+else:
+    _content_section()

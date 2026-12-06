@@ -7,6 +7,7 @@ from html import escape
 from pathlib import Path
 
 import db
+import routing
 from guardrails import strip_confirm
 
 KNOWLEDGE_DIR = Path(__file__).parent / "knowledge"
@@ -31,7 +32,7 @@ _NOT_RENDERED = (SAFETY_KEYWORDS, CONFIRM_ITEMS)
 PROTECTED_CATEGORIES = ("Guardrails", "Escalation policy")  # S3: replies must not repeat these items verbatim
 # (category, [(item title, default file)]): the first-run content, in prompt order.
 DEFAULT_CONTENT = [
-    ("General", [("Company & greetings", "greetings_general.md")]),
+    ("General", [("Company & greetings", "greetings_general.md"), ("Glossary (EL/EN)", "glossary.md")]),
     ("FAQ", [("FAQ", "faq.md")]),
     ("Manuals", [("Platform user manual (3Dtracking, used with permission)", "platform_manual.md")]),
     ("Products", []),
@@ -41,7 +42,8 @@ DEFAULT_CONTENT = [
                   ("Example: how-to from the manual (English)", "example_how_to.md")]),
     ("Guardrails", [("Guardrails", "guardrails.md"), ("AI identity", "ai_identity.md"),
                     (SAFETY_KEYWORDS, "safety_keywords.md"), ("Grounding", "grounding.md"),
-                    (CONFIRM_ITEMS, "confirm_items.md"), ("Reference data and tools", "reference_data.md")]),
+                    (CONFIRM_ITEMS, "confirm_items.md"), ("Reference data and tools", "reference_data.md"),
+                    ("Language, Greeklish and mixed input", "language_rule.md"), ("Register", "register.md")]),
     ("Escalation policy", [("Tools & escalation", "tools_and_escalation.md"),
                            (BUSINESS_HOURS, "business_hours.md")]),
 ]
@@ -186,6 +188,13 @@ def seed_text(message):
     """The seed's user turn as plain text: a string (v1) or text blocks (v2)."""
     content = message["content"]
     return content if isinstance(content, str) else "".join(b["text"] for b in content if b.get("type") == "text")
+
+
+def knowledge_tokens(seed):
+    """K3: estimated tokens of the seed's knowledge block (v2/v3: the first text block, knowledge + SOURCES_RULE, cache
+    breakpoint 1; v1: the whole user string, lessons included). Reads a rendered seed; renders nothing."""
+    content = seed[0]["content"]
+    return routing.estimate_tokens(content if isinstance(content, str) else content[0]["text"])
 
 
 _RENDERERS = {1: _render_v1, 2: _render_v2, 3: _render_v3}

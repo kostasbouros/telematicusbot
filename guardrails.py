@@ -57,8 +57,16 @@ _PII = [
 _CONFIRM = re.compile(r"[ \t]*\**\[CONFIRM[^\]]*\]\**")
 
 
-_NUMBERED = ("[PHONE]", "[PLATE]", "[NAME]")
-_TOKEN = re.compile(r"\[(?:PHONE|PLATE|NAME)_\d+\]")
+_NUMBERED = ("[PHONE]", "[PLATE]", "[NAME]", "[DEVICE_ID]")  # C5: numbered so the confirmation can echo them
+_TOKEN = re.compile(r"\[(?:PHONE|PLATE|NAME|DEVICE_ID)_\d+\]")
+# C5: the 14 Greek plate letters -> their Latin look-alikes (after casefold), so ΙΚΧ-1234 and ikx 1234 are one plate.
+_PLATE_LATIN = str.maketrans("αβεζηικμνορτυχ", "abezhikmnoptyx")
+
+
+def plate_key(value):
+    """Plate as a script-insensitive key: 'ΙΚΧ-1234', 'ikx 1234', 'IKX/1234' -> 'IKX1234'. Computed on read, never
+    stored. Spaces and all punctuation are dropped, as in db._contact_key."""
+    return re.sub(r"[\W_]", "", (value or "").casefold()).translate(_PLATE_LATIN).upper()
 _NOT_OUTPUT_CHECKED = ("[NAME]", "[ADDRESS]")  # Eva may say her own name or the company's address
 
 
@@ -80,7 +88,7 @@ def _numbered(mapping, token, value):
     prefix = token[:-1] + "_"
     same_kind = [k for k in mapping if k.startswith(prefix)]
     for key in same_kind:
-        if mapping[key] == value:
+        if mapping[key] == value or (token == "[PLATE]" and plate_key(mapping[key]) == plate_key(value)):
             return key
     key = f"{prefix}{len(same_kind) + 1}]"
     mapping[key] = value
@@ -184,6 +192,9 @@ def _figures(text):
     return [f[1:] for f in sorted(found, key=lambda f: f[0]) if f[2] is not None]
 
 
+ECHOED = "echoed: "  # grounding-flag prefix: the figure is unsourced but the customer said it in this chat
+
+
 def ungrounded_figures(reply, sources):
     """C3: the amounts and durations in a reply that appear in none of the sources (the seed text and the turn's tool
     results), as matched in the reply. Read-only: the caller records the result next to the message, never in it."""
@@ -206,10 +217,21 @@ def parse_safety_keywords(body):
     return rules
 
 
+_EXCEPT = "_except"
+
+
 def safety_category(text, rules):
-    """C1: the first safety category whose keywords appear in the customer's raw text, or None. Local only."""
+    """C1: the first safety category whose keywords appear in the customer's raw text, or None. Local only.
+    A "<category>_except" line is never a category: its phrases are cut from the text before <category> is tested,
+    so "can't be stolen" lifts theft but "can't be stolen, but my car was stolen" still fires."""
     normalized = _norm(text)
-    return next((category for category, pattern in rules if pattern.search(normalized)), None)
+    cuts = {category[: -len(_EXCEPT)]: pattern for category, pattern in rules if category.endswith(_EXCEPT)}
+    for category, pattern in rules:
+        if category.endswith(_EXCEPT):
+            continue
+        if pattern.search(cuts[category].sub(" ", normalized) if category in cuts else normalized):
+            return category
+    return None
 
 
 def known_tokens(text):
@@ -218,7 +240,7 @@ def known_tokens(text):
 
 
 def unmask(text, mapping):
-    """Display only: put the customer's real phone numbers and plates back in place of their tokens."""
+    """Display only: put the customer's real phones, plates, names and device ids back in place of their tokens."""
     return _TOKEN.sub(lambda m: mapping.get(m.group(0)) or m.group(0), text)
 
 

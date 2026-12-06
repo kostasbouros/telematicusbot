@@ -153,14 +153,21 @@ def test_two_unknown_answers_offer_a_person_and_the_third_opens_a_ticket(monkeyp
 
 def test_staff_page_needs_password_in_password_mode(monkeypatch):
     page = str(Path(APP).parent / "pages" / "feedback.py")
+    import staff
     monkeypatch.setattr(config, "STAFF_AUTH", "password")
-    monkeypatch.setattr(config, "STAFF_PASSWORD", "")
-    assert "STAFF_PASSWORD" in AppTest.from_file(page).run(timeout=30).info[0].value
-    monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
+    monkeypatch.setattr(config, "STAFF_PASSWORD_HASHES", {})
+    assert "STAFF_PASSWORD_HASHES" in AppTest.from_file(page).run(timeout=30).info[0].value
+    monkeypatch.setattr(config, "STAFF_PASSWORD_HASHES", {"vic@example.com": staff.hash_password("s3cret-password")})
+    monkeypatch.setattr(config, "STAFF_VIEWERS", {"vic@example.com"})
     at = AppTest.from_file(page).run(timeout=30)
-    at.text_input[0].set_value("nope").run(timeout=30)
+
+    def sign_in(password):
+        at.text_input[0].set_value("vic@example.com")
+        at.text_input[1].set_value(password)
+        next(b for b in at.button if b.label == "Sign in").click().run(timeout=30)
+    sign_in("nope")
     assert at.error and "staff_seen" not in at.session_state
-    at.text_input[0].set_value("s3cret").run(timeout=30)
+    sign_in("s3cret-password")
     assert at.subheader[0].value.startswith("Accuracy")
     assert not any(b.label == "Retire" or b.label.startswith("Approve") for b in at.button)  # read-only
 

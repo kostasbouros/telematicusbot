@@ -1,0 +1,147 @@
+"""Admin settings: validation messages, who may change what, live apply, secrets masked, append-only history."""
+import importlib
+import os
+import sqlite3
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+import app_settings as aps
+import config
+import db
+
+PAGE = str(Path(__file__).parent.parent / "pages" / "admin.py")
+KEY = "sk-ant-" + "x" * 30 + "ab12"
+
+
+@pytest.fixture(autouse=True)
+def restore_env():
+    """Undo applied overrides: the environment and config go back to what they were before the test."""
+    yield
+    for name, value in aps._ORIGINAL.items():
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
+    if aps._ORIGINAL:
+        importlib.reload(config)  # monkeypatch then restores the conftest pins
+    aps._ORIGINAL.clear()
+    aps._STATE.update(key=None, active=False)
+
+
+def test_validation_messages_name_the_rule_and_the_typed_value():
+    assert aps.validate("MAX_TOOL_ROUNDS", "2.5") == (None, "Needs a whole number between 1 and 20; you typed “2.5”.")
+    assert aps.validate("MAX_TOOL_ROUNDS", "7") == ("7", None)
+    assert aps.validate("RATE_IP_PER_MIN", "12.5") == ("12.5", None)
+    assert "0 switches it off" in aps.validate("DAILY_BUDGET_USD", "-3")[1]
+    assert "sk-ant-" in aps.validate("ANTHROPIC_API_KEY", "x" * 40)[1]
+    assert "http://" in aps.validate("OLLAMA_HOST", "localhost:11434")[1]
+    assert aps.validate("SCREEN_INPUTS", "on") == ("true", None)
+    assert aps.validate("GEMINI_LONG_ABOVE", "") == ("", None)  # optional: empty = not used
+
+
+def test_cross_checks_explain_the_conflict():
+    base = aps.effective()
+    assert aps.cross_check(base) == []
+    problems = aps.cross_check(base | {"DAILY_BUDGET_USD": "50", "MONTHLY_BUDGET_USD": "20"})
+    assert problems and "daily budget ($50) is higher than the monthly budget ($20)" in problems[0]
+    assert "all three" in aps.cross_check(base | {"GEMINI_LONG_ABOVE": "200000"})[0]
+    assert "must be different" in aps.cross_check(base | {"MODEL": base["FAST_MODEL"]})[0]
+
+
+def test_only_admins_change_settings_and_locked_ones_never(monkeypatch):
+    with pytest.raises(PermissionError, match="STAFF_ADMINS"):
+        aps.save("RATE_IP_PER_MIN", "20", "ed@example.com", "busy", is_admin=False)
+    for locked in ("STAFF_ADMINS", "STAFF_EDITORS", "CONTENT_TWO_PERSON", "DB_PATH", "REDACT_STORED"):
+        with pytest.raises(ValueError, match="Locked|Read once"):
+            aps.save(locked, "x@example.com", "boss@example.com", "why not", is_admin=True)
+    with pytest.raises(ValueError, match="reason"):
+        aps.save("RATE_IP_PER_MIN", "20", "boss@example.com", "  ", is_admin=True)
+    with pytest.raises(ValueError, match="whole number"):
+        aps.save("MAX_TOOL_ROUNDS", "2.5", "boss@example.com", "test", is_admin=True)
+    assert db.settings_history() == []
+
+
+def test_a_saved_setting_applies_live_and_reset_brings_back_env(tmp_path):
+    db_path = config.DB_PATH
+    assert aps.save("RATE_IP_PER_MIN", "20", "boss@example.com", "lunch peak", is_admin=True)
+    assert config.RATE_IP_PER_MIN == 20.0
+    assert config.DB_PATH == db_path  # locked values survive the reload: tests never reach the real database
+    row = db.settings_history()[0]
+    assert (row["name"], row["new_display"], row["actor"], row["reason"]) == (
+        "RATE_IP_PER_MIN", "20", "boss@example.com", "lunch peak")
+    assert aps.current("RATE_IP_PER_MIN") == ("20", "override")
+    assert aps.reset("RATE_IP_PER_MIN", "boss@example.com", "back to normal", is_admin=True)
+    original = (aps._ORIGINAL["RATE_IP_PER_MIN"] or "30").split("#")[0].strip()
+    assert config.RATE_IP_PER_MIN == float(original)
+    assert "RATE_IP_PER_MIN" not in db.settings_overrides()
+
+
+def test_other_processes_pick_up_a_change_on_their_next_run():
+    db.set_setting("MAX_TOOL_ROUNDS", "9", "5", "9", "boss@example.com", "set elsewhere")
+    assert aps.refresh() is True
+    assert config.MAX_TOOL_ROUNDS == 9
+    assert aps.refresh() is False  # nothing new: no reload
+
+
+def test_secrets_are_masked_in_history_and_reach_the_environment():
+    aps.save("ANTHROPIC_API_KEY", KEY, "boss@example.com", "rotated", is_admin=True)
+    assert os.environ["ANTHROPIC_API_KEY"] == KEY
+    assert db.settings_history()[0]["new_display"] == "set, ends …ab12"
+    with db.connect() as conn:
+        dumped = "\n".join(str(tuple(r)) for r in conn.execute("SELECT * FROM settings_revisions"))
+    assert KEY not in dumped
+    assert aps.display("STAFF_PASSWORD_HASHES", "a@b.c=scrypt$00$11") == "set"
+
+
+def test_settings_history_is_append_only():
+    db.set_setting("MAX_TOOL_ROUNDS", "9", "5", "9", "boss@example.com", "x")
+    with pytest.raises(sqlite3.IntegrityError, match="append-only"), db.connect() as conn:
+        conn.execute("UPDATE settings_revisions SET reason = 'edited'")
+    with pytest.raises(sqlite3.IntegrityError, match="append-only"), db.connect() as conn:
+        conn.execute("DELETE FROM settings_revisions")
+
+
+def _page(sign_in, monkeypatch, admin):
+    sign_in("boss@example.com", "viewer")
+    if admin:
+        monkeypatch.setattr(config, "STAFF_ADMINS", {"boss@example.com"})
+    at = AppTest.from_file(PAGE).run(timeout=30)
+    at.segmented_control(key="admin_section").set_value("Settings").run(timeout=30)
+    assert not at.exception
+    return at
+
+
+def test_viewer_sees_settings_read_only(sign_in, monkeypatch):
+    at = _page(sign_in, monkeypatch, admin=False)
+    assert any("only administrators" in i.value for i in at.info)
+    field = at.text_input(key="set_RATE_IP_PER_MIN")
+    assert field.disabled
+    assert not [b for b in at.button if b.label == "Review change"]
+
+
+def test_admin_gets_an_inline_error_then_confirms_a_change(sign_in, monkeypatch):
+    at = _page(sign_in, monkeypatch, admin=True)
+    at.text_input(key="set_MAX_TOOL_ROUNDS").set_value("2.5").run(timeout=30)
+    assert any("whole number between 1 and 20" in e.value for e in at.error)
+    at.text_input(key="set_MAX_TOOL_ROUNDS").set_value("7").run(timeout=30)
+    next(b for b in at.button if b.label == "Review change").click().run(timeout=30)
+    apply = next(b for b in at.button if b.label == "Apply")
+    assert apply.disabled  # no reason yet
+    at.text_input(key="conf_reason").set_value("longer tool chains").run(timeout=30)
+    next(b for b in at.button if b.label == "Apply").click().run(timeout=30)
+    assert not at.exception
+    assert any("MAX_TOOL_ROUNDS updated" in s.value for s in at.success)
+    assert db.settings_overrides() == {"MAX_TOOL_ROUNDS": "7"}
+    assert db.settings_history()[0]["actor"] == "boss@example.com"
+
+
+def test_admins_count_as_editors(sign_in, monkeypatch):
+    import staff
+    sign_in("boss@example.com", None)
+    monkeypatch.setattr(config, "STAFF_ADMINS", {"boss@example.com"})
+    at = AppTest.from_file(PAGE).run(timeout=30)
+    assert not at.exception and not any("not allowed" in e.value for e in at.error)
+    assert not any("Read-only access" in i.value for i in at.info)
+    assert staff.is_admin.__doc__

@@ -90,8 +90,9 @@ def test_idle_session_is_signed_out(sign_in, monkeypatch):
 
 
 def test_unsafe_allow_html_only_where_allowed():
-    """Static check: raw HTML only for app.py's own CSS and i18n strings, never customer or model text."""
-    allowed = {"app.py": 6}
+    """Static check: raw HTML only for app.py's own CSS and i18n strings and staff.py's constant staff CSS, never
+    customer or model text."""
+    allowed = {"app.py": 6, "staff.py": 1}
     found = {}
     for path in ROOT.rglob("*.py"):
         if {".venv", "tests"} & set(path.relative_to(ROOT).parts):

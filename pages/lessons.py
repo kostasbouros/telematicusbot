@@ -5,6 +5,7 @@ editor's approval, and activation is capped. Prefer promoting a lesson into know
 Conversations already started keep the lessons they froze, whatever happens here.
 """
 from datetime import datetime, timezone
+import sqlite3
 
 import streamlit as st
 
@@ -12,7 +13,7 @@ import config
 import db
 import lessons
 from guardrails import safe_markdown
-from staff import require_staff, staff_email, staff_nav
+from staff import friendly_error, require_staff, staff_email, staff_nav
 
 st.title("Lessons")
 EDITOR = require_staff() == "editor"
@@ -32,8 +33,8 @@ def _act(action, *args):
     """Run a db or lessons action; a refusal (ValueError) is shown after the rerun."""
     try:
         action(*args)
-    except ValueError as exc:
-        st.session_state.lessons_notice = str(exc)
+    except (ValueError, sqlite3.Error) as exc:
+        st.session_state.lessons_notice = friendly_error(exc)
     st.rerun()
 
 

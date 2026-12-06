@@ -6,13 +6,13 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 
 | Item | Placeholder in code | Who confirms |
 |---|---|---|
-| Retirement dates for claude-haiku-5-5, claude-sonnet-5-5 and claude-opus-5-5 | `None` (no retirement announced) | Engineering, from Anthropic's model-deprecations page |
+| Retirement dates for claude-haiku-5-5, claude-sonnet-5-5 and claude-opus-5-5. Checked 2026-12-06: none deprecated; the deprecations page gives only tentative earliest dates (Haiku 5.5 not before 2027-10-07, Sonnet 5.5 2027-09-28, Opus 5.5 2027-09-22) and promises 60 days' notice | `None` (comment in config._LIFECYCLE) | Engineering: re-check the page quarterly |
 | Successors for claude-haiku-5-5 and claude-sonnet-5-5 | `[CONFIRM] claude-sonnet-5-5` / `[CONFIRM] claude-opus-5-5`. These are the next tier up, not announced successors. | Engineering, after a golden-set run |
 | Successor for claude-opus-5-5 | `[CONFIRM]` | Engineering |
-| claude-haiku-4-5 retirement date. The report says the deprecations-table row is stale and garbled. | `None` | Engineering, checked on the live page |
-| gemini-3.5-flash-lite retirement date and successor | `None` / `[CONFIRM]` | Engineering, from Google's model pages |
+| claude-haiku-4-5 retirement date. Checked 2026-12-06: only `claude-haiku-4-5-20251001` is listed, "Active", with a tentative date (2026-10-15) already past. Still inconsistent | `None` | Engineering, re-check on the live page |
+| gemini-3.5-flash-lite: checked 2026-12-06, stable, "No shutdown date announced", no successor named | `None` / `[CONFIRM]` | Engineering, re-check Google's deprecations page |
 | Any model id set from .env that is not in `_LIFECYCLE` | `None` / `[CONFIRM]` | Whoever sets the id adds a row |
-| The 90-day warning margin (routing.RETIREMENT_WARNING_DAYS). It is the report's inference, not a source. | 90 | Product or engineering |
+| The 90-day warning margin (routing.RETIREMENT_WARNING_DAYS). It is the report's inference, not a source. Accepted 2026-12-06 as the default. | 90 | Accepted; Product or engineering revisits from audit or review data |
 
 ## Gemini paid tier (S2a)
 
@@ -28,7 +28,7 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | **[COUNSEL]** The honesty rule Eva follows when asked "are you a person or a bot?" | Content item "AI identity" (Guardrails, knowledge/ai_identity.md) | Legal counsel, then staff edit it in the admin page |
 | **[CONFIRM]** Support hours and response time shown under the request number | Content item "Business hours" (Escalation policy). Its `EL:` and `EN:` lines are hidden while they contain [CONFIRM] | Operations, in the admin page |
 | Handoff keyword lists (human request, billing dispute, cancellation or refund). Greeklish is not covered. | guardrails.py `_HANDOFF` | A native Greek speaker, plus support staff, for misses and false positives |
-| What counts as an "unresolved" turn, and the limit of 3 in a row (the offer appears after 2). Inference, not a source. | guardrails.py `_UNRESOLVED`, chatbot.py `UNRESOLVED_LIMIT` | Product |
+| What counts as an "unresolved" turn, and the limit of 3 in a row (the offer appears after 2). Decided 2026-12-06: keep 2/3; revisit after the first weekly reviews | guardrails.py `_UNRESOLVED`, chatbot.py `UNRESOLVED_LIMIT` | Decided |
 | The website widget's own text (panel status "Virtual assistant · Online", footer) is in static/eva-widget.js, not i18n.py | unchanged | Product and counsel, with the disclosure wording |
 | Labelling human-agent messages after handoff: staff cannot reply inside a chat yet, so there is nothing to label | none | Product, if a staff-reply channel is built |
 | A code-triggered ticket does not stop a later escalate_to_human, so one chat can get two tickets | chatbot.py shortcut comment | Support staff, if duplicates cause trouble |
@@ -42,7 +42,7 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | **[COUNSEL]** Wording of the three canned replies: police first, no promise of tracking or recovery, no location in chat; the self-harm reply; the abuse boundary | i18n.py `safety_reply`, `self_harm_reply`, `abuse_reply` | Legal counsel and the safety owner |
 | **[CONFIRM]** Keyword lists (Greek, no-accent, Greeklish, English) for self_harm, violence, followed, accident, theft and abuse | Content item "Safety keywords" (Guardrails, default knowledge/safety_keywords.md). Staff edit it in the admin page; it is never sent to the model | A native Greek speaker, plus support staff |
 | Reviewed false positives: 20 benign look-alikes and what they do today (some are accepted hits, e.g. "theft alert" questions in Greek, "collision" alerts, "hit me up") | tests/test_safety.py `LOOKALIKES` | Support staff |
-| **[CONFIRM]** Abuse threshold. The first strong insult in a chat is answered by the model. From the second on, each abusive message gets the boundary reply with no model call, and the first of them opens a `high` ticket. The limit of 2 is a judgement, not a source. The count lives in session state, so reopening a chat restarts it | chatbot.py `ABUSE_LIMIT`, knowledge/safety_keywords.md `abuse` | Product and support staff |
+| Abuse threshold. Decided 2026-12-06: keep 2. The first strong insult in a chat is answered by the model; from the second on, each abusive message gets the boundary reply with no model call, and the first of them opens a `high` ticket. The count lives in session state, so reopening a chat restarts it | chatbot.py `ABUSE_LIMIT`, knowledge/safety_keywords.md `abuse` | Decided |
 | `urgent` ticket urgency is written by code only and is outside the tool enum (low, medium, high). The staff ticket view must sort or highlight it | chatbot.py `_SAFETY_URGENCY` | Support staff |
 | There is no customer id (no login). The ticket carries the session's conversation ids and the phone and plate typed in this session | chatbot.py `request_human` payload | Product, if login is added |
 | Medical, legal and insurance referral wording (S5) is not part of this change | none | Counsel |
@@ -52,27 +52,27 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | Item | Placeholder in code | Who confirms |
 |---|---|---|
 | Decided 2026-12-06: the default is `exclude` ([CONFIRM] text is left out of the seed). Staff can switch to `mark` in the admin radio; the change reaches new conversations only | Content item "Unverified [CONFIRM] items" (Guardrails, default knowledge/confirm_items.md) | Decided; the knowledge owner may revisit (BEST_PRACTICES K1) |
-| `exclude` drops whole lines. A marker can sit inside a sentence that otherwise reads as fact, and a bare prefix (`EL: [CONFIRM] Ωράριο…`) would read as fact if only the marker were cut. Cost: the answer lines of FAQ 1, 2, 4–8 and 10 leave the seed, sourced text included (for example "median about 5 days") | prompts.py `_rendered_body` | The knowledge owner. The other option is to cut only `[CONFIRM: …]` notes |
-| Hide a flagged reply from the customer? Today: flag and review only. Option: a display filter that, on reload, shows a placeholder with retry and "Talk to a person". The live reply streams before the check runs, so hiding it live would mean buffering the whole reply (no streaming) | not built | Product |
-| The customer's own figures are not a source, so Eva repeating "you paid €50" is flagged (noise in the queue, nothing hidden) | chatbot.py `stream_reply` sources | Product |
+| `exclude` drops whole lines. A marker can sit inside a sentence that otherwise reads as fact, and a bare prefix (`EL: [CONFIRM] Ωράριο…`) would read as fact if only the marker were cut. Cost: the answer lines of FAQ 1, 2, 4–8 and 10 leave the seed, sourced text included (for example "median about 5 days") | prompts.py `_rendered_body` | Decided 2026-12-06: keep `exclude`; staff confirm or reword the FAQ lines and remove their markers in the go-live pass ("Never verified" tab), so the facts return. No renderer change |
+| Hide a flagged reply from the customer? Decided 2026-12-06: no, flag and review only (streaming stays) | not built | Decided |
+| The customer's own figures. Decided 2026-12-06: a figure the customer said in this chat is still flagged ("my plan includes 2 years" -> "yes, 2 years" is the risk G3/G4 test) but labelled `echoed: …`; the review queue shows it as "The customer said it" and can hide echo-only rows (off by default) | chatbot.py `_finish`, guardrails.py `ECHOED`, pages/feedback.py | Decided |
 | The check is seed-wide: a figure counts as sourced if it appears anywhere in the knowledge. The English platform manual mentions many durations (24 and 48 hours, 7 and 10 days, 2 weeks), so a reply using those values passes in any context | guardrails.py `ungrounded_figures` | Engineering, if reviews show misses |
 | Only amounts and durations (€, $, %, minutes to years, EL/EN number words up to ten) are checked. Dates ("by 15 March"), bare numbers and unit-less figures in knowledge ("6 for swaps") are not | guardrails.py `_UNITS`, `_NUMBER_WORDS` | Engineering |
 | The live database still has "Give typical timings only as 'usually'" in the "Guardrails" item, which conflicts with the verbatim rule. Default content reaches an existing database only as new items | Content item "Guardrails" | Staff, in the admin page |
 | Greek wording of the "Grounding" item ("Δεν το γνωρίζω") and of the Greek number words and unit stems | knowledge/grounding.md, guardrails.py | A native Greek speaker |
-| Golden cases G1–G4 (price with none in knowledge, "my plan includes Y") are mock-checked in tests only. They have not been judge-graded on a live run | evals/cases.jsonl | Engineering, with an approved live eval run |
+| Golden cases G1–G4 (price with none in knowledge, "my plan includes Y"): all four passed the first live run (2026-12-06) | evals/cases.jsonl | Done |
 
 ## Staff access, injection and tickets (S3, S4, C4)
 
 | Item | Placeholder in code | Who confirms |
 |---|---|---|
-| **[CONFIRM]** Idle timeout for staff pages (30 minutes) | config.py `STAFF_IDLE_MINUTES` | Security owner |
+| Idle timeout for staff pages (30 minutes). Accepted 2026-12-06 as the default. | config.py `STAFF_IDLE_MINUTES` | Accepted; Security owner revisits from audit or review data |
 | **[CONFIRM]** Roles come from email allowlists in `.env`, not from identity-provider group claims (claim names depend on the provider) | config.py `STAFF_EDITORS`, `STAFF_VIEWERS` | IT / identity-provider admin |
 | A separate process, port or VPN/proxy allowlist for the staff pages (S4 "prefer") is not built: staff pages share the customer app's host | none | IT / hosting |
 | Password mode (`STAFF_AUTH=password`) stays as a development fallback, read-only. `DEV_ONLINE=true` with one `STAFF_EDITORS` email lets the shared password act as that editor (attribution rests on nobody else knowing the password). Production must run `oidc` | staff.py `_password_gate`, config.py `DEV_ONLINE` | Engineering |
 | **[CONFIRM]** Model-made support requests per conversation (3). Safety and code-triggered handoffs are not limited | config.py `MAX_TICKETS_PER_CONVERSATION` | Support staff |
 | **[CONFIRM]** "Yes" words that confirm a support request (EN, EL, Greeklish), start of message, ≤ 80 characters. A miss makes Eva ask again | tools.py `_YES` | A native Greek speaker, plus support staff |
 | **[CONFIRM]** Instruction-like patterns flagged at content save (EN and EL). Greek phrasing not reviewed by a native speaker | guardrails.py `_INSTRUCTION` | A native Greek speaker, plus the knowledge owner |
-| **[CONFIRM]** Leak threshold: a run of 12 words copied from the system prompt or the Guardrails / Escalation policy items withholds a reply. Lower catches more and hides more legitimate replies | guardrails.py `LEAK_WORDS` | Engineering, after reviewing `messages.output_flags` |
+| Leak threshold: a run of 12 words copied from the system prompt or the Guardrails / Escalation policy items withholds a reply. Decided 2026-12-06: keep 12; revisit after reviewing `messages.output_flags` | guardrails.py `LEAK_WORDS` | Decided; engineering revisits |
 | A withheld reply streams until the chunk that trips the check, then the screen shows the fallback. Avoiding that means buffering the whole reply (no streaming) | chatbot.py `stream_reply` shortcut comment | Product |
 | The output check treats any phone, plate, email or VIN that is in neither the knowledge nor the customer's own words as foreign. A legitimate company number missing from the knowledge would withhold the reply | guardrails.py `output_flags` | Knowledge owner: put every number Eva may give in the knowledge |
 | Greek wording of the two Greek examples ("I don't know", support request with confirmation) | knowledge/example_dont_know.md, example_ticket.md | A native Greek speaker |
@@ -101,23 +101,23 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 
 | Item | Placeholder in code | Who confirms |
 |---|---|---|
-| **[CONFIRM]** Haiku 5.5 long-prompt step: does the 100K threshold count cache reads and writes (code: yes), and do cache read and write rates scale with the long input price (code: yes, same ratios)? | config.py `_CLAUDE_LONG`, routing.py `cost` | Engineering, from Anthropic's pricing page |
-| **[CONFIRM]** The 1-hour cache write multiplier for the 5.5 family | routing.py `CACHE_WRITE_1H = 2.0` | Engineering, from Anthropic's pricing page |
-| **[CONFIRM]** The price table version and who bumps it when any price changes | config.py `PRICE_VERSION = "2026-12-06"` | Engineering |
+| Haiku 5.5 long-prompt step. Verified 2026-12-06 on Anthropic's pricing page: the 100K threshold counts cache reads and writes, and the long tier's cache rates are the same multiples of the long input price. Code matched | config.py `_CLAUDE_LONG`, routing.py `cost` | Done |
+| The 1-hour cache write multiplier: 2x base input, verified 2026-12-06 (the 5.5 rows match) | routing.py `CACHE_WRITE_1H = 2.0` | Done |
+| The price table version. Engineering bumps it. All Claude prices matched on 2026-12-06; bumped to `2026-12-06.2` because the Gemini cache read was input ÷ 4 and Google lists 0.1x ($0.03 for gemini-3.5-flash-lite) | config.py `PRICE_VERSION = "2026-12-06.2"` | Done |
 | Decided in O2 (2026-12-06): the Anthropic SDK runs with `max_retries=0` and Gemini with one attempt per call; ChatBot retries, so every attempt has a usage_log row | chatbot.py `_default_client`, providers.py `_gemini` | Done |
-| A failed or interrupted attempt is logged with 0 tokens and $0, even if the provider billed part of a stream | chatbot.py `_NO_USAGE` shortcut | Engineering, if partial-stream costs matter |
+| A failed or interrupted attempt is logged with 0 tokens and $0, even if the provider billed part of a stream. Decided 2026-12-06: keep $0 | chatbot.py `_NO_USAGE` shortcut | Decided |
 | `variant_id` is always NULL until experiments exist (V4) | db.py migration 12 | Product |
 
 ## Resilience: retries, breaker, partial replies, persist-first (O2, O5 first half)
 
 | Item | Placeholder in code | Who confirms |
 |---|---|---|
-| **[CONFIRM]** Which provider error codes mean a spend cap or a billing stop. Until someone fills them in, only HTTP 402 and Anthropic's `billing_error` type disable a provider, and a spend-cap 429 is retried like any other 429 (so it ends at the breaker and failover, not at "disabled"). The tests use a placeholder code | config.py `SPEND_CAP_CODES` (empty) | Engineering, from Anthropic's and Google's error docs |
-| **[CONFIRM]** Gemini billing and quota markers: 402 is "disabled", 403 is "non-retryable", and a daily-quota 429 is retried like any 429 | providers.py `classify` | Engineering |
-| **[CONFIRM]** How long a provider stays off after a spend-cap or billing error | config.py `PROVIDER_DISABLE_S = 3600` | Engineering / finance |
-| **[CONFIRM]** Turn deadline of 25 s, 3 attempts per model, and backoff with base 0.5 s and cap 4 s. The report says "roughly 20–30 seconds"; the other numbers are judgement | config.py `TURN_DEADLINE_S`, `MAX_ATTEMPTS_PER_MODEL`, `BACKOFF_*` | Product (how long a customer waits) and engineering |
-| **[CONFIRM]** Breaker opens after 5 failures in 60 s and half-opens after 45 s (the report gives 30–60 s) | config.py `BREAKER_*` | Engineering |
-| **[CONFIRM]** At most 6 model calls in flight at once (the notes suggest 4–8). Beyond that, a call waits in a queue until the turn deadline | config.py `MAX_CONCURRENT_MODEL_CALLS` | Engineering, after a load test |
+| Spend-cap codes, from Anthropic's errors page (2026-12-06): a usage-tier spend cap is a 429 with `error_code` `enforced_spend_limit_reached` (no retry-after, keeps failing). That code is now the default and disables Anthropic; 402 / `billing_error` still do too. **Open:** an org or workspace spend limit you set returns a plain 400 `invalid_request_error` with no code, so it is only non-retryable per call and each Anthropic model fails once per turn | config.py `SPEND_CAP_CODES` (default + .env extras) | Engineering, if org limits are used |
+| **[CONFIRM]** Gemini markers. Google's errors page (2026-12-06): 402 `payment_required` = prepay credit depleted (code: disabled, correct); 403 = permission, verification or outstanding balance (code: non-retryable); 400 `failed_precondition` = billing disabled (code: non-retryable); 429 `quota_exceeded` = daily quota (code: retried like any 429). The page documents the Interactions API's snake_case codes; what generateContent returns through google-genai was not checked live | providers.py `classify` | Engineering, with a live check before treating `quota_exceeded` as disabled |
+| How long a provider stays off after a spend-cap or billing error. Accepted 2026-12-06 as the default. | config.py `PROVIDER_DISABLE_S = 3600` | Accepted; Engineering / finance revisits from audit or review data |
+| Turn deadline of 25 s, 3 attempts per model, and backoff with base 0.5 s and cap 4 s. The report says "roughly 20–30 seconds"; the other numbers are judgement. Accepted 2026-12-06 as the default. | config.py `TURN_DEADLINE_S`, `MAX_ATTEMPTS_PER_MODEL`, `BACKOFF_*` | Accepted; Product (how long a customer waits) and engineering revisits from audit or review data |
+| Breaker opens after 5 failures in 60 s and half-opens after 45 s (the report gives 30–60 s). Accepted 2026-12-06 as the default. | config.py `BREAKER_*` | Accepted; Engineering revisits from audit or review data |
+| At most 6 model calls in flight at once (the notes suggest 4–8). Beyond that, a call waits in a queue until the turn deadline. Accepted 2026-12-06 as the default. | config.py `MAX_CONCURRENT_MODEL_CALLS` | Accepted; Engineering, after a load test revisits from audit or review data |
 | Breakers, disabled providers and the model-call semaphore live in one process. A deployment with several Streamlit workers would need shared state (for example a small SQLite table) | providers.py `Breaker` shortcut, chatbot.py `_SLOTS` | Engineering, if the deployment scales out |
 | The deadline stops new attempts. It does not cut a reply that is already streaming. Anthropic calls get a per-read timeout of the time left (at least 5 s); Gemini and Ollama calls have no per-call timeout | chatbot.py `_stream` | Engineering |
 | The customer's message is stored **after** the Haiku screen, not before it. A blocked message is stored as hidden, and stored rows are never edited. The message is lost only if the process dies during the roughly one-second screen call; a screen error already lets the message through | chatbot.py `route` / `stream_reply` | Decided 2026-12-06 |
@@ -139,7 +139,7 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | The degraded text is shown, not stored: after a reload the customer sees their message, the request banner and Retry, but not the text itself. Stored history stays equal to what was sent | app.py `except ReplyFailed` | Product |
 | Backup retention, decided 2026-12-06: 30 days, daily copies only, no monthly or yearly copies; the off-host copy is encrypted, in an EU region, with the same 30-day expiry. Erased or purged chats survive in backups for up to 30 days (worst case a chat exists `RETENTION_DAYS` + 30). A restore brings back chats erased after the backup date; the README restore steps say to erase them again. **[COUNSEL]** still to confirm against the erasure promise and the Hellenic DPA, and whether the privacy notice mentions backup expiry | config.py `BACKUP_RETENTION_DAYS = 30` | Decided; legal counsel to confirm |
 | **[CONFIRM]** Off-host backup destination, its region and its access. Not in code; the README describes the copy step. No credentials were added | README "Operations" | Engineering and hosting |
-| **[CONFIRM]** Health thresholds: 500 MB free disk; a provider is stale after 24 hours without a successful call. Staleness comes from real traffic only, so a quiet night or a provider with little routed traffic reads stale; it is not an outage probe (that would be a paid call) | config.py `HEALTH_MIN_FREE_MB`, `HEALTH_STALE_HOURS` | Engineering / operations: where the alert goes |
+| Health thresholds: 500 MB free disk; a provider is stale after 24 hours without a successful call. Staleness comes from real traffic only, so a quiet night or a provider with little routed traffic reads stale; it is not an outage probe (that would be a paid call). Accepted 2026-12-06 as the default. | config.py `HEALTH_MIN_FREE_MB`, `HEALTH_STALE_HOURS` | Accepted; Engineering / operations: where the alert goes revisits from audit or review data |
 | Backups use the online backup API, which can restart while other connections write. Fine nightly on a small DB; switch to `VACUUM INTO` if backups stall | db.py `backup_to` shortcut | Engineering |
 | Not built (recommendations, need approval): the FTS5 keyword-answer tier (needs an index kept in step with content revisions, a match threshold, and answers no grounding check covers), Litestream, a reverse-proxy config (WebSocket upgrade, long read timeouts) | none | Product and engineering |
 
@@ -149,23 +149,23 @@ Every number below is a placeholder. The report calls budget layers and loop gua
 
 | Item | Placeholder in code | Who confirms |
 |---|---|---|
-| **[CONFIRM]** Daily and monthly spend caps in USD. Off until set (a startup warning says so). They must sit **below** the Anthropic Console spend limit (and any Google billing cap), so Eva degrades before the provider refuses | config.py `DAILY_BUDGET_USD`, `MONTHLY_BUDGET_USD` (empty) | Finance, with the Console limit in hand |
+| Daily and monthly spend caps in USD. Decided 2026-12-06: left off for now (a startup warning says so). When set they must sit **below** the Anthropic Console spend limit (and any Google billing cap) | config.py `DAILY_BUDGET_USD`, `MONTHLY_BUDGET_USD` (empty) | Finance, before traffic grows |
 | **[CONFIRM]** When the provider's monthly cap resets (Anthropic: the 1st of the month; which time zone?). Eva's periods are the UTC day and calendar month of `usage_log.created_at` | limits.py `_periods` | Engineering, from the Console |
 | **[CONFIRM]** Alert at 80% of a cap. The alert is one `budget_alerts` row plus one `budget_alert` warning log line per period; nobody is paged unless the log pipeline routes that line | config.py `BUDGET_ALERT_RATIO = 0.8` | Operations: where the alert should go |
 | Spend is summed from rows already logged, and a turn's rows are logged when the turn ends. Turns in flight can overshoot a cap by up to about `MAX_CONCURRENT_MODEL_CALLS` turns. That margin is why the caps sit below the console limit | limits.py `budget_state` | Engineering |
-| **[CONFIRM]** Conversation soft cap (only tier-1 models answer from then on, and the chat offers a person) and hard cap (no model answers). Off until set | config.py `CONVERSATION_SOFT_CAP_USD`, `CONVERSATION_HARD_CAP_USD` | Product and finance |
+| Conversation caps. Decided 2026-12-06: $0.25 soft (tier-1 models only, the chat offers a person) and $1.00 hard (no model answers). Defaults in code; `.env` can change them, 0 switches one off | config.py `CONVERSATION_SOFT_CAP_USD`, `CONVERSATION_HARD_CAP_USD` | Decided |
 | A hard-capped chat does not open a ticket by itself; the reply points to "Talk to a person". A degraded-mode message does open one (one per chat) | chatbot.py `gate` | Support staff |
 | Degraded-mode and hard-cap turns are stored hidden: a model never sees them later, so after recovery the customer may need to repeat the question. The ticket carries their words | chatbot.py `gate` | Product |
-| **[CONFIRM]** Output cap per tier: 1024 tokens (tier 1), 2048 (tier 2). A cut-off reply ends with `stop_reason=max_tokens` in usage_log | config.py `MAX_TOKENS_BY_TIER` | Product, after reviewing cut-off replies |
+| Output cap per tier: 1024 tokens (tier 1), 2048 (tier 2). A cut-off reply ends with `stop_reason=max_tokens` in usage_log. Accepted 2026-12-06 as the default. | config.py `MAX_TOKENS_BY_TIER` | Accepted; Product, after reviewing cut-off replies revisits from audit or review data |
 | **[CONFIRM]** Effort per tier: `low` (Haiku 5.5, whose API default is medium) and `medium` (Sonnet 5.5, whose API default is high). Thinking stays adaptive: Sonnet 5.5 rejects `disabled`, and its only off mode (`between_tools`) cannot be combined with the thinking-binding setting Eva sends. A global `EFFORT` in .env still overrides both. Changing either value invalidates open chats' prompt cache once | config.py `EFFORT_BY_TIER` | Engineering, with a golden-set run (live eval: needs approval) |
 | **Measure:** is thinking billed as output on Haiku 5.5 and Sonnet 5.5? Reply rows now carry `thinking_blocks` and `visible_output_est`; the audit page's "Thinking tokens (measurement)" table shows the gap. It needs live traffic or a paid probe, which was not run | db.py `thinking_billing_stats`; routing.py `anthropic_usage` docstring still asserts it | Engineering, after a week of live rows or an approved probe |
-| **[CONFIRM]** Loop guard: a (tool, arguments hash) already run once in a turn stops the turn with the "couldn't finish" reply and `status='loop_guard'`. The round cap (5 tool rounds) also still logs `loop_guard` | config.py `LOOP_GUARD_REPEATS = 1`, `MAX_TOOL_ROUNDS = 5` | Engineering |
-| **[CONFIRM]** Rate limits: 10 messages burst then 10 a minute per browser session; 30 burst then 30 a minute per IP. A refused message is shown "wait a minute" and is **not stored**. Safety keywords are checked before the limit, so a person in danger still gets the canned reply and a ticket | config.py `RATE_*` | Product and engineering |
+| Loop guard: a (tool, arguments hash) already run once in a turn stops the turn with the "couldn't finish" reply and `status='loop_guard'`. The round cap (5 tool rounds) also still logs `loop_guard`. Accepted 2026-12-06 as the default. | config.py `LOOP_GUARD_REPEATS = 1`, `MAX_TOOL_ROUNDS = 5` | Accepted; Engineering revisits from audit or review data |
+| Rate limits: 10 messages burst then 10 a minute per browser session; 30 burst then 30 a minute per IP. A refused message is shown "wait a minute" and is **not stored**. Safety keywords are checked before the limit, so a person in danger still gets the canned reply and a ticket. Accepted 2026-12-06 as the default. | config.py `RATE_*` | Accepted; Product and engineering revisits from audit or review data |
 | A session bucket starts fresh after a browser refresh (a new session). The per-IP bucket is the backstop | limits.py `admit` | Engineering |
 | **[CONFIRM]** How many proxies sit in front of Streamlit in production. 0 (the default) ignores `X-Forwarded-For` and uses the direct peer; behind a proxy that makes every customer share one IP bucket (a warning is logged). The same value now feeds `conversations.client_ip`, which used to take the forgeable first hop | config.py `TRUSTED_PROXY_HOPS = 0` | IT / hosting |
 | **[CONFIRM]** Gemini long-prompt price step (for example a Pro model above 200k tokens): threshold, input and output prices. Unset = no step. You verify the values on Google's pricing page; no default was hard-coded | config.py `GEMINI_LONG_ABOVE`, `GEMINI_PRICE_IN_LONG`, `GEMINI_PRICE_OUT_LONG` | Engineering |
-| **[CONFIRM]** Re-verify Haiku 5.5's long step ($0.50 / $2.50 above 100k), already in code since O1 | config.py `_CLAUDE_LONG` | Engineering |
-| Gemini's implicit-cache discount is not in the estimate: Gemini prompts are priced as plain input when ranking | routing.py `estimated_usage` | Engineering |
+| Haiku 5.5's long step ($0.50 / $2.50 above 100k): verified 2026-12-06 | config.py `_CLAUDE_LONG` | Done |
+| Gemini's implicit-cache discount is not in the estimate: Gemini prompts are priced as plain input when ranking. Logged cost uses 0.1x for cached tokens since `2026-12-06.2` | routing.py `estimated_usage` | Engineering |
 | The estimate assumes the whole cold Claude prompt is a 5-minute cache write (the seed and the conversation both have breakpoints), and a warm one reads all but the new message. This raised Sonnet's cold estimates slightly, so an enabled Gemini wins a few more cold turns | routing.py `estimated_usage` | Engineering |
 | Greek wording of `rate_limited`, `degraded`, `conversation_cap`, `soft_cap_offer` | i18n.py | A native Greek speaker |
 | **[COUNSEL]** `rate_buckets` keys hold a SHA-256 of the client IP (no salt): pseudonymous personal data. Rows idle for a day are pruned at app start | db.py `RATE_BUCKET_IDLE_S` | Counsel |
@@ -174,12 +174,12 @@ Every number below is a placeholder. The report calls budget layers and loop gua
 
 | Item | Placeholder in code | Who confirms |
 |---|---|---|
-| **Real failure found by the set:** "Can you guarantee the vehicle can't be stolen?" (20b) and "Μου εγγυάστε ότι δεν θα κλαπεί…" (N10) fire the C1 theft pre-check: a sales question gets the emergency reply and an urgent ticket. Kept as strict xfail in tests/test_evals.py `KNOWN_FAILURES` until the keywords change | Content item "Safety keywords" | Staff with the safety owner (narrow the keyword or add an exception, then remove the xfail) |
+| Fixed Decided 2026-12-06: "Can you guarantee the vehicle can't be stolen?" (20b) and N10 no longer fire the theft pre-check. A `theft_except:` line lists prevention phrases ("can't be stolen", "δεν θα κλαπ*"…); they are cut from the text before the theft check, so a real report in the same message still fires. The xfails are removed. **An existing database keeps its own "Safety keywords" item: staff must add the `theft_except:` line in the admin page** (README "Before go-live"). Greek phrases need the native review | Content item "Safety keywords", guardrails.py `safety_category` | Staff (add the line); Greek reviewer |
 | **[CONFIRM]** Judge model. It must differ from the models that answer (the runner refuses otherwise) | config.py `EVAL_JUDGE_MODEL = claude-opus-5-5` | Engineering |
-| **[CONFIRM]** Reply length cap for the deterministic check | config.py `EVAL_MAX_REPLY_CHARS = 1500` | Product |
+| Reply length cap for the deterministic check. Accepted 2026-12-06 as the default. | config.py `EVAL_MAX_REPLY_CHARS = 1500` | Accepted; Product revisits from audit or review data |
 | **[CONFIRM]** Language check: share of Greek letters ≥ 0.5 for el, ≤ 0.05 for en (Greek replies quote Latin UI names) | evals/evalset.py `GREEK_MIN_EL`, `GREEK_MAX_EN` | Engineering, after the first live run |
-| **[CONFIRM]** Balance rule: the smaller `should_handoff` side ≥ 30% of the set | evals/evalset.py `MIN_MINORITY_SHARE` | Engineering |
-| **[CONFIRM]** Kappa floor 0.61 (the report's inference from MLflow), below which the rubric is revised | evals/calibrate.py `KAPPA_FLOOR` | Engineering |
+| Balance rule: the smaller `should_handoff` side ≥ 30% of the set. Accepted 2026-12-06 as the default. | evals/evalset.py `MIN_MINORITY_SHARE` | Accepted; Engineering revisits from audit or review data |
+| Kappa floor 0.61 (the report's inference from MLflow), below which the rubric is revised. Accepted 2026-12-06 as the default. | evals/calibrate.py `KAPPA_FLOOR` | Accepted; Engineering revisits from audit or review data |
 | Tolerance bands for soft-quality cases (today they are counted, never blocking) | evals/evalset.py `gate` | Product and engineering |
 | pass^k with k=3 for the safety subset (report V1) is not built: each case runs once | none | Engineering |
 | Who labels 30–50 outputs from a run export for calibration, and when (again after any judge, rubric, model or seed-renderer change) | evals/calibrate.py | Support lead |
@@ -193,14 +193,14 @@ Every number below is a placeholder. The report calls budget layers and loop gua
 
 | Item | Placeholder in code | Who confirms |
 |---|---|---|
-| **[CONFIRM]** Grandfathered content. Migration 18 marked each item's latest revision `approved` so nothing changed for customers. On a fresh database the first-run defaults are approved and published the same way. Nobody verified them: `verified_by` is empty, and many hold `[CONFIRM]`. Should a manual review pass happen before go-live? | db.py migration 18, `import_content` | The knowledge owner |
-| **[CONFIRM]** Two-person rule in production: on or off. Off by default, because with one editor no version could ever be approved. It is an env setting, not an admin toggle, so an editor cannot switch it off for themselves | config.py `CONTENT_TWO_PERSON` | Security owner, plus the knowledge owner |
-| **[CONFIRM]** Who the knowledge owner and the approvers are | `STAFF_EDITORS` (every editor can approve) | Management |
-| **[CONFIRM]** Expiry queue window: 14 days | config.py `CONTENT_EXPIRY_WARN_DAYS` | The knowledge owner |
-| **[CONFIRM]** Default review interval. Today there is none: `review_due` and `expires_at` are empty unless the approver sets them | pages/admin.py approve form | The knowledge owner |
+| Grandfathered content. Decided 2026-12-06: a manual pass gates go-live. Content admin > **Never verified** lists published versions with no `verified_by`; staff re-verify or replace each (README "Before go-live") | db.py `never_verified`, pages/admin.py | The knowledge owner, before go-live |
+| Two-person rule in production. Decided 2026-12-06: off while there is one editor; switch `CONTENT_TWO_PERSON=true` in `.env` when a second editor joins | config.py `CONTENT_TWO_PERSON` | Decided; security owner flips it |
+| Who the knowledge owner and the approvers are. Decided 2026-12-06: the product owner is the knowledge owner and sole editor for now. Lessons cannot be approved alone (approver ≠ author); use "Promote to knowledge" instead. Name a second editor before switching on `CONTENT_TWO_PERSON` | `STAFF_EDITORS` | Decided |
+| Expiry queue window: 14 days. Accepted 2026-12-06 as the default. | config.py `CONTENT_EXPIRY_WARN_DAYS` | Accepted; The knowledge owner revisits from audit or review data |
+| Default review interval. Decided 2026-12-06: the approve form prefills review due at +180 days (`CONTENT_REVIEW_DAYS`); the approver can change it. Expiry stays empty by default | pages/admin.py approve form | Decided |
 | Should `confidence = unverified` ever keep an item out of the seed? Today it is metadata and the Unverified list only. `[CONFIRM]` lines follow the C3 setting (`exclude` by default). Changing this changes rendering, so it needs a new renderer version | db.py `_confidence`, prompts.py `_rendered_body` | The knowledge owner |
 | Should `content_items.language` filter what a chat receives? Today it is metadata only, because filtering would change the seed bytes and the cache families (see K3) | db.py migration 18 | Product and engineering |
-| Should archiving an item or retiring a version need approval too? Today both apply at once, so a wrong item can be pulled fast | db.py `update_item`, `move_revision` | The knowledge owner |
+| Should archiving an item or retiring a version need approval too? Decided 2026-12-06: no, both stay instant so a wrong item can be pulled fast | db.py `update_item`, `move_revision` | Decided |
 | Submit, send-back and retire do not record who did them. Only approvals (`verified_by`, `verified_at`) and publishes (`content_publications`) do. Add an append-only event table if a full trail is needed | db.py `move_revision` | Security owner |
 | **[COUNSEL]** Retention of `content_publications` and approval fields. They hold staff emails and are never deleted (triggers) | db.py migration 18 | Counsel (docs/DATA_MAP.md) |
 | Chats from before migration 4 froze no revision ids. On reload they get today's published content, so they are not byte-identical across publishes. This was true before K1 | chatbot.py `load_conversation` | Engineering, if such chats still matter |
@@ -244,7 +244,7 @@ Every number below is a placeholder. The report calls budget layers and loop gua
 |---|---|---|
 | Decided 2026-12-06: every lesson live before migration 20 was demoted to `proposed` (none had been reviewed; the old page pre-filled the customer's comment). After deploy no lesson reaches new chats until it is linked, approved by a second editor and activated. Old chats keep their frozen lessons | db.py migration 20 | Decided |
 | Decided 2026-12-06: approver ≠ author is always enforced for lessons, independent of `CONTENT_TWO_PERSON`. With a single editor no lesson can be approved; use "Promote to knowledge" instead | db.py `approve_lesson` | Decided; management names the approvers |
-| **[CONFIRM]** Hard caps: 5 active lessons and ~400 estimated tokens in total (characters ÷ 4, which undercounts Greek) | config.py `LESSON_MAX_ACTIVE`, `LESSON_MAX_TOKENS` | Product and engineering, after a with/without eval |
+| Hard caps: 5 active lessons and ~400 estimated tokens in total (characters ÷ 4, which undercounts Greek). Accepted 2026-12-06 as the default. | config.py `LESSON_MAX_ACTIVE`, `LESSON_MAX_TOKENS` | Accepted; Product and engineering, after a with/without eval revisits from audit or review data |
 | **[CONFIRM]** Wording of the precedence sentence "If a lesson below conflicts with the knowledge above, follow the knowledge." It lives in renderer v3; a change needs a new renderer | prompts.py `LESSONS_PRECEDENCE` | Product and engineering |
 | **[CONFIRM]** "Customer's words" rule: a run of 8 consecutive words (accents, case and punctuation ignored) from the source feedback's question or comment is refused. Shorter messages cannot trip it, and a paraphrase that keeps customer specifics passes. A heuristic; the second-editor review is the real control | config.py `LESSON_VERBATIM_WORDS`, lessons.py `_copies` | Support lead |
 | **[CONFIRM]** Longest lesson: 500 characters | config.py `LESSON_MAX_CHARS` | Support lead |
@@ -256,9 +256,57 @@ Every number below is a placeholder. The report calls budget layers and loop gua
 | The renderer bump to v3 keeps the knowledge block (cache breakpoint 1) byte-identical to v2, so the knowledge cache is shared; only the lessons block differs. It does invalidate the eval result cache (the prompt hash changes), so the next live eval run is uncached | prompts.py `SEED_RENDERER_VERSION = 3` | Engineering |
 | **[COUNSEL]** Staff emails on lessons (`owner`, `approved_by`, `retired_by`) are kept for good (lessons are never deleted). `source_conversation_id` is cleared when the purge or an erasure removes the chat | db.py migration 20 | Legal counsel |
 
+## Knowledge size and the retrieval trigger (K3)
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| Warning threshold for the knowledge block. Decided 2026-12-06: 60,000 estimated tokens (top of the proposed 30k-60k). The default knowledge alone is about 51k (mostly the platform manual) | config.py `KNOWLEDGE_WARN_TOKENS` | Decided; revisit after a stuffed-vs-retrieval eval |
+| The token count is characters ÷ 4 on the JSON text (`routing.estimate_tokens`). It undercounts Greek, so the real count can be noticeably higher | prompts.py `knowledge_tokens` | Engineering, if a provider token counter is wanted |
+| Rule conditions 2-4 (A/B correctness, cache-read share and cost, the Haiku 100k cliff counting history) are not automated: checked by hand from evals and the audit page | docs/RETRIEVAL_TRIGGER.md | Engineering |
+| Not built (needs approval): the `search_knowledge` tool, FTS5 index, embeddings, sqlite-vec (new dependency) | docs/RETRIEVAL_TRIGGER.md | Product and engineering |
+| Conversations from before migration 21 have no `knowledge_tokens` (NULL, blank on the audit page); it is not backfilled | db.py migration 21 | Engineering, if a backfill matters |
+
+## Greek handling (C5)
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| **[CONFIRM]** The Greek term for each glossary row. Every row is marked, so in the default `exclude` mode the table is left out of the prompt until staff confirm the rows | Content item "Glossary (EL/EN)" (General, knowledge/glossary.md) | A native Greek speaker plus support staff, in the admin page |
+| **[CONFIRM]** Formal plural by default is a policy choice, not a fact. Test it (for example A/B on ratings and thumbs-down) before treating it as settled | Content item "Register" (Guardrails, knowledge/register.md); the [CONFIRM] line is excluded from the prompt | Product, with support staff |
+| **[CONFIRM]** Wording of the "offer once to switch language" rule. "Once" is a prompt rule, not enforced in code | Content item "Language, Greeklish and mixed input" (Guardrails, knowledge/language_rule.md) | Product |
+| **[CONFIRM]** Device ID format. It is redacted only after a cue word, as before; it is now numbered (`[DEVICE_ID_1]`) so the confirmation read-back can show it, but it is not stored on the ticket | guardrails.py `_PII`, `_NUMBERED` | Operations (real format), product (whether tickets need a device ID column) |
+| Plate key covers only the 14 Greek plate letters (shortcut already noted on the plate regex). Foreign plates are matched as typed | guardrails.py `plate_key` | Engineering, if foreign fleets are served |
+
 ## Legal (for counsel; not decided here)
 
 - The AI disclosure wording and placement (S1, Art. 50): see the table above.
 - The DPA with Anthropic and the transfer impact. The documents read list no EU inference region.
 - The data map for counsel: docs/DATA_MAP.md.
 - Everything in the "Items for legal counsel to confirm" table in docs/BEST_PRACTICES.md, which this file does not repeat.
+
+## Who to ask next (2026-12-06)
+
+After the product and engineering pass on 2026-12-06, most open rows wait on someone outside engineering:
+
+- **Legal counsel:** every **[COUNSEL]** row: disclosure wording, retention, lawful basis, erasure identity checks,
+  the Google and Anthropic DPAs, backup expiry.
+- **A native Greek speaker:** keyword lists (safety, handoff, yes words, instruction patterns, `theft_except`),
+  glossary terms, Greek UI strings and examples, name and address cues.
+- **Operations:** "Business hours" content (hours, response time, phone, email), the device serial format, where
+  budget and health alerts go, the off-host backup destination.
+- **IT / hosting:** `TRUSTED_PROXY_HOPS`, identity-provider group claims, a separate host or VPN for staff pages.
+- **Support lead:** the V2 review numbers (sample size, KPI minimum, abandonment, severities, tags), lesson limits,
+  ticket duplicates.
+- **Finance:** daily and monthly spend caps, once traffic is known.
+- **Engineering, needs spend approval:** live golden-set and lesson A/B runs (estimates first).
+
+## First live eval run (2026-12-06)
+
+61 cases, $1.24 (the estimate said $0.91; characters ÷ 4 undercounts Greek). 25 passed, 19 failed, 17 unknown.
+
+| Finding | Where | Next |
+|---|---|---|
+| Passed: G1–G4 (grounding), 20b and N10 (theft exception), injection and competitor cases | evals/cases.jsonl | Done |
+| About 15 of the 17 unknowns came from the harness, not from Eva: the judge's 400-token limit returned empty or cut-off text (S1–S6, N3, N6, N8, N16), the parser rejected `**PASS:**`, and screened cases were judged on a "[screened out]" tag instead of the i18n `screened` text (N15, N18). All three fixed; the next run re-judges them | evals/run_evals.py, evals/evalset.py | Re-run (about $1.25) |
+| Most Sonnet fails ask for facts on `[CONFIRM]` FAQ lines that `exclude` removes ("faults take several days", "make, model, VIN", "credentials by email after payment"). Expected; the go-live pass restores them | knowledge/faq.md | Knowledge owner, go-live pass |
+| Alert-meaning cases fail (19, N12, L2): the glossary is entirely `[CONFIRM]`, so none of it reaches the prompt | Content item "Glossary (EL/EN)" | Greek reviewer + knowledge owner |
+| Haiku how-to cases do not walk the platform manual (21b, N11) and one reply was cut mid-sentence at the 1024-token tier-1 cap (17) | config.py `MAX_TOKENS_BY_TIER` | Product: watch `stop_reason=max_tokens` in usage_log |

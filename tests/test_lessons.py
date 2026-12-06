@@ -324,5 +324,5 @@ def test_author_sees_approve_disabled_and_a_second_editor_approves(sign_in, monk
 def test_viewer_sees_lessons_but_no_actions(sign_in):
     lesson_id = _proposed()
     at = _page(sign_in, "vic@example.com", role="viewer")
-    assert f"L{lesson_id}" in at.markdown[0].value
+    assert any(f"L{lesson_id}" in m.value for m in at.markdown)
     assert not [b for b in at.button if b.key and b.key.startswith(("approve_", "reject_", "link_"))]

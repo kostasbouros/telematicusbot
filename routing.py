@@ -155,7 +155,7 @@ def anthropic_usage(usage):
             "estimated": False}
 
 
-CACHE_WRITE_1H = 2.0  # [CONFIRM] docs/OPEN_ITEMS.md: Anthropic's 1-hour cache write multiplier for the 5.5 family
+CACHE_WRITE_1H = 2.0  # Anthropic's 1-hour cache write: 2x base input (pricing page, checked 2026-12-06)
 MODIFIERS = {"batch": 0.5}  # multiplies the whole call when usage[name] is true; nothing batches today
 
 

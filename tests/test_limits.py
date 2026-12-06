@@ -224,3 +224,13 @@ def test_client_ip_trusts_only_proxy_set_entries(hops, forwarded, expected):
 
 def test_client_ip_without_a_direct_peer():
     assert limits.client_ip({}, None, 0) is None
+
+
+@pytest.mark.parametrize("env, expected", [(None, (0.25, 1.0)), ("", (0.25, 1.0)), ("0", (None, None)),
+                                           ("0.40", (0.40, 0.40))])
+def test_conversation_cap_defaults_and_zero_switches_off(monkeypatch, env, expected):
+    """Decided 2026-12-06: $0.25 soft / $1.00 hard unless .env says otherwise; empty = default, 0 = off."""
+    for name in ("CONVERSATION_SOFT_CAP_USD", "CONVERSATION_HARD_CAP_USD"):
+        monkeypatch.delenv(name, raising=False) if env is None else monkeypatch.setenv(name, env)
+    caps = (config._usd("CONVERSATION_SOFT_CAP_USD", "0.25"), config._usd("CONVERSATION_HARD_CAP_USD", "1.00"))
+    assert caps == expected

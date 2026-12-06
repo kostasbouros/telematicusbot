@@ -26,12 +26,12 @@ import logs
 import providers
 import routing
 import tools
-from guardrails import (_norm, filter_competitors, handoff_category, is_unresolved, known_tokens, output_flags,
+from guardrails import (ECHOED, _norm, filter_competitors, handoff_category, is_unresolved, known_tokens, output_flags,
                         parse_safety_keywords, redact_pii, safety_category, screen_input, source_ids,
                         strip_confirm_stream, strip_markers, ungrounded_figures, unmask)
 from i18n import TEXT
 from prompts import (LANGUAGES, PROTECTED_CATEGORIES, SEED_RENDERER_VERSION, business_hours_line, identity,
-                     safety_keywords, seed_messages, seed_text)
+                     knowledge_tokens, safety_keywords, seed_messages, seed_text)
 
 NO_SOURCE = "no source cited"  # K4: grounding flag for a v2+ reply that named no knowledge entry
 # Lets the API drop (not reject) a replayed thinking block whose history changed, e.g. after a
@@ -69,8 +69,9 @@ NOT_FROM_CUSTOMER = ("The {field} must be exactly what the customer typed in thi
 TICKET_MESSAGE = "Give the customer this request number. A person will follow up."
 TICKET_CAP = ("This chat already has the most requests allowed ({numbers}). Do not open another. Tell the customer "
               "a colleague will follow up on the open request, and that they can also use the Talk to a person button.")
-CONFIRM_FIRST = ("Not submitted yet. Read back the request type, plate, short summary and contact phone to the "
-                 "customer and ask them to reply yes to submit. Call the tool again after they confirm.")
+CONFIRM_FIRST = ("Not submitted yet. Read back the request type, plate, device ID (if the customer gave one), short "
+                 "summary and contact phone to the customer and ask them to reply yes to submit. Call the tool again "
+                 "after they confirm.")
 
 
 log = logging.getLogger(__name__)
@@ -202,6 +203,7 @@ class ChatBot:
         self.ss.content_revision_ids = [c["revision_id"] for c in content]
         self.ss.seed_renderer_version = SEED_RENDERER_VERSION
         self.ss.messages = seed_messages(content, [lesson["text"] for lesson in lessons], SEED_RENDERER_VERSION)
+        self.ss.knowledge_tokens = knowledge_tokens(self.ss.messages)  # K3, stored when the chat row is created
         self.ss.display = []
         self.ss.conversation_id = None
         self.ss.handoff_ticket = None
@@ -272,7 +274,9 @@ class ChatBot:
                 title[:60], self.ss.lesson_ids, self.ss.content_revision_ids, self.ss.lang,
                 getattr(self.ss, "client_ip", None), getattr(self.ss, "user_agent", None),
                 getattr(self.ss, "disclosure_shown_at", None),  # set by app.py when the AI notice renders
-                getattr(self.ss, "publication_id", None), getattr(self.ss, "seed_renderer_version", 1))
+                getattr(self.ss, "publication_id", None), getattr(self.ss, "seed_renderer_version", 1),
+                getattr(self.ss, "knowledge_tokens", None))
+            log.info("knowledge block", extra={"knowledge_tokens": getattr(self.ss, "knowledge_tokens", None)})
             self.ss.session_conversation_ids.append(self.ss.conversation_id)
         return self.ss.conversation_id
 
@@ -514,7 +518,7 @@ class ChatBot:
           Once a tool ran, the turn stays on that model (a retry continues from the stored tool results).
         - After the first word of a round, nothing is retried or switched: the caller stores the partial reply.
         - Candidates whose circuit is open or whose provider is disabled are skipped."""
-        error = None
+        error, tried = None, None  # tried: the last candidate actually called (skipped ones are not a fallback source)
         for number, candidate in enumerate(candidates):
             provider = config.MODELS.get(candidate, {}).get("provider", "anthropic")
             key = (provider, candidate)
@@ -527,9 +531,10 @@ class ChatBot:
                 if self._breaker.disabled(provider) or not self._breaker.allow(key):
                     self.reason += f" {candidate} skipped (circuit open or {provider} disabled)."
                     break
-                if number and attempt == 0:
-                    self._escalated_from = candidates[number - 1]
+                if attempt == 0 and tried:
+                    self._escalated_from = tried
                     self.reason += f" Fell back to {candidate}."
+                tried = candidate
                 self.last_model = candidate
                 try:
                     yield from self._shown_stream(self._run_turn(candidate, deadline), protected)
@@ -611,7 +616,13 @@ class ChatBot:
         # C3: figures with no source are flagged next to the message for staff review; the stored text is unchanged.
         tool_results = [b["content"] for m in turn if isinstance(m["content"], list) for b in m["content"]
                         if isinstance(b, dict) and b.get("type") == "tool_result"]
-        flags = ungrounded_figures(reply, [seed_text(self.ss.messages[0]), *tool_results])
+        sources = [seed_text(self.ss.messages[0]), *tool_results]
+        flags = ungrounded_figures(reply, sources)
+        # A figure the customer said in this chat is still flagged ("my plan includes 2 years" -> "yes, 2 years" is
+        # the risk), but labelled ECHOED so staff can tell "you paid €50" noise from an invented figure.
+        customer = [_text_of(m["content"]) for m in self.ss.messages[1:] if m["role"] == "user"]
+        said = set(flags) - set(ungrounded_figures(reply, sources + customer))
+        flags = [ECHOED + f if f in said else f for f in flags]
         # K4: the frozen revision ids the reply named; an unknown id is dropped. v2+ replies with none go to review.
         frozen = set(getattr(self.ss, "content_revision_ids", []))
         sources = [i for i in dict.fromkeys(source_ids(reply)) if i in frozen]

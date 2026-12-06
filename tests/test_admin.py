@@ -22,30 +22,78 @@ def _category_id(name):
     return next(c["id"] for c in db.list_categories() if c["name"] == name)
 
 
-def test_password_mode_needs_the_password(monkeypatch):
-    monkeypatch.setattr(config, "STAFF_AUTH", "password")
-    monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
-    at = AppTest.from_file(PAGE).run(timeout=30)
-    at.text_input[0].set_value("wrong").run(timeout=30)
-    assert at.error and not at.tabs
+PASSWORD = "correct horse battery"
 
 
-@pytest.mark.parametrize("dev_online, editors, can_edit", [
-    (False, {"ana@example.com"}, False),
-    (True, {"ana@example.com"}, True),
-    (True, {"ana@example.com", "bob@example.com"}, False),  # no single person to attribute saves to
-])
-def test_password_mode_edits_only_with_dev_online_and_one_editor(monkeypatch, dev_online, editors, can_edit):
+def _password_mode(monkeypatch, **lists):
     import staff
     monkeypatch.setattr(config, "STAFF_AUTH", "password")
-    monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
-    monkeypatch.setattr(config, "DEV_ONLINE", dev_online)
-    monkeypatch.setattr(config, "STAFF_EDITORS", editors)
+    monkeypatch.setattr(config, "STAFF_PASSWORD_HASHES", {"ana@example.com": staff.hash_password(PASSWORD)})
+    for name, emails in lists.items():
+        monkeypatch.setattr(config, name, emails)
+
+
+def _sign_in_with(at, username, password):
+    at.text_input[0].set_value(username)
+    at.text_input[1].set_value(password)
+    next(b for b in at.button if b.label == "Sign in").click().run(timeout=30)
+    return at
+
+
+def test_password_mode_asks_for_username_and_password(monkeypatch):
+    _password_mode(monkeypatch, STAFF_EDITORS={"ana@example.com"})
     at = AppTest.from_file(PAGE).run(timeout=30)
-    at.text_input[0].set_value("s3cret").run(timeout=30)
+    assert [t.label for t in at.text_input] == ["Username", "Password"] and not at.tabs
+    _sign_in_with(at, "ana@example.com", "wrong password")
+    assert any("Wrong username or password" in e.value for e in at.error) and not at.tabs
+    _sign_in_with(at, "bob@example.com", PASSWORD)  # no hash for bob: same message, no hint which part was wrong
+    assert any("Wrong username or password" in e.value for e in at.error) and not at.tabs
+
+
+@pytest.mark.parametrize("lists, can_edit", [
+    ({"STAFF_EDITORS": {"ana@example.com"}}, True),
+    ({"STAFF_ADMINS": {"ana@example.com"}}, True),
+    ({"STAFF_VIEWERS": {"ana@example.com"}}, False),
+])
+def test_password_mode_role_comes_from_the_allowlists_and_changes_are_attributed(monkeypatch, lists, can_edit):
+    import staff
+    _password_mode(monkeypatch, **lists)
+    at = _sign_in_with(AppTest.from_file(PAGE).run(timeout=30), " Ana@Example.com ", PASSWORD)
     assert not at.exception and at.tabs
     assert any(b.label == "Add category" for b in at.button) == can_edit
-    assert staff.staff_email() == ("ana@example.com" if can_edit else None)
+    assert at.session_state.staff_user == "ana@example.com"
+    assert any("Signed in as" in c.value for c in at.caption)
+
+
+def test_password_mode_without_an_allowlist_entry_or_hashes_stays_closed(monkeypatch):
+    _password_mode(monkeypatch)  # a hash but in no allowlist
+    at = _sign_in_with(AppTest.from_file(PAGE).run(timeout=30), "ana@example.com", PASSWORD)
+    assert at.error and not at.tabs
+    monkeypatch.setattr(config, "STAFF_PASSWORD_HASHES", {})
+    assert "hash-password" in AppTest.from_file(PAGE).run(timeout=30).info[0].value
+
+
+def test_password_mode_limits_attempts_per_username(monkeypatch):
+    import staff
+    _password_mode(monkeypatch, STAFF_EDITORS={"ana@example.com"})
+    at = AppTest.from_file(PAGE).run(timeout=30)
+    for _ in range(staff.LOGIN_ATTEMPTS):
+        _sign_in_with(at, "ana@example.com", "wrong password")
+    _sign_in_with(at, "ana@example.com", PASSWORD)  # even the right password waits
+    assert any("Too many sign-in attempts" in e.value for e in at.error) and not at.tabs
+
+
+def test_password_hashes_never_match_a_malformed_or_missing_entry(monkeypatch):
+    import staff
+    digest = staff.hash_password(PASSWORD)
+    assert digest.startswith("scrypt$") and PASSWORD not in digest and digest != staff.hash_password(PASSWORD)
+    monkeypatch.setattr(config, "STAFF_PASSWORD_HASHES", {"ana@example.com": digest, "bob@example.com": "garbage"})
+    assert staff.check_password("ana@example.com", PASSWORD)
+    assert not staff.check_password("ana@example.com", "nope")
+    assert not staff.check_password("bob@example.com", PASSWORD)
+    assert not staff.check_password("eve@example.com", PASSWORD)
+    assert config._password_hashes("A@x.com=scrypt$aa$bb, b@x.com=scrypt$cc$dd") == {
+        "a@x.com": "scrypt$aa$bb", "b@x.com": "scrypt$cc$dd"}
 
 
 def test_add_category_and_item(monkeypatch, sign_in):
@@ -64,6 +112,18 @@ def test_add_category_and_item(monkeypatch, sign_in):
     added = next(i for i in db.list_items(_category_id("Products")) if i["title"] == "Tracker X1")
     assert added["status"] == "draft" and added["author"] == "ana@example.com"
     assert not any(c["title"] == "Tracker X1" for c in db.current_content())  # K1: live only after publish
+
+
+def test_knowledge_block_over_threshold_warns_staff(monkeypatch, sign_in):
+    """K3: a synthetic large published block raises the admin warning; below the threshold there is none."""
+    monkeypatch.setattr(config, "KNOWLEDGE_WARN_TOKENS", 100_000)  # the default content alone is ~51k
+    at = _logged_in(sign_in)
+    assert not any("warning threshold" in w.value for w in at.warning)
+    item = db.create_item(_category_id("FAQ"), "Synthetic bulk", "lorem ipsum " * (config.KNOWLEDGE_WARN_TOKENS // 2))
+    go_live(item)
+    at = _logged_in(sign_in)
+    assert any("warning threshold" in w.value for w in at.warning)
+    assert any(m.label == "Knowledge block" for m in at.metric)
 
 
 def test_edit_adds_revision_and_archive_hides_item(monkeypatch, sign_in):
@@ -101,6 +161,20 @@ def test_feedback_page_lists_unsupported_figures_until_reviewed(monkeypatch, sig
     assert not at.exception and db.list_grounding_flags() == []
 
 
+def test_feedback_page_labels_echoed_figures_and_can_hide_echo_only_rows(monkeypatch, sign_in):
+    cid = db.create_conversation("t")
+    db.append_messages(cid, [{"role": "assistant", "content": [{"type": "text", "text": "You paid €50."}]}],
+                       grounding_flags=["echoed: €50"])
+    db.append_messages(cid, [{"role": "assistant", "content": [{"type": "text", "text": "€50 now, €70 later."}]}],
+                       grounding_flags=["echoed: €50", "€70"])
+    at = _logged_in(sign_in, FEEDBACK)
+    assert any(m.value == "**The customer said it:** €50" for m in at.markdown)
+    assert sum("You paid €50." in t.value for t in at.text) == 1  # shown by default: echoes can hide a G3 claim
+    at.checkbox(key="hide_echo_only").check().run(timeout=30)
+    assert not any("You paid €50." in t.value for t in at.text)
+    assert any("€70 later." in t.value for t in at.text)  # a row with an invented figure always stays
+
+
 AUDIT = str(Path(__file__).parent.parent / "pages" / "audit.py")
 
 
@@ -119,6 +193,51 @@ def test_audit_page_shows_usage_and_transcript(monkeypatch, sign_in):
     assert not at.exception
     assert any("Checking." in m.value for m in at.markdown)
     assert any("claude-haiku-5-5" in c.value and "UTC" in c.value for c in at.caption)
+
+
+def test_audit_page_reliability_counts_errors_and_retries(monkeypatch, sign_in):
+    base = {"conversation_id": None, "message_id": None, "provider": "anthropic", "model": "claude-haiku-5-5",
+            "purpose": "reply", "input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 300,
+            "cache_write_tokens": 0, "cost_usd": 0.001, "estimated": False}
+    zero = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}  # failed calls log _NO_USAGE
+    sonnet = base | zero | {"model": "claude-sonnet-5-5"}
+    db.record_usage([
+        # t1 (haiku): screen, a failed reply, an automatic retry that asks for a tool (no text), then the text round
+        base | zero | {"purpose": "screen", "turn_id": "t1", "status": "ok", "attempt_no": 1, "total_ms": 50},
+        base | zero | {"turn_id": "t1", "status": "error", "attempt_no": 2, "total_ms": 2000},
+        base | {"turn_id": "t1", "status": "ok", "attempt_no": 3, "total_ms": 1000, "stop_reason": "tool_use",
+                "cache_write_tokens": 400},
+        base | {"turn_id": "t1", "status": "ok", "attempt_no": 4, "ttft_ms": 300, "total_ms": 800},
+        # t2: haiku fails, sonnet takes over and answers
+        base | zero | {"turn_id": "t2", "status": "error", "attempt_no": 1, "total_ms": 500},
+        sonnet | {"turn_id": "t2", "status": "ok", "attempt_no": 2, "ttft_ms": 200, "total_ms": 700,
+                  "escalated_from": "claude-haiku-5-5"},
+        # t3: the customer's retry button, answered by sonnet
+        sonnet | {"turn_id": "t3", "status": "ok", "attempt_no": 1, "ttft_ms": 100, "total_ms": 400,
+                  "reason": "Manual retry. Routed to claude-sonnet-5-5."},
+        # t4: haiku fails, sonnet is tried as a fallback but the customer leaves: not a takeover, no answered turn
+        base | zero | {"turn_id": "t4", "status": "error", "attempt_no": 1, "total_ms": 300},
+        sonnet | {"turn_id": "t4", "status": "cancelled", "attempt_no": 2, "escalated_from": "claude-haiku-5-5"},
+        # t5: haiku fails, sonnet's tool round is ok but its text round ends partial: no fallback, no answered turn
+        base | zero | {"turn_id": "t5", "status": "error", "attempt_no": 1, "total_ms": 300},
+        sonnet | {"turn_id": "t5", "status": "ok", "attempt_no": 2, "stop_reason": "tool_use", "total_ms": 500,
+                  "escalated_from": "claude-haiku-5-5"},
+        sonnet | zero | {"turn_id": "t5", "status": "partial", "attempt_no": 3, "total_ms": 200,
+                         "escalated_from": "claude-haiku-5-5"}])
+    at = _logged_in(sign_in, AUDIT)
+    assert not at.exception
+    table = next(d.value for d in at.dataframe if "Retries" in d.value.columns).set_index("Model")
+    haiku, son = table.loc["claude-haiku-5-5"], table.loc["claude-sonnet-5-5"]
+    assert (haiku["Calls"], haiku["Errors"], haiku["Retries"], haiku["Manual retries"]) == (7, 4, 1, 0)
+    assert (haiku["Fallback turns"], haiku["Answered turns"]) == (0, 1)
+    # t1 as the customer felt it: TTFT = 2000 + 1000 + 300, total = 2000 + 1000 + 800
+    assert (haiku["Median TTFT ms (turn)"], haiku["p95 turn ms"]) == (3300, 3800)
+    assert haiku["Cache-read share"] == "50%"  # 300 + 300 read of (100+300+400) + (100+300) prompt tokens
+    assert (son["Calls"], son["Errors"], son["Partial"], son["Cancelled"], son["Retries"], son["Manual retries"]) == (
+        5, 0, 1, 1, 0, 1)
+    assert (son["Fallback turns"], son["Answered turns"]) == (1, 2)  # t5's escalated tool round is not a takeover
+    # t2 (500 + 200 TTFT, 1200 total) and t3 (100, 400); inclusive p95 of [1200, 400] = 1160
+    assert (son["Median TTFT ms (turn)"], son["p95 turn ms"]) == (400, 1160)
 
 
 def test_upload_box_is_on_the_content_tab(monkeypatch, sign_in):  # AppTest cannot drive file_uploader

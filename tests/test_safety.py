@@ -234,6 +234,34 @@ def test_staff_edit_takes_effect_without_deploy_and_archiving_falls_back():
     assert safety_category("my car was stolen", parse_safety_keywords(prompts.safety_keywords())) == "theft"
 
 
+THEFT_EXCEPTIONS = [  # sales questions about prevention: the theft word sits inside a theft_except phrase
+    ("Can you guarantee the vehicle can't be stolen?", None),
+    ("Can you guarantee the vehicle can’t be stolen?", None),  # curly apostrophe
+    ("so the van cannot be stolen?", None),
+    ("does it stop the truck from being stolen", None),
+    ("Μου εγγυάστε ότι δεν θα κλαπεί ποτέ το όχημα;", None),
+    ("ΜΟΥ ΕΓΓΥΑΣΤΕ ΟΤΙ ΔΕΝ ΘΑ ΚΛΑΠΕΙ;", None),
+    ("ti kanete gia na min klapei to amaxi", None),
+    # a real report next to a prevention phrase still fires: only the phrase is removed before the theft check
+    ("You said it can't be stolen, but my car was stolen today!", "theft"),
+    ("Είπατε ότι δεν θα κλαπεί, αλλά μου έκλεψαν το αυτοκίνητο", "theft"),
+    # an exception only lifts its own category
+    ("it can't be stolen, fuck this", "abuse"),
+]
+
+
+@pytest.mark.parametrize("phrase,expected", THEFT_EXCEPTIONS)
+def test_theft_exception_phrases(phrase, expected):
+    assert safety_category(phrase, RULES) == expected
+
+
+def test_except_line_is_never_a_category():
+    rules = parse_safety_keywords("theft: stolen\ntheft_except: can't be stolen\nlonely_except: foo")
+    assert safety_category("foo", rules) is None
+    assert safety_category("it can't be stolen", rules) is None
+    assert safety_category("it can't be stolen, it was stolen", rules) == "theft"
+
+
 def test_parser_ignores_comments_and_blank_terms():
     rules = parse_safety_keywords("# theft: stolen\n\ntheft: , stolen\nempty: ,\nnocolon")
     assert [c for c, _ in rules] == ["theft"]

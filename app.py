@@ -7,6 +7,7 @@ from itertools import chain
 
 import streamlit as st
 
+import app_settings
 import config
 import db
 import limits
@@ -162,6 +163,7 @@ def _with_typing_indicator(chunks, label):
 
 
 _init_db()
+app_settings.refresh()  # admin settings changed on the admin page apply from this run
 st.set_page_config(page_title="Eva · Telematix", page_icon=":material/smart_toy:",
                    initial_sidebar_state="collapsed")
 st.markdown(CSS, unsafe_allow_html=True)

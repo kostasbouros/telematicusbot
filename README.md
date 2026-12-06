@@ -60,7 +60,8 @@ Checked before any model call, after the safety keywords (`ChatBot.gate`):
   model answers, the message is stored (hidden), the customer gets a static reply with the business hours, and
   one ticket per chat is opened (`ai_unavailable`).
 - **Per conversation**: above `CONVERSATION_SOFT_CAP_USD` only tier-1 models answer and the chat offers a
-  person; above `CONVERSATION_HARD_CAP_USD` no model answers.
+  person; above `CONVERSATION_HARD_CAP_USD` no model answers. Defaults $0.25 and $1.00; set either to 0 to
+  switch it off.
 - **Loop guard**: a tool call repeated with identical arguments in one turn is not run; the turn ends with
   "couldn't finish" and `status='loop_guard'`.
 
@@ -130,35 +131,68 @@ python evals/lesson_ab.py --lesson-id 7 --yes                 # live: two full r
 ```
 
 ## Staff sign-in
-The staff pages (`/admin`, `/audit`, `/feedback`) use Streamlit's OIDC sign-in (`st.login`) against the company
+The staff pages (`/admin`, `/audit`, `/feedback`, `/review`, `/lessons`) use Streamlit's OIDC sign-in (`st.login`) against the company
 identity provider. Configure it in two places:
 - `.streamlit/secrets.toml` (git-ignored, or the app's Secrets on Streamlit Cloud), section `[auth]` with the keys
   `redirect_uri` (`https://<your-app>/oauth2callback`), `cookie_secret` (a long random string), `client_id`,
   `client_secret` and `server_metadata_url` (the provider's `.well-known/openid-configuration` URL). Register the
   same redirect URI with the provider.
-- `.env`: `STAFF_EDITORS` and `STAFF_VIEWERS` (email allowlists) and `STAFF_IDLE_MINUTES`.
+- `.env`: `STAFF_ADMINS`, `STAFF_EDITORS` and `STAFF_VIEWERS` (email allowlists) and `STAFF_IDLE_MINUTES`.
 
 The allowlist is checked on every page run, so removing an email takes effect on that person's next click. After
 `STAFF_IDLE_MINUTES` without a click on a staff page the person is signed out, even in a new tab (Streamlit's own
 login cookie lasts 30 days). Viewers can read everything but change nothing; editors can also edit content,
 propose, approve, activate or retire lessons and mark reviews done. Every content revision records the editor's email. If `[auth]` is
-missing, the pages say so and stay closed. For local development only, `STAFF_AUTH=password` uses
-`STAFF_PASSWORD` instead: read-only, and nothing is attributed. With `DEV_ONLINE=true` and exactly one email in
-`STAFF_EDITORS`, the password gives full editor rights and every change is recorded under that email (for example,
-on Streamlit Cloud before OIDC is set up):
+missing, the pages say so and stay closed.
+
+**Password sign-in** (`STAFF_AUTH=password`, when there is no identity provider): each person signs in with a
+username (their work email) and their own password. The role still comes from `STAFF_ADMINS`, `STAFF_EDITORS` or
+`STAFF_VIEWERS`, and every change is recorded under that email. Passwords are never stored, only scrypt hashes in
+`.env`. To add someone, run `python ops.py hash-password` (asks for the email and the password, at least 12
+characters, without echoing it) and add the printed line to `STAFF_PASSWORD_HASHES`, comma-separated, then restart:
 
 ```
 STAFF_AUTH=password
-STAFF_PASSWORD=<a long random password>
-DEV_ONLINE=true
-STAFF_EDITORS=editor@example.com
+STAFF_EDITORS=ana@example.com
+STAFF_ADMINS=ana@example.com
+STAFF_PASSWORD_HASHES=ana@example.com=scrypt$<salt>$<hash>,bob@example.com=scrypt$<salt>$<hash>
 ```
 
-Anyone who has the password acts as that editor, so switch to `oidc` before more people need access.
+After 5 wrong attempts a username waits 15 minutes. A wrong username and a wrong password get the same message. The
+idle timeout and the allowlist check apply as with OIDC; **Sign out** is at the top of every staff page.
 
 A content save that looks like instructions to Eva ("ignore previous instructions", role statements such as
 `system:`, prompt tags, or a link to a website no current content mentions) is held back. The editor sees what was
 flagged and a diff, and must tick an acknowledgement before it is saved; the flags are kept on the revision.
+
+## Admin page: Analytics and Settings
+The admin page (`/admin`) has three tabs: **Content** (below), **Analytics** and **Settings**.
+
+**Analytics** (every staff role): pick the last 7, 30 or 90 days or a custom range (UTC). Four KPI cards
+(conversations, confirmed resolved, handoff rate, cost per conversation) show the change against the period of the
+same length just before; rates with fewer than `KPI_MIN_N` cases show no change ("low n"). Below: volume and
+language per day, busiest hours, outcome per day, handoff causes, cost per day by model, model mix, routing reasons,
+most-cited knowledge, replies without a source and tool calls. Hover the ⓘ beside any number for what it counts.
+Counts only (`analytics.py`, `db.usage_breakdown` / `reply_sources` / `tool_counts`); no customer text.
+
+**Settings** (`app_settings.py`, `staff_settings.py`): most `.env` parameters, grouped, each with hover help (what it
+does, default, allowed range). Only emails in `STAFF_ADMINS` (env-only; admins also count as editors) can change
+them; everyone else sees them read-only, secrets masked. A change is checked as you type ("Needs a whole number
+between 1 and 20; you typed 2.5"), checked against related settings (daily budget above monthly, Gemini long-price
+trio incomplete, same main and fast model), then shown as old → new with a required reason before **Apply**.
+It applies from the next message in every session, no restart: overrides are stored in SQLite and each app/staff
+page run calls `app_settings.refresh()`, which puts them into the environment and reloads `config`.
+**Use .env value** removes an override; **Revert a change** in the history sets the previous value again (a new,
+recorded change). The history is append-only and shows secrets only as `set, ends …ab12`.
+
+Locked (shown with a lock and the reason, never changeable here): `STAFF_ADMINS`, `STAFF_EDITORS`, `STAFF_VIEWERS`,
+`STAFF_AUTH`, `STAFF_PASSWORD_HASHES` (nobody may grant themselves rights), `CONTENT_TWO_PERSON`,
+`REDACT_STORED`, `REPEAT_CONTACT_USE_IP` (safeguards), and `DB_PATH`, `MAX_CONCURRENT_MODEL_CALLS`, `EVAL_*`
+(read once at startup).
+
+API keys (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`) set here are stored **in the database** (current value only,
+overwritten in place), so database backups contain them: protect backups like `.env`. The live apply is per
+process; run a single Streamlit process, or restart the others after a change.
 
 ## Tool calls and support requests
 Every tool call the model makes writes one row to `tool_audit` (conversation, tool, a SHA-256 of the arguments,
@@ -251,17 +285,17 @@ python evals/calibrate.py labels.csv run.csv  # judge vs 30-50 human labels: kap
 | `guardrails.py` | PII redaction, competitor filtering (`COMPETITORS`, empty by default), `[CONFIRM]` stripping, the Haiku screen and router (`SCREEN_INPUTS`). |
 | `pages/feedback.py` | Staff review: accuracy, feedback queue, proposing lessons. |
 | `pages/lessons.py`, `lessons.py` | Lesson lifecycle page (link case, approve, activate, retire, promote) and the proposal checks. |
-| `pages/admin.py` | Content admin: file upload (.md/.txt/.pdf/.docx), categories (Manuals, FAQ, Products, ...), items, version history. |
+| `pages/admin.py` | Admin: Content, Analytics (`staff_analytics.py`, `analytics.py`) and Settings (`staff_settings.py`, `app_settings.py`) tabs. Content: file upload (.md/.txt/.pdf/.docx), categories (Manuals, FAQ, Products, ...), items, version history. |
 | `pages/audit.py` | Usage & audit: tokens and cost per model and day, CSV export, conversations with timestamped transcripts. |
 | `uploads.py` | Text extraction for uploaded files. |
 | `static/eva-widget.js` | Website chat widget: launcher button, greeting bubble, chat panel (Eva in an iframe, `?widget=1`). One `<script>` line embeds it; `static/demo.html` shows it. Needs `server.enableStaticServing` (in `.streamlit/config.toml`). |
 | `i18n.py` | Customer-facing text in Greek and English; the customer picks one. |
-| `staff.py` | Staff sign-in (OIDC allowlist, roles, idle timeout; password mode for development) and the links between the staff pages. |
+| `staff.py` | Staff sign-in (OIDC, or username + per-person hashed password; allowlist roles, idle timeout, sign-out), staff-page CSS and the links between the staff pages. |
 | `db.py` | The only module with SQL. Schema changes: append to `db.MIGRATIONS`. |
 | `config.py` | Every setting, overridable from `.env`. |
 | `ops.py` | Backups, restore test and health check for cron (O5). |
 
-Change what Eva knows on the **Content admin** page (`/admin`, editors only; see Staff sign-in): upload files in the
+Change what Eva knows on the admin page, **Content** tab (`/admin`, editors only; see Staff sign-in): upload files in the
 **Upload files** box at the top of the Content tab, or edit items. No code changes or restarts needed. A short guide for staff and operators is in `USER_GUIDE.md`.
 
 Knowledge governance (K1): every save is a **draft**. An editor submits it for review, an editor approves it
@@ -283,3 +317,13 @@ chats are rebuilt with the version they started on, so they stay byte-identical.
    from `.env.example`. Streamlit exposes top-level secrets as environment variables.
 4. Community Cloud's disk is ephemeral: `data/eva.db` is lost when the app restarts or redeploys.
    For lasting history, point `DB_PATH` at persistent storage on a host that has it.
+
+## Before go-live
+- **Content verification pass** (decided 2026-12-06): Admin > Content > **Never verified** lists every published
+  version that no editor has checked (the first-run defaults and anything approved by migration 18). Open each
+  one under Content and re-verify it (the approve form prefills a review date 180 days ahead,
+  `CONTENT_REVIEW_DAYS`), or publish a corrected version. Go live when the tab shows none.
+- **Safety keywords**: an existing database keeps its own "Safety keywords" item. Add the `theft_except:` line from
+  `knowledge/safety_keywords.md` in the admin page, so a "can it be stolen?" sales question is not answered as a
+  theft report.
+- Open decisions for counsel, operations and the Greek reviewer: docs/OPEN_ITEMS.md.

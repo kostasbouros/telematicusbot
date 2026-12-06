@@ -10,7 +10,7 @@ import providers
 from chatbot import ChatBot
 from fakes import FakeClient, message, session, text
 from guardrails import source_ids, strip_confirm_stream, strip_markers
-from prompts import SEED_RENDERER_VERSION, identity, seed_messages, seed_text
+from prompts import SEED_RENDERER_VERSION, identity, knowledge_tokens, seed_messages, seed_text
 
 
 def _sha(value):
@@ -36,6 +36,22 @@ def _reply_row(conversation_id):
                                  "ORDER BY id DESC LIMIT 1", (conversation_id,)).fetchone())
 
 
+# --- K3: knowledge block size per conversation, no retrieval tool ------------------------------------------
+
+def test_conversation_stores_and_logs_knowledge_tokens(caplog):
+    caplog.set_level("INFO", logger="chatbot")
+    ss, _, _ = _chat("Hello [sources: none]")
+    expected = knowledge_tokens(ss.messages)
+    assert expected > 0 and db.get_conversation(ss.conversation_id)["knowledge_tokens"] == expected
+    records = [r for r in caplog.records if r.getMessage() == "knowledge block"]
+    assert len(records) == 1 and records[0].knowledge_tokens == expected
+    assert [c["knowledge_tokens"] for c in db.admin_conversations("2000-01-01", "2999-12-31")] == [expected]
+
+
+def test_no_search_knowledge_tool_yet():
+    assert "search_knowledge" not in {t["name"] for t in config.TOOLS}
+
+
 # --- K2: ordering, breakpoints, determinism ---------------------------------------------------------------
 
 def test_same_revision_ids_render_byte_identically():
@@ -44,6 +60,17 @@ def test_same_revision_ids_render_byte_identically():
         first = seed_messages(db.content_by_revision_ids(ids), ["A lesson."], version)
         second = seed_messages(db.content_by_revision_ids(ids), ["A lesson."], version)
         assert _sha(first) == _sha(second)
+
+
+def test_glossary_and_language_items_render_deterministically_in_the_seed():
+    """C5: the default glossary, language rule and register items are staff content in the seed, byte-stable."""
+    first, second = (seed_text(seed_messages(_content())[0]) for _ in range(2))
+    assert first == second
+    for title in ("Glossary (EL/EN)", "Language, Greeklish and mixed input", "Register"):
+        assert f'title="{title}"' in first
+    glossary = first.split('title="Glossary (EL/EN)">', 1)[1].split("</knowledge>", 1)[0]
+    assert "use exactly the term" in glossary and "| EN | EL |" in glossary
+    assert "[CONFIRM" not in glossary  # default exclude mode: unconfirmed Greek terms stay out until staff confirm
 
 
 def test_knowledge_precedes_lessons_and_carries_breakpoint_1():

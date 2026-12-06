@@ -4,7 +4,7 @@ import pytest
 
 import config
 from fakes import FakeClient, text
-from guardrails import (filter_competitors, output_flags, redact_pii, screen_input, strip_confirm,
+from guardrails import (filter_competitors, output_flags, plate_key, redact_pii, screen_input, strip_confirm,
                         strip_confirm_stream, unmask)
 
 
@@ -31,10 +31,27 @@ def test_redact_pii_leaves_ordinary_text():
 
 def test_numbered_tokens_and_unmask():
     mapping = {}
-    out = redact_pii("IKX-1234 / 6912345678 / ikx1234 / IKX-1234", mapping)
-    assert out == "[PLATE_1] / [PHONE_1] / [PLATE_2] / [PLATE_1]"
-    assert mapping == {"[PHONE_1]": "6912345678", "[PLATE_1]": "IKX-1234", "[PLATE_2]": "ikx1234"}
-    assert unmask("Call [PHONE_1] re [PLATE_2], [PHONE_9]", mapping) == "Call 6912345678 re ikx1234, [PHONE_9]"
+    out = redact_pii("IKX-1234 / 6912345678 / ikx1234 / ΙΚΧ 1234 / ABE-1234", mapping)
+    assert out == "[PLATE_1] / [PHONE_1] / [PLATE_1] / [PLATE_1] / [PLATE_2]"  # one plate, whatever the script
+    assert mapping == {"[PHONE_1]": "6912345678", "[PLATE_1]": "IKX-1234", "[PLATE_2]": "ABE-1234"}
+    assert unmask("Call [PHONE_1] re [PLATE_2], [PHONE_9]", mapping) == "Call 6912345678 re ABE-1234, [PHONE_9]"
+
+
+@pytest.mark.parametrize("typed", ["ΙΚΧ-1234", "IKX-1234", "ikx 1234", "ικχ1234", "IKX1234", "ικχ.1234", "IKX/1234"])
+def test_plate_key_maps_greek_look_alikes_to_latin(typed):
+    assert plate_key(typed) == "IKX1234"
+
+
+def test_plate_key_covers_all_fourteen_plate_letters():
+    assert plate_key("ΑΒΕΖΗΙΚΜΝΟΡΤΥΧ") == plate_key("abezhikmnoptyx") == "ABEZHIKMNOPTYX"
+    assert plate_key("ΑΒΓ-1234") != plate_key("ABG-1234")  # Γ has no Latin look-alike: no false match
+
+
+def test_device_id_is_numbered_and_unmasked_for_the_read_back():
+    mapping = {}
+    out = redact_pii("device id: TRK-55A912 και πινακίδα ΙΚΧ-1234", mapping)
+    assert out == "device id: [DEVICE_ID_1] και πινακίδα [PLATE_1]"
+    assert unmask("Συσκευή [DEVICE_ID_1], πινακίδα [PLATE_1]", mapping) == "Συσκευή TRK-55A912, πινακίδα ΙΚΧ-1234"
 
 
 def test_strip_confirm():

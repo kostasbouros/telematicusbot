@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 import config
+import guardrails
 
 # Append new migrations; never edit an old one. Each ends by setting its own user_version.
 MIGRATIONS = [
@@ -491,6 +492,39 @@ MIGRATIONS = [
     PRAGMA user_version = 20;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- K3: estimated tokens of the knowledge block this conversation's seed was rendered with. NULL = before K3.
+    ALTER TABLE conversations ADD COLUMN knowledge_tokens INTEGER;
+    PRAGMA user_version = 21;
+    COMMIT;
+    """,
+    """
+    BEGIN;
+    -- Admin settings (app_settings.py): the current override per env name. Overwritten in place, so an old API key
+    -- does not linger (secure_delete is on). Deleting a row = back to the .env value.
+    CREATE TABLE IF NOT EXISTS settings_values (
+        name TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now'))
+    );
+    -- Append-only history. Secrets appear only masked (app_settings.display); NULL new_display = override removed.
+    CREATE TABLE IF NOT EXISTS settings_revisions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now')),
+        name TEXT NOT NULL,
+        old_display TEXT,
+        new_display TEXT,
+        actor TEXT NOT NULL,
+        reason TEXT NOT NULL
+    );
+    CREATE TRIGGER IF NOT EXISTS settings_revisions_no_update BEFORE UPDATE ON settings_revisions
+        BEGIN SELECT RAISE(ABORT, 'settings history is append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS settings_revisions_no_delete BEFORE DELETE ON settings_revisions
+        BEGIN SELECT RAISE(ABORT, 'settings history is append-only'); END;
+    PRAGMA user_version = 22;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
@@ -541,14 +575,16 @@ def init_db():
 # --- conversations -----------------------------------------------------------------------
 
 def create_conversation(title="", lesson_ids=(), content_revision_ids=(), language="el", client_ip=None,
-                        user_agent=None, disclosure_shown_at=None, publication_id=None, seed_renderer_version=1):
+                        user_agent=None, disclosure_shown_at=None, publication_id=None, seed_renderer_version=1,
+                        knowledge_tokens=None):
     """ChatBot always passes seed_renderer_version (prompts.SEED_RENDERER_VERSION); db cannot import prompts."""
     with connect(write=True) as conn:
         return conn.execute(
             "INSERT INTO conversations (title, lesson_ids, content_revision_ids, language, client_ip, user_agent, "
-            "disclosure_shown_at, publication_id, seed_renderer_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (title, json.dumps(list(lesson_ids)), json.dumps(list(content_revision_ids)), language, client_ip,
-             user_agent, disclosure_shown_at, publication_id, seed_renderer_version),
+             user_agent, disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens),
         ).lastrowid
 
 
@@ -754,7 +790,9 @@ def find_conversations(conversation_id=None, contact=None):
     key = _contact_key(contact)
     if not key:
         return []
+    plate = guardrails.plate_key(contact)  # C5: a plate typed in Greek or Latin letters is the same plate
     ids = {r[0] for r in rows for value in map(_contact_key, r[1:]) if value and _same_contact(key, value)}
+    ids |= {r["conversation_id"] for r in rows if r["plate"] and guardrails.plate_key(r["plate"]) == plate}
     return sorted(ids, reverse=True)
 
 
@@ -1322,6 +1360,20 @@ def unverified_items():
     return [dict(r) for r in rows]
 
 
+def never_verified():
+    """Go-live pass: published versions customers get today that no editor has verified (grandfathered by migration
+    18 or the first-run import). Re-verifying one in the admin page sets verified_by and drops it from this list."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT r.id AS revision_id, r.item_id, c.name AS category, i.title, r.confidence "
+            "FROM content_publication_items p JOIN content_revisions r ON r.id = p.revision_id "
+            "JOIN content_items i ON i.id = r.item_id JOIN content_categories c ON c.id = i.category_id "
+            "WHERE p.publication_id = (SELECT MAX(id) FROM content_publications) AND r.status = 'approved' "
+            "AND r.verified_by IS NULL AND i.active = 1 AND c.active = 1 "
+            "ORDER BY c.position, c.id, i.position, i.id").fetchall()
+    return [dict(r) for r in rows]
+
+
 def list_revisions(item_id):
     with connect() as conn:
         rows = conn.execute(
@@ -1432,7 +1484,7 @@ def admin_conversations(start, end, limit=500):
     with connect() as conn:
         rows = conn.execute(
             "SELECT c.id, c.title, c.language, c.created_at, c.ended_at, c.outcome, c.deleted_at, c.client_ip, "
-            "c.user_agent, "
+            "c.user_agent, c.knowledge_tokens, "
             "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS messages, "
             "COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) AS tokens, "
             "COALESCE(SUM(u.cost_usd), 0) AS cost_usd, GROUP_CONCAT(DISTINCT u.model) AS models "
@@ -1700,3 +1752,63 @@ def repeat_contacts_by_device(start, end, days):
     keyed = [(r["id"], r["created_at"],
               {hashlib.sha256(f"{r['client_ip']}\n{r['user_agent'] or ''}".encode()).hexdigest()}) for r in rows]
     return _repeats(keyed, start, days, lambda a, b: a == b)
+
+
+# --- admin settings (app_settings.py) --------------------------------------------------------------------------
+
+def settings_overrides():
+    """{env name: value} for every setting overridden in the UI."""
+    with connect() as conn:
+        return {r["name"]: r["value"] for r in conn.execute("SELECT name, value FROM settings_values")}
+
+
+def settings_version():
+    """Changes whenever an override is set or removed: the last history row id (0 = never)."""
+    with connect() as conn:
+        return conn.execute("SELECT COALESCE(MAX(id), 0) FROM settings_revisions").fetchone()[0]
+
+
+def set_setting(name, value, old_display, new_display, actor, reason):
+    """value None removes the override. One history row per change, in the same transaction."""
+    with connect(write=True) as conn:
+        if value is None:
+            conn.execute("DELETE FROM settings_values WHERE name = ?", (name,))
+        else:
+            conn.execute("INSERT INTO settings_values (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET "
+                         "value = excluded.value, updated_at = strftime('%Y-%m-%d %H:%M:%S', 'now')", (name, value))
+        conn.execute("INSERT INTO settings_revisions (name, old_display, new_display, actor, reason) "
+                     "VALUES (?, ?, ?, ?, ?)", (name, old_display, new_display, actor, reason))
+
+
+def settings_history(limit=200):
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM settings_revisions ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+# --- analytics (analytics.py): counts and ids only, never message text -------------------------------------------
+
+def usage_breakdown(start, end):
+    """usage_log grouped by day, provider, model, purpose, status and routing reason; [start, end) timestamps."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT date(created_at) AS day, provider, model, purpose, COALESCE(status, 'ok') AS status, reason, "
+            "escalated_from IS NOT NULL AS fallback, COUNT(*) AS calls, SUM(cost_usd) AS cost_usd "
+            "FROM usage_log WHERE created_at >= ? AND created_at < ? GROUP BY 1, 2, 3, 4, 5, 6, 7 ORDER BY 1",
+            (start, end)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def reply_sources(start, end):
+    """source_ids (JSON list or NULL = not checked) of every assistant row created in [start, end)."""
+    with connect() as conn:
+        rows = conn.execute("SELECT source_ids FROM messages WHERE role = 'assistant' AND source_ids IS NOT NULL "
+                            "AND created_at >= ? AND created_at < ?", (start, end)).fetchall()
+    return [json.loads(r["source_ids"]) for r in rows]
+
+
+def tool_counts(start, end):
+    with connect() as conn:
+        rows = conn.execute("SELECT tool, status, COUNT(*) AS calls FROM tool_audit WHERE created_at >= ? "
+                            "AND created_at < ? GROUP BY 1, 2 ORDER BY 3 DESC", (start, end)).fetchall()
+    return [dict(r) for r in rows]

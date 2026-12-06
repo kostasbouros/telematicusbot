@@ -13,6 +13,7 @@ import sys
 import tempfile
 from datetime import date, datetime, timedelta, timezone
 
+import app_settings
 import config
 import db
 
@@ -100,6 +101,21 @@ def health(now=None):
     return 0 if healthy else 1
 
 
+def hash_password_cli():
+    """Asks for an email and a password (not echoed) and prints the email=hash entry for .env."""
+    import getpass
+
+    import staff
+    email = input("Staff email (their username): ").strip().lower()
+    password = getpass.getpass("New password (at least 12 characters): ")
+    if len(password) < 12 or password != getpass.getpass("Repeat it: "):
+        print("Not saved: the password is shorter than 12 characters or the two entries differ.")
+        return 1
+    print("Add this to STAFF_PASSWORD_HASHES in .env (comma-separate several people), then restart the app:")
+    print(f"{email}={staff.hash_password(password)}")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -108,10 +124,14 @@ def main(argv=None):
     restore.add_argument("file", nargs="?")
     restore.add_argument("--dir", default="backups")
     sub.add_parser("health")
+    sub.add_parser("hash-password", help="print a STAFF_PASSWORD_HASHES entry for one staff member")
     args = parser.parse_args(argv)
+    if args.command == "hash-password":
+        return hash_password_cli()
     if args.command == "restore-test":  # needs no live database
         return restore_test(args.file, args.dir)
     db.init_db()  # applies pending migrations (health_check table)
+    app_settings.refresh()  # BACKUP_RETENTION_DAYS and health thresholds may be set on the admin page
     return backup(args.dir) if args.command == "backup" else health()
 
 

@@ -60,12 +60,13 @@ _CONFIRM = re.compile(r"[ \t]*\**\[CONFIRM[^\]]*\]\**")
 _NUMBERED = ("[PHONE]", "[PLATE]", "[NAME]", "[DEVICE_ID]")  # C5: numbered so the confirmation can echo them
 _TOKEN = re.compile(r"\[(?:PHONE|PLATE|NAME|DEVICE_ID)_\d+\]")
 # C5: the 14 Greek plate letters -> their Latin look-alikes (after casefold), so ΙΚΧ-1234 and ikx 1234 are one plate.
-_PLATE_LATIN = str.maketrans("αβεζηικμνορτυχ", "abezhikmnoptyx", " -")
+_PLATE_LATIN = str.maketrans("αβεζηικμνορτυχ", "abezhikmnoptyx")
 
 
 def plate_key(value):
-    """Plate as a script-insensitive key: 'ΙΚΧ-1234' and 'ikx 1234' -> 'IKX1234'. Computed on read, never stored."""
-    return (value or "").casefold().translate(_PLATE_LATIN).upper()
+    """Plate as a script-insensitive key: 'ΙΚΧ-1234', 'ikx 1234', 'IKX/1234' -> 'IKX1234'. Computed on read, never
+    stored. Spaces and all punctuation are dropped, as in db._contact_key."""
+    return re.sub(r"[\W_]", "", (value or "").casefold()).translate(_PLATE_LATIN).upper()
 _NOT_OUTPUT_CHECKED = ("[NAME]", "[ADDRESS]")  # Eva may say her own name or the company's address
 
 

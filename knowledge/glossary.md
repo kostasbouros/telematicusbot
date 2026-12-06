@@ -1,4 +1,5 @@
-Glossary (C5). Use exactly the term in the column for the chat's language; do not invent a translation or mix the two.
+Glossary (C5). When a term is listed in the table below, use exactly the term in the column for the chat's language;
+do not invent a different translation or mix the two.
 Keep on-screen and alert names as the platform shows them (from the manual or the alert itself), even in a Greek reply.
 The customer may use either column, Greeklish, or their own words: understand them, then reply with the listed term.
 

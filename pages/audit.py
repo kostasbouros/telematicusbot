@@ -153,7 +153,7 @@ def _health(rows):
     if not rows:
         return
     st.subheader("Reliability")
-    by_model, last, retries, first_reply = {}, {}, set(), {}
+    by_model, last, retries, first_reply, last_reply = {}, {}, set(), {}, {}
     for r in rows:  # id order: a retry follows an 'error' on the same (turn, model, purpose); a tool round follows 'ok'
         by_model.setdefault(r["model"], []).append(r)
         key = (r["turn_id"], r["model"], r["purpose"])
@@ -162,9 +162,13 @@ def _health(rows):
         last[key] = r["status"]
         if r["purpose"] == "reply" and r["turn_id"]:
             first_reply.setdefault(r["turn_id"], r)
+            last_reply[r["turn_id"]] = r
     # chatbot.retry_turn starts a new turn; its reason begins "Manual retry" (pinned in test_resilience)
     manual = {r["id"] for r in first_reply.values() if (r["reason"] or "").startswith("Manual retry")}
     latency = _turn_latency(rows)
+    # A fallback turn is one whose last reply row (as in _turn_latency) answered after an earlier model failed:
+    # an escalated tool round that is followed by an error is not a takeover.
+    fallback = [r["model"] for r in last_reply.values() if r["status"] in ANSWERED and r["escalated_from"]]
     table = []
     for model, rs in by_model.items():
         replies = [r for r in rs if r["purpose"] == "reply"]
@@ -176,7 +180,7 @@ def _health(rows):
                       "Cancelled": count("cancelled"), "Loop guard": count("loop_guard"),
                       "Retries": sum(r["id"] in retries for r in rs),
                       "Manual retries": sum(r["id"] in manual for r in rs),
-                      "Fallback turns": len({r["turn_id"] for r in rs if r["escalated_from"] and r["status"] in ANSWERED}),
+                      "Fallback turns": fallback.count(model),
                       "Answered turns": len(turns),
                       "Median TTFT ms (turn)": _p([t for t, _ in turns]),
                       "p95 turn ms": _p([total for _, total in turns], p95=True),

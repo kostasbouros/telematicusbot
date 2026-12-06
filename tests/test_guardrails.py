@@ -37,7 +37,7 @@ def test_numbered_tokens_and_unmask():
     assert unmask("Call [PHONE_1] re [PLATE_2], [PHONE_9]", mapping) == "Call 6912345678 re ABE-1234, [PHONE_9]"
 
 
-@pytest.mark.parametrize("typed", ["ΙΚΧ-1234", "IKX-1234", "ikx 1234", "ικχ1234", "IKX1234"])
+@pytest.mark.parametrize("typed", ["ΙΚΧ-1234", "IKX-1234", "ikx 1234", "ικχ1234", "IKX1234", "ικχ.1234", "IKX/1234"])
 def test_plate_key_maps_greek_look_alikes_to_latin(typed):
     assert plate_key(typed) == "IKX1234"
 

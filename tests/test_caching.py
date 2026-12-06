@@ -69,7 +69,7 @@ def test_glossary_and_language_items_render_deterministically_in_the_seed():
     for title in ("Glossary (EL/EN)", "Language, Greeklish and mixed input", "Register"):
         assert f'title="{title}"' in first
     glossary = first.split('title="Glossary (EL/EN)">', 1)[1].split("</knowledge>", 1)[0]
-    assert "Use exactly the term" in glossary and "| EN | EL |" in glossary
+    assert "use exactly the term" in glossary and "| EN | EL |" in glossary
     assert "[CONFIRM" not in glossary  # default exclude mode: unconfirmed Greek terms stay out until staff confirm
 
 

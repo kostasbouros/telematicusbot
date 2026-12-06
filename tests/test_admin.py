@@ -155,18 +155,25 @@ def test_audit_page_reliability_counts_errors_and_retries(monkeypatch, sign_in):
                   "reason": "Manual retry. Routed to claude-sonnet-5-5."},
         # t4: haiku fails, sonnet is tried as a fallback but the customer leaves: not a takeover, no answered turn
         base | zero | {"turn_id": "t4", "status": "error", "attempt_no": 1, "total_ms": 300},
-        sonnet | {"turn_id": "t4", "status": "cancelled", "attempt_no": 2, "escalated_from": "claude-haiku-5-5"}])
+        sonnet | {"turn_id": "t4", "status": "cancelled", "attempt_no": 2, "escalated_from": "claude-haiku-5-5"},
+        # t5: haiku fails, sonnet's tool round is ok but its text round ends partial: no fallback, no answered turn
+        base | zero | {"turn_id": "t5", "status": "error", "attempt_no": 1, "total_ms": 300},
+        sonnet | {"turn_id": "t5", "status": "ok", "attempt_no": 2, "stop_reason": "tool_use", "total_ms": 500,
+                  "escalated_from": "claude-haiku-5-5"},
+        sonnet | zero | {"turn_id": "t5", "status": "partial", "attempt_no": 3, "total_ms": 200,
+                         "escalated_from": "claude-haiku-5-5"}])
     at = _logged_in(sign_in, AUDIT)
     assert not at.exception
     table = next(d.value for d in at.dataframe if "Retries" in d.value.columns).set_index("Model")
     haiku, son = table.loc["claude-haiku-5-5"], table.loc["claude-sonnet-5-5"]
-    assert (haiku["Calls"], haiku["Errors"], haiku["Retries"], haiku["Manual retries"]) == (6, 3, 1, 0)
+    assert (haiku["Calls"], haiku["Errors"], haiku["Retries"], haiku["Manual retries"]) == (7, 4, 1, 0)
     assert (haiku["Fallback turns"], haiku["Answered turns"]) == (0, 1)
     # t1 as the customer felt it: TTFT = 2000 + 1000 + 300, total = 2000 + 1000 + 800
     assert (haiku["Median TTFT ms (turn)"], haiku["p95 turn ms"]) == (3300, 3800)
     assert haiku["Cache-read share"] == "50%"  # 300 + 300 read of (100+300+400) + (100+300) prompt tokens
-    assert (son["Calls"], son["Errors"], son["Cancelled"], son["Retries"], son["Manual retries"]) == (3, 0, 1, 0, 1)
-    assert (son["Fallback turns"], son["Answered turns"]) == (1, 2)
+    assert (son["Calls"], son["Errors"], son["Partial"], son["Cancelled"], son["Retries"], son["Manual retries"]) == (
+        5, 0, 1, 1, 0, 1)
+    assert (son["Fallback turns"], son["Answered turns"]) == (1, 2)  # t5's escalated tool round is not a takeover
     # t2 (500 + 200 TTFT, 1200 total) and t3 (100, 400); inclusive p95 of [1200, 400] = 1160
     assert (son["Median TTFT ms (turn)"], son["p95 turn ms"]) == (400, 1160)
 

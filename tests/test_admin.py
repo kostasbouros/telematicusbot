@@ -117,3 +117,13 @@ def test_browser_labels():
     assert browser("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5; rv:133.0) Gecko/20100101 Firefox/133.0") \
         == "Firefox on macOS"
     assert browser(None) == "—" and browser("curl/8.4") == "curl/8.4"
+
+
+def test_overview_warns_about_a_model_near_retirement(monkeypatch):
+    import datetime
+    soon = (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
+    models = {k: dict(v) for k, v in config.MODELS.items()}
+    models["claude-haiku-5-5"]["retire_after"] = soon
+    monkeypatch.setattr(config, "MODELS", models)
+    at = _logged_in(monkeypatch)
+    assert any("claude-haiku-5-5" in w.value and soon in w.value for w in at.warning)

@@ -8,6 +8,7 @@ from pathlib import Path
 import streamlit as st
 
 import db
+import routing
 from prompts import ensure_default_content, task_instructions
 from staff import require_staff, staff_nav
 from uploads import TYPES, extract_text
@@ -38,6 +39,8 @@ def _overview():
     if missing:
         st.warning(f"No active content in: {', '.join(missing)}. Eva's safety rules and escalation policy "
                    "come from these categories.", icon=":material/warning:")
+    for warning in routing.retirement_warnings():
+        st.warning(warning, icon=":material/event_busy:")
     with st.expander("Preview the knowledge Eva receives"):
         st.code(rendered or "(empty)", language="markdown", wrap_lines=True)
 

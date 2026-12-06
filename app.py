@@ -1,10 +1,12 @@
 """Streamlit UI. Generation goes through chatbot.ChatBot only."""
+import logging
 from itertools import chain
 
 import streamlit as st
 
 import config
 import db
+import routing
 from chatbot import ChatBot
 from guardrails import redact_pii
 from i18n import LANGUAGE_LABELS, SUGGESTIONS, TEXT
@@ -70,6 +72,8 @@ def _init_db():
     db.init_db()
     ensure_default_content()
     db.purge_older_than(config.RETENTION_DAYS)
+    for warning in routing.retirement_warnings():  # staff-facing: console here, st.warning on the admin page
+        logging.warning(warning)
 
 
 def _save_reply_feedback(entry, question):

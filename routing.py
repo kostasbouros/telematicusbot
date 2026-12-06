@@ -5,11 +5,35 @@ Claude caches the seed (knowledge + manual): if the conversation's last turn use
 the seed is priced as a cache read, otherwise as a cache write (1.25x). That keeps a conversation on one
 model unless another is really cheaper, which also keeps its thinking and cache hits.
 """
+import datetime
 import json
 
 import config
 
 CACHE_WRITE = 1.25  # Claude's 5-minute cache write premium
+RETIREMENT_WARNING_DAYS = 90
+
+
+def _unpaid_gemini(m):
+    return m["provider"] == "gemini" and not config.GEMINI_PAID_TIER_CONFIRMED
+
+
+def _usable(m):
+    return m["enabled"] and not _unpaid_gemini(m)
+
+
+def retirement_warnings(today=None, days=RETIREMENT_WARNING_DAYS):
+    """One line per enabled model retiring within `days` (or already retired). `today` is injectable for tests."""
+    today = today or datetime.date.today()
+    warnings = []
+    for mid, m in config.MODELS.items():
+        if not m["enabled"] or not m.get("retire_after"):
+            continue
+        left = (datetime.date.fromisoformat(m["retire_after"]) - today).days
+        if left <= days:
+            when = f"retired on {m['retire_after']}" if left < 0 else f"retires on {m['retire_after']} ({left} days)"
+            warnings.append(f"Model {mid} {when}. Replacement: {m.get('replacement') or config.CONFIRM}.")
+    return warnings
 
 
 def estimate_tokens(value):
@@ -30,7 +54,7 @@ def rank(tier, seed_tokens, tail_tokens, last_model=None):
     """Model ids, cheapest first: enabled, tier >= `tier`, and a context that holds the prompt plus a reply."""
     needed = seed_tokens + tail_tokens + config.MAX_TOKENS
     fits = [mid for mid, m in config.MODELS.items()
-            if m["enabled"] and m["tier"] >= tier and m["context"] >= needed]
+            if _usable(m) and m["tier"] >= tier and m["context"] >= needed]
     ranked = sorted(fits, key=lambda mid: (estimated_cost(mid, seed_tokens, tail_tokens, last_model),
                                            -config.MODELS[mid]["tier"]))
     return ranked or [config.MODEL]
@@ -55,6 +79,8 @@ def explain(verdict, tier, seed_tokens, tail_tokens, last_model, ranked):
             continue
         if not m["enabled"]:
             excluded.append(f"{mid} (off)")
+        elif _unpaid_gemini(m):
+            excluded.append(f"{mid} (off: paid tier not confirmed)")
         elif m["tier"] < tier:
             excluded.append(f"{mid} (tier {m['tier']})")
         else:

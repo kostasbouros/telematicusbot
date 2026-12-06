@@ -1,8 +1,10 @@
 """Gemini and Ollama adapters with fake SDK clients (no network)."""
 from types import SimpleNamespace
 
+import pytest
 from google.genai import types
 
+import config
 import providers
 
 HISTORY = [
@@ -69,9 +71,17 @@ def test_gemini_stream_maps_usage_and_max_tokens(monkeypatch):
                                        candidates_token_count=40, thoughts_token_count=10))
     fake = SimpleNamespace(models=SimpleNamespace(generate_content_stream=lambda **kw: iter([chunk])))
     monkeypatch.setattr(providers, "_gemini", lambda: fake)
+    monkeypatch.setattr(config, "GEMINI_PAID_TIER_CONFIRMED", True)
     with providers.stream("gemini", "gemini-x", "You are Eva", HISTORY, 512) as s:
         assert list(s.text_stream) == ["Γεια"]
         final = s.get_final_message()
     assert final.stop_reason == "max_tokens"
     assert final.usage == {"input_tokens": 200, "output_tokens": 50, "cache_read_tokens": 800,
                            "cache_write_tokens": 0, "estimated": False}
+
+
+def test_gemini_stream_refuses_without_the_paid_tier_flag(monkeypatch):
+    monkeypatch.setattr(providers, "_gemini", lambda: pytest.fail("the Gemini client must not be built"))
+    with pytest.raises(RuntimeError, match="GEMINI_PAID_TIER_CONFIRMED"):
+        with providers.stream("gemini", "gemini-x", "You are Eva", HISTORY, 512) as s:
+            list(s.text_stream)

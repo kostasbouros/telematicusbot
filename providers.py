@@ -128,6 +128,8 @@ class _Stream:
 
 class GeminiStream(_Stream):
     def _run(self):
+        if not config.GEMINI_PAID_TIER_CONFIRMED:  # last line of defence behind routing: never send on unpaid terms
+            raise RuntimeError("Gemini is off: GEMINI_PAID_TIER_CONFIRMED is not true")
         from google.genai import types
         tools = types.Tool(function_declarations=[types.FunctionDeclaration(
             name=t["name"], description=t["description"], parameters_json_schema=t["input_schema"])

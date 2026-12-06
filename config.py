@@ -35,6 +35,9 @@ STAFF_PASSWORD = _env("STAFF_PASSWORD", "")  # empty = feedback review page disa
 # --- Model registry: routing.rank() picks the cheapest enabled model that is capable enough (tier) and whose
 # context fits the prompt. Prices are USD per million tokens; each call's cost is frozen into usage_log.
 GEMINI_MODEL = _env("GEMINI_MODEL", "gemini-3.5-flash-lite")  # gemini-2.5-flash is closed to new users
+# Unpaid Gemini terms let Google use content to improve products, and EEA users may use paid services only.
+# Gemini stays off, whatever key is set (GEMINI_API_KEY or GOOGLE_API_KEY), until this is true.
+GEMINI_PAID_TIER_CONFIRMED = _bool("GEMINI_PAID_TIER_CONFIRMED", False)
 OLLAMA_HOST = _env("OLLAMA_HOST", "")  # e.g. http://localhost:11434; empty = Ollama disabled
 OLLAMA_MODEL = _env("OLLAMA_MODEL", "qwen3:8b")  # must support tool calling
 OLLAMA_NUM_CTX = int(_env("OLLAMA_NUM_CTX", "32768"))
@@ -53,8 +56,29 @@ def _model(provider, tier, prices, context, enabled=True):
             "price_cache_read": price_cache_read, "context": context, "enabled": enabled}
 
 
+CONFIRM = "[CONFIRM]"  # unverified: listed in docs/OPEN_ITEMS.md
+# model id -> (retire_after "YYYY-MM-DD" or None if no retirement is announced, replacement model id).
+# Check the providers' deprecation pages before changing a date; run the golden set before switching models.
+_LIFECYCLE = {
+    "claude-haiku-5-5": (None, f"{CONFIRM} claude-sonnet-5-5"),
+    "claude-sonnet-5-5": (None, f"{CONFIRM} claude-opus-5-5"),
+    "claude-opus-5-5": (None, CONFIRM),
+    "claude-sonnet-5": (None, "claude-sonnet-5-5"),
+    "claude-sonnet-4-6": (None, "claude-sonnet-5-5"),
+    "claude-haiku-4-5": (None, "claude-haiku-5-5"),  # the deprecations table row is unreliable: OPEN_ITEMS
+    "gemini-3.5-flash-lite": (None, CONFIRM),
+    "qwen3:8b": (None, CONFIRM),  # local model: no provider retirement
+}
+
+
+def _with_lifecycle(models):
+    """Adds retire_after and replacement to every entry; ids not in _LIFECYCLE get no date and [CONFIRM]."""
+    return {mid: m | dict(zip(("retire_after", "replacement"), _LIFECYCLE.get(mid, (None, CONFIRM))))
+            for mid, m in models.items()}
+
+
 _gemini_in = float(_env("GEMINI_PRICE_IN", "0.30"))  # check Google's pricing page; these are defaults
-MODELS = {
+MODELS = _with_lifecycle({
     # Tier 1 answers simple turns; tier 2 also takes the turns the screen marks complex.
     FAST_MODEL: _model("anthropic", 1, _CLAUDE_PRICES.get(FAST_MODEL, _CLAUDE_PRICES["claude-sonnet-5-5"]), 1_000_000),
     MODEL: _model("anthropic", 2, _CLAUDE_PRICES.get(MODEL, _CLAUDE_PRICES["claude-sonnet-5-5"]), 1_000_000),
@@ -63,7 +87,7 @@ MODELS = {
                          enabled=bool(os.getenv("GEMINI_API_KEY"))),  # presence only; the SDK reads the key
     OLLAMA_MODEL: _model("ollama", int(_env("OLLAMA_TIER", "1")), (0.0, 0.0, 0.0), OLLAMA_NUM_CTX,
                          enabled=bool(OLLAMA_HOST)),
-}
+})
 
 
 def _tool(name, description, properties, required=None):

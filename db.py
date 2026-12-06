@@ -491,6 +491,13 @@ MIGRATIONS = [
     PRAGMA user_version = 20;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- K3: estimated tokens of the knowledge block this conversation's seed was rendered with. NULL = before K3.
+    ALTER TABLE conversations ADD COLUMN knowledge_tokens INTEGER;
+    PRAGMA user_version = 21;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
@@ -541,14 +548,16 @@ def init_db():
 # --- conversations -----------------------------------------------------------------------
 
 def create_conversation(title="", lesson_ids=(), content_revision_ids=(), language="el", client_ip=None,
-                        user_agent=None, disclosure_shown_at=None, publication_id=None, seed_renderer_version=1):
+                        user_agent=None, disclosure_shown_at=None, publication_id=None, seed_renderer_version=1,
+                        knowledge_tokens=None):
     """ChatBot always passes seed_renderer_version (prompts.SEED_RENDERER_VERSION); db cannot import prompts."""
     with connect(write=True) as conn:
         return conn.execute(
             "INSERT INTO conversations (title, lesson_ids, content_revision_ids, language, client_ip, user_agent, "
-            "disclosure_shown_at, publication_id, seed_renderer_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (title, json.dumps(list(lesson_ids)), json.dumps(list(content_revision_ids)), language, client_ip,
-             user_agent, disclosure_shown_at, publication_id, seed_renderer_version),
+             user_agent, disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens),
         ).lastrowid
 
 
@@ -1432,7 +1441,7 @@ def admin_conversations(start, end, limit=500):
     with connect() as conn:
         rows = conn.execute(
             "SELECT c.id, c.title, c.language, c.created_at, c.ended_at, c.outcome, c.deleted_at, c.client_ip, "
-            "c.user_agent, "
+            "c.user_agent, c.knowledge_tokens, "
             "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS messages, "
             "COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) AS tokens, "
             "COALESCE(SUM(u.cost_usd), 0) AS cost_usd, GROUP_CONCAT(DISTINCT u.model) AS models "

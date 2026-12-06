@@ -18,7 +18,8 @@ import db
 import limits
 import routing
 from guardrails import instruction_flags, url_hosts
-from prompts import CONFIRM_ITEMS, confirm_mode, ensure_default_content, task_instructions
+from prompts import (CONFIRM_ITEMS, confirm_mode, ensure_default_content, knowledge_tokens, seed_messages,
+                     seed_text)
 from staff import require_staff, staff_email, staff_nav
 from uploads import TYPES, extract_text
 
@@ -88,11 +89,14 @@ def _category_label(category):
 
 def _overview():
     content = db.current_content()
-    rendered = task_instructions(content)
+    seed = seed_messages(content)
+    tokens = knowledge_tokens(seed)  # K3: the block a new conversation gets
     items_col, size_col = st.columns(2)
     items_col.metric("Published items", len(content))
-    size_col.metric("Prompt size", f"{len(rendered):,} characters", f"about {len(rendered) // 4:,} tokens",
-                    delta_color="off")
+    size_col.metric("Knowledge block", f"~{tokens:,} tokens")
+    if tokens > config.KNOWLEDGE_WARN_TOKENS:
+        st.warning(f"The knowledge block is about {tokens:,} tokens, above the {config.KNOWLEDGE_WARN_TOKENS:,}-token "
+                   "warning threshold. Check the retrieval trigger rule in docs/RETRIEVAL_TRIGGER.md.")
     st.caption("Approved changes reach new conversations when they are published; open conversations keep the "
                "content they started with.")
     active = {c["category"].lower() for c in content}
@@ -106,7 +110,7 @@ def _overview():
     if budget != limits.OK:
         st.warning(f"Spend budget: {budget}. See the Usage & audit page.", icon=":material/savings:")
     with st.expander("Preview the knowledge Eva receives (published)"):
-        st.code(rendered or "(empty)", language="markdown", wrap_lines=True)
+        st.code(seed_text(seed[0]), language="markdown", wrap_lines=True)
 
 
 def _publish_panel():

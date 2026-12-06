@@ -31,7 +31,7 @@ from guardrails import (_norm, filter_competitors, handoff_category, is_unresolv
                         strip_confirm_stream, strip_markers, ungrounded_figures, unmask)
 from i18n import TEXT
 from prompts import (LANGUAGES, PROTECTED_CATEGORIES, SEED_RENDERER_VERSION, business_hours_line, identity,
-                     safety_keywords, seed_messages, seed_text)
+                     knowledge_tokens, safety_keywords, seed_messages, seed_text)
 
 NO_SOURCE = "no source cited"  # K4: grounding flag for a v2+ reply that named no knowledge entry
 # Lets the API drop (not reject) a replayed thinking block whose history changed, e.g. after a
@@ -202,6 +202,7 @@ class ChatBot:
         self.ss.content_revision_ids = [c["revision_id"] for c in content]
         self.ss.seed_renderer_version = SEED_RENDERER_VERSION
         self.ss.messages = seed_messages(content, [lesson["text"] for lesson in lessons], SEED_RENDERER_VERSION)
+        self.ss.knowledge_tokens = knowledge_tokens(self.ss.messages)  # K3, stored when the chat row is created
         self.ss.display = []
         self.ss.conversation_id = None
         self.ss.handoff_ticket = None
@@ -272,7 +273,9 @@ class ChatBot:
                 title[:60], self.ss.lesson_ids, self.ss.content_revision_ids, self.ss.lang,
                 getattr(self.ss, "client_ip", None), getattr(self.ss, "user_agent", None),
                 getattr(self.ss, "disclosure_shown_at", None),  # set by app.py when the AI notice renders
-                getattr(self.ss, "publication_id", None), getattr(self.ss, "seed_renderer_version", 1))
+                getattr(self.ss, "publication_id", None), getattr(self.ss, "seed_renderer_version", 1),
+                getattr(self.ss, "knowledge_tokens", None))
+            log.info("knowledge block", extra={"knowledge_tokens": getattr(self.ss, "knowledge_tokens", None)})
             self.ss.session_conversation_ids.append(self.ss.conversation_id)
         return self.ss.conversation_id
 

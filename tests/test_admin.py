@@ -66,6 +66,18 @@ def test_add_category_and_item(monkeypatch, sign_in):
     assert not any(c["title"] == "Tracker X1" for c in db.current_content())  # K1: live only after publish
 
 
+def test_knowledge_block_over_threshold_warns_staff(monkeypatch, sign_in):
+    """K3: a synthetic large published block raises the admin warning; below the threshold there is none."""
+    monkeypatch.setattr(config, "KNOWLEDGE_WARN_TOKENS", 100_000)  # the default content alone is ~51k
+    at = _logged_in(sign_in)
+    assert not any("warning threshold" in w.value for w in at.warning)
+    item = db.create_item(_category_id("FAQ"), "Synthetic bulk", "lorem ipsum " * (config.KNOWLEDGE_WARN_TOKENS // 2))
+    go_live(item)
+    at = _logged_in(sign_in)
+    assert any("warning threshold" in w.value for w in at.warning)
+    assert any(m.label == "Knowledge block" for m in at.metric)
+
+
 def test_edit_adds_revision_and_archive_hides_item(monkeypatch, sign_in):
     item = db.create_item(_category_id("Products"), "Tracker X1", "Battery backup: 8 hours.")
     go_live(item)

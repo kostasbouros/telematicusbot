@@ -256,6 +256,16 @@ Every number below is a placeholder. The report calls budget layers and loop gua
 | The renderer bump to v3 keeps the knowledge block (cache breakpoint 1) byte-identical to v2, so the knowledge cache is shared; only the lessons block differs. It does invalidate the eval result cache (the prompt hash changes), so the next live eval run is uncached | prompts.py `SEED_RENDERER_VERSION = 3` | Engineering |
 | **[COUNSEL]** Staff emails on lessons (`owner`, `approved_by`, `retired_by`) are kept for good (lessons are never deleted). `source_conversation_id` is cleared when the purge or an erasure removes the chat | db.py migration 20 | Legal counsel |
 
+## Knowledge size and the retrieval trigger (K3)
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| **[CONFIRM]** Warning threshold for the knowledge block: 30,000 estimated tokens (low end of the proposed 30k-60k; unproven). The default knowledge alone estimates at about 51k (mostly the platform manual), so at 30k the admin warning shows from the first run | config.py `KNOWLEDGE_WARN_TOKENS` | Product and engineering, after a stuffed-vs-retrieval eval |
+| The token count is characters ÷ 4 on the JSON text (`routing.estimate_tokens`). It undercounts Greek, so the real count can be noticeably higher | prompts.py `knowledge_tokens` | Engineering, if a provider token counter is wanted |
+| Rule conditions 2-4 (A/B correctness, cache-read share and cost, the Haiku 100k cliff counting history) are not automated: checked by hand from evals and the audit page | docs/RETRIEVAL_TRIGGER.md | Engineering |
+| Not built (needs approval): the `search_knowledge` tool, FTS5 index, embeddings, sqlite-vec (new dependency) | docs/RETRIEVAL_TRIGGER.md | Product and engineering |
+| Conversations from before migration 21 have no `knowledge_tokens` (NULL, blank on the audit page); it is not backfilled | db.py migration 21 | Engineering, if a backfill matters |
+
 ## Legal (for counsel; not decided here)
 
 - The AI disclosure wording and placement (S1, Art. 50): see the table above.

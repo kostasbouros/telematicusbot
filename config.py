@@ -63,6 +63,9 @@ CONTENT_EXPIRY_WARN_DAYS = int(_env("CONTENT_EXPIRY_WARN_DAYS", "14"))  # admin 
 LESSON_MAX_ACTIVE = int(_env("LESSON_MAX_ACTIVE", "5"))
 LESSON_MAX_TOKENS = int(_env("LESSON_MAX_TOKENS", "400"))  # estimated tokens (routing.estimate_tokens), all active
 LESSON_REVIEW_DAYS = int(_env("LESSON_REVIEW_DAYS", "90"))  # then it leaves new chats; re-propose to keep it
+# K3: the admin page warns when the rendered knowledge block (prompts.knowledge_tokens) exceeds this. Low end of the
+# proposed 30k-60k; the value is unproven. [CONFIRM] docs/OPEN_ITEMS.md, docs/RETRIEVAL_TRIGGER.md.
+KNOWLEDGE_WARN_TOKENS = int(_env("KNOWLEDGE_WARN_TOKENS", "30000"))
 LESSON_MAX_CHARS = int(_env("LESSON_MAX_CHARS", "500"))
 LESSON_VERBATIM_WORDS = int(_env("LESSON_VERBATIM_WORDS", "8"))  # a run this long copied from the customer is refused
 

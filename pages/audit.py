@@ -72,7 +72,7 @@ def _conversations(start, end):
                    "Ended (UTC)": c["ended_at"], "Language": c["language"], "Outcome": c["outcome"] or "open",
                    "Deleted by customer": c["deleted_at"] or "", "IP": c["client_ip"] or "",
                    "Browser": browser(c["user_agent"]), "Messages": c["messages"], "Models": c["models"],
-                   "Tokens": c["tokens"], "Cost (USD)": round(c["cost_usd"], 4)} for c in conversations],
+                   "Knowledge tokens": c["knowledge_tokens"], "Tokens": c["tokens"], "Cost (USD)": round(c["cost_usd"], 4)} for c in conversations],
                  hide_index=True)
     st.caption("“Deleted by customer” is a soft delete: the chat is hidden from them but kept here. It is not "
                "erasure; use “Erasure request” below.")

@@ -7,6 +7,7 @@ from html import escape
 from pathlib import Path
 
 import db
+import routing
 from guardrails import strip_confirm
 
 KNOWLEDGE_DIR = Path(__file__).parent / "knowledge"
@@ -186,6 +187,13 @@ def seed_text(message):
     """The seed's user turn as plain text: a string (v1) or text blocks (v2)."""
     content = message["content"]
     return content if isinstance(content, str) else "".join(b["text"] for b in content if b.get("type") == "text")
+
+
+def knowledge_tokens(seed):
+    """K3: estimated tokens of the seed's knowledge block (v2/v3: the first text block, knowledge + SOURCES_RULE, cache
+    breakpoint 1; v1: the whole user string, lessons included). Reads a rendered seed; renders nothing."""
+    content = seed[0]["content"]
+    return routing.estimate_tokens(content if isinstance(content, str) else content[0]["text"])
 
 
 _RENDERERS = {1: _render_v1, 2: _render_v2, 3: _render_v3}

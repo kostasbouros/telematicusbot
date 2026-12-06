@@ -244,3 +244,32 @@ def test_rate_limited_and_degraded_messages_never_reach_the_model(monkeypatch):
     at.chat_input[0].set_value("Q3").run(timeout=30)
     assert len(client.calls) == 2 and TEXT["en"]["degraded"] in at.chat_message[-1].markdown[0].value
     assert "REQ-" in at.info[0].value  # the degraded turn opened a ticket
+
+
+@pytest.mark.parametrize("answer, outcome", [("solved_yes", "confirmed_resolved"), ("solved_no", "not_solved"),
+                                             ("solved_skip", "assumed_resolved")])
+def test_end_chat_asks_whether_it_was_solved(monkeypatch, answer, outcome):
+    """V2: confirmed and assumed resolution come from the customer's answer, one language at a time."""
+    _fake(monkeypatch, message(text("S")), message(text("Use “Forgot password”.")))
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    at.chat_input[0].set_value("I forgot my password").run(timeout=30)
+    cid = at.session_state.conversation_id
+    next(b for b in at.sidebar.button if b.label == TEXT["en"]["end_chat"]).click().run(timeout=30)
+    assert db.get_conversation(cid)["outcome"] is None  # nothing is recorded until the customer answers
+    assert TEXT["en"]["solved_question"] in [c.value for c in at.sidebar.caption]
+    assert TEXT["el"]["solved_question"] not in [c.value for c in at.sidebar.caption]
+    at.sidebar.button(key=f"end_{outcome}").click().run(timeout=30)
+    assert not at.exception
+    assert db.get_conversation(cid)["outcome"] == outcome
+    assert at.session_state.conversation_id != cid
+
+
+def test_end_chat_with_a_ticket_open_is_escalated_without_the_question(monkeypatch):
+    monkeypatch.setattr(chatbot, "_default_client", lambda: FakeClient(error=RuntimeError("down")))
+    at = AppTest.from_file(APP).run(timeout=30)
+    at.button(key="talk_to_person").click().run(timeout=30)
+    cid = at.session_state.conversation_id
+    next(b for b in at.sidebar.button if b.label == TEXT["el"]["end_chat"]).click().run(timeout=30)
+    assert not at.exception and db.get_conversation(cid)["outcome"] == "escalated"

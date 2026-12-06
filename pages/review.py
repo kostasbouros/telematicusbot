@@ -1,0 +1,169 @@
+"""Staff page (V2): the weekly review sample and the KPI dashboard.
+
+Reviewers read real conversations and record findings (tag, severity, disposition) in the append-only `reviews`
+table; a correction is a new row. Transcripts are shown as stored (display only). Customer-deleted chats are not
+sampled ([COUNSEL] docs/OPEN_ITEMS.md: lawful basis for staff reading transcripts).
+"""
+from datetime import datetime, timezone
+
+import streamlit as st
+
+import config
+import db
+import kpi
+from staff import require_staff, staff_email, staff_nav, transcript
+
+st.title("Weekly review")
+EDITOR = require_staff() == "editor"  # findings are attributed to a person: editors with a company sign-in only
+staff_nav()
+
+_LABEL = {t: t.replace("_", " ") for t in config.REVIEW_TAGS + config.DISPOSITIONS + config.SAMPLE_REASONS}
+
+
+def _pct(metric):
+    return "n/a" if metric["value"] is None else f"{metric['value']:.0%}"
+
+
+def _tile(col, label, metric, fmt=_pct):
+    """A rate with its denominator. Below config.KPI_MIN_N the value is greyed and marked low n."""
+    value = fmt(metric)
+    caption = f"{metric['num']:g} / {metric['den']}" if fmt is _pct else f"{metric['den']} confirmed"
+    if metric["low_n"] and metric["value"] is not None:
+        col.markdown(f":gray[**{label}**]  \n:gray[{value}]")
+        col.caption(f"{caption} · low n (< {config.KPI_MIN_N})")
+    else:
+        col.metric(label, value)
+        col.caption(caption)
+
+
+def _rows(rates):
+    return [{"": k.replace("_", " "), "rate": _pct(m), "n": f"{m['num']} / {m['den']}",
+             "low n": "yes" if m["low_n"] else ""} for k, m in rates.items()]
+
+
+def _week_picker():
+    this = kpi.week_of(datetime.now(timezone.utc))
+    weeks = [this]
+    for _ in range(11):
+        weeks.append(kpi.previous_week(weeks[-1]))
+    return st.selectbox("Week (ISO, UTC)", weeks, index=1, key="review_week")  # last complete week by default
+
+
+def _finding_form(cid, week, reason, supersedes=None):
+    key = f"{cid}_{supersedes or 'new'}"
+    tag = st.selectbox("Tag", config.REVIEW_TAGS, format_func=_LABEL.get, index=None, key=f"tag_{key}")
+    failure = tag in config.FAILURE_TAGS
+    cols = st.columns(3)
+    severity = cols[0].selectbox("Severity", config.SEVERITIES, index=None, key=f"sev_{key}", disabled=not failure)
+    disposition = cols[1].selectbox("Disposition", config.DISPOSITIONS, format_func=_LABEL.get, index=None,
+                                    key=f"disp_{key}", disabled=not failure)
+    intent = cols[2].selectbox("Intent", config.REVIEW_INTENTS, index=None, key=f"intent_{key}")
+    links = st.columns(3)
+    case_id = links[0].text_input("Regression case id", key=f"case_{key}").strip() or None
+    lesson_id = links[1].number_input("Lesson id", min_value=1, value=None, step=1, key=f"lesson_{key}")
+    revision_id = links[2].number_input("Content revision id", min_value=1, value=None, step=1, key=f"rev_{key}")
+    ready = tag is not None and (not failure or (severity is not None and disposition is not None))
+    if failure and not ready:
+        st.caption("A failure needs a severity and one disposition (“none” is a choice).")
+    if st.button("Save finding" if supersedes is None else "Save correction", key=f"save_{key}", disabled=not ready):
+        try:
+            db.add_review({"conversation_id": cid, "week": week, "sample_reason": reason, "reviewer": staff_email(),
+                           "tag": tag, "severity": severity if failure else None,
+                           "disposition": disposition if failure else None, "intent": intent,
+                           "linked_case_id": case_id, "linked_lesson_id": lesson_id,
+                           "linked_revision_id": revision_id, "supersedes": supersedes})
+        except ValueError as exc:
+            st.error(str(exc))
+        else:
+            st.rerun()
+
+
+def _findings(cid, week, reason):
+    history = db.review_history(cid)
+    if history:
+        st.dataframe([{"#": r["id"], "current": "yes" if r["current"] else "corrected", "tag": _LABEL[r["tag"]],
+                       "severity": r["severity"], "disposition": _LABEL.get(r["disposition"]), "intent": r["intent"],
+                       "case": r["linked_case_id"], "lesson": r["linked_lesson_id"],
+                       "revision": r["linked_revision_id"], "replaces": r["supersedes"], "by": r["reviewer"],
+                       "at (UTC)": r["created_at"]} for r in history], hide_index=True)
+    if not EDITOR or not staff_email():
+        st.caption("Only editors with a company sign-in can record findings.")
+        return
+    st.markdown("**New finding**")
+    _finding_form(cid, week, reason)
+    current = [r["id"] for r in history if r["current"]]
+    if current:
+        fix = st.selectbox("Correct a finding", current, index=None, key=f"fix_{cid}", format_func=lambda i: f"#{i}")
+        if fix:
+            _finding_form(cid, week, reason, supersedes=fix)
+
+
+def _sample(week):
+    sample = kpi.weekly_sample(week)
+    if not sample:
+        st.caption("No conversations this week.")
+        return
+    reviewed = {r["conversation_id"] for r in db.current_reviews([s["conversation_id"] for s in sample])}
+    st.caption(f"{len(sample)} conversations, {len(reviewed & {s['conversation_id'] for s in sample})} reviewed. "
+               f"Every thumbs-down, handoff, not-solved and abandoned chat, plus {config.REVIEW_RANDOM_SAMPLE} "
+               "random ones stratified by language.")
+    st.dataframe([{"#": s["conversation_id"], "language": s["language"], "started (UTC)": s["created_at"],
+                   "why": ", ".join(_LABEL[r] for r in s["reasons"]),
+                   "reviewed": "yes" if s["conversation_id"] in reviewed else ""} for s in sample], hide_index=True)
+    by_id = {s["conversation_id"]: s for s in sample}
+    chosen = st.selectbox("Open a conversation", list(by_id), index=None, placeholder="Choose a conversation",
+                          key="review_conversation", format_func=lambda c: f"#{c} · {', '.join(by_id[c]['reasons'])}")
+    if chosen:
+        transcript(db.get_conversation(chosen))
+        _findings(chosen, week, by_id[chosen]["reasons"][0])
+
+
+def _dashboard(week):
+    start, end = kpi.week_bounds(week)
+    d = kpi.dashboard(start, end)
+    previous = kpi.dashboard(*kpi.week_bounds(kpi.previous_week(week)))
+    st.caption(f"{d['engaged']} conversations with a customer message, {start[:10]} to {end[:10]} (UTC). "
+               "Denominators are shown under each rate.")
+    for warning in kpi.paired_warnings(d, previous):
+        st.warning(warning, icon=":material/balance:")
+    st.subheader("Outcome")
+    st.caption("Confirmed: the customer answered “yes” at End chat. Assumed: ended without saying (or before the "
+               "question existed). The two are never added together.")
+    cols = st.columns(4)
+    _tile(cols[0], "Confirmed resolved", d["confirmed_resolved"])
+    _tile(cols[1], "Assumed resolved", d["assumed_resolved"])
+    _tile(cols[2], "Not solved", d["not_solved"])
+    _tile(cols[3], "No outcome (tab closed)", d["no_outcome"])
+    st.subheader("Handoffs")
+    cols = st.columns(3)
+    _tile(cols[0], "Handoff rate", d["handoff"])
+    _tile(cols[1], "Missed handoffs (sample)", d["missed_handoff"])
+    _tile(cols[2], "Escalation precision (sample)", d["escalation_precision"])
+    if d["handoff_by_cause"]:
+        st.dataframe(_rows(d["handoff_by_cause"]), hide_index=True)
+    st.subheader("Feedback, fallback, repeat contact, cost")
+    cols = st.columns(4)
+    _tile(cols[0], "Thumbs response rate", d["thumbs_response"])
+    _tile(cols[1], "Thumbs-down rate", d["thumbs_down"])
+    _tile(cols[2], "Fallback rate (replies)", d["fallback"])
+    _tile(cols[3], f"Repeat contact in {config.REPEAT_CONTACT_DAYS} days", d["repeat_contact"])
+    st.caption("Repeat contact is counted from ticket phone, plate or name only: a lower bound.")
+    if d["repeat_contact_device"] is not None:
+        _tile(st, "Repeat contact (IP + browser hash)", d["repeat_contact_device"])
+    cost = d["cost_per_confirmed"]
+    _tile(st, "Cost per confirmed-resolved conversation", cost,
+          fmt=lambda m: "n/a" if m["value"] is None else f"${m['value']:,.4f}")
+    st.caption(f"Total model cost of these conversations: ${d['cost_usd']:,.4f}.")
+    st.markdown("**Fallback rate by intent** (reviewed conversations only; intent is set by the reviewer)")
+    if d["fallback_by_intent"]:
+        st.dataframe(_rows(d["fallback_by_intent"]), hide_index=True)
+    else:
+        st.caption("No reviewed conversations with an intent yet.")
+
+
+WEEK = _week_picker()
+sample_tab, kpi_tab = st.tabs(["Weekly sample", "KPIs"])
+with sample_tab:
+    _sample(WEEK)
+with kpi_tab:
+    _dashboard(WEEK)

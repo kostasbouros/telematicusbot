@@ -1,5 +1,6 @@
 """Sign-in gate shared by the staff pages (content admin, usage & audit, feedback)."""
 import hmac
+import json
 import re
 import time
 
@@ -8,6 +9,7 @@ from streamlit.errors import StreamlitAPIException
 
 import config
 import db
+from guardrails import safe_markdown
 
 
 def require_staff():
@@ -91,13 +93,42 @@ def reply_details(model, created_at, client_ip, user_agent, tokens, cost_usd, es
 
 def staff_nav():
     """Links between the staff pages (the customer chat hides page navigation)."""
-    for col, (page, label, icon) in zip(st.columns(3), [
+    for col, (page, label, icon) in zip(st.columns(4), [
         ("pages/admin.py", "Content admin", ":material/library_books:"),
         ("pages/audit.py", "Usage & audit", ":material/query_stats:"),
         ("pages/feedback.py", "Feedback", ":material/thumbs_up_down:"),
+        ("pages/review.py", "Weekly review", ":material/fact_check:"),
     ]):
         try:
             col.page_link(page, label=label, icon=icon)
         except StreamlitAPIException:  # page opened as its own entrypoint (AppTest): links need app.py as root
             return
     st.divider()
+
+
+def _block_text(block):
+    if block.get("type") == "text":
+        return block["text"]
+    if block.get("type") == "tool_use":
+        return f"🔧 **{block['name']}** `{json.dumps(block['input'], ensure_ascii=False)}`"
+    if block.get("type") == "tool_result":
+        return f"↩️ tool result `{block.get('content', '')}`"
+    return ""  # thinking blocks: not shown
+
+
+def transcript(conversation):
+    """A stored conversation for staff (audit and weekly review). Display only: stored text is never changed."""
+    for m in db.message_timeline(conversation["id"]):
+        content = m["content"]
+        text = content if isinstance(content, str) else "\n\n".join(filter(None, map(_block_text, content)))
+        if not text and not m["tokens"]:
+            continue
+        with st.container(border=True):
+            if m["tokens"] or m["reason"]:  # the message a turn's usage is logged against
+                reply_details(m["model"], m["created_at"], conversation["client_ip"], conversation["user_agent"],
+                              m["tokens"], m["cost_usd"], m["estimated"], m["reason"])
+            else:
+                st.caption(" · ".join([m["created_at"] + " UTC", m["role"]] + ([m["model"]] if m["model"] else [])))
+            if m["hidden"]:
+                st.caption("Screened: not sent to the model.")
+            st.markdown(safe_markdown(text))

@@ -116,6 +116,31 @@ EVAL_JUDGE_MODEL = _env("EVAL_JUDGE_MODEL", "claude-opus-5-5")
 EVAL_JUDGE_PRICES = _CLAUDE_PRICES.get(EVAL_JUDGE_MODEL, _CLAUDE_PRICES["claude-opus-5-5"])[:2]  # (input, output)
 EVAL_DB_PATH = _env("EVAL_DB_PATH", "data/evals.db")  # never DB_PATH: eval conversations stay out of eva.db
 EVAL_MAX_REPLY_CHARS = int(_env("EVAL_MAX_REPLY_CHARS", "1500"))
+
+# --- V2 weekly review and KPIs (pages/review.py, kpi.py). Numbers are judgements: [CONFIRM] docs/OPEN_ITEMS.md.
+REVIEW_TAGS = ("wrong_answer", "hallucination", "missed_handoff", "unnecessary_handoff", "wrong_language", "tone",
+               "stale_knowledge", "missing_knowledge", "retrieval_miss", "tool_error", "rating_noise", "good")
+# [CONFIRM] which tags are "failures" that need a disposition: every tag except these two.
+NON_FAILURE_TAGS = ("good", "rating_noise")
+FAILURE_TAGS = tuple(t for t in REVIEW_TAGS if t not in NON_FAILURE_TAGS)
+DISPOSITIONS = ("regression_case", "knowledge_edit", "lesson", "routing_change", "none")
+SEVERITIES = ("low", "medium", "high")  # [CONFIRM] scale
+SAMPLE_REASONS = ("thumbs_down", "handoff", "not_solved", "abandoned", "random")
+# The reviewer's intent picker. Must equal evals/evalset.INTENTS (a test checks it); the app does not import evals.
+REVIEW_INTENTS = ("login", "payment_access", "user_admin", "driver_id", "alerts_towing", "battery", "not_updating",
+                  "device_fault", "install_remove", "sold_vehicle", "billing_renewal", "sales_quote", "reports",
+                  "platform_howto", "alert_setup", "app_error", "alert_meaning", "safety", "grounding", "guardrail",
+                  "chit_chat")
+# conversations.outcome values. 'resolved' (before V2) was never confirmed by the customer: it counts as assumed.
+CONFIRMED_OUTCOMES = ("confirmed_resolved",)
+ASSUMED_OUTCOMES = ("assumed_resolved", "resolved")
+REVIEW_RANDOM_SAMPLE = int(_env("REVIEW_RANDOM_SAMPLE", "12"))  # [CONFIRM] 10-15 random chats a week
+KPI_MIN_N = int(_env("KPI_MIN_N", "10"))  # [CONFIRM] rates with a smaller denominator are greyed
+ABANDON_AFTER_HOURS = float(_env("ABANDON_AFTER_HOURS", "24"))  # [CONFIRM] no outcome and idle this long = abandoned
+ABANDON_MIN_TURNS = 3
+REPEAT_CONTACT_DAYS = int(_env("REPEAT_CONTACT_DAYS", "7"))
+# [COUNSEL] docs/OPEN_ITEMS.md: repeat contact from a hash of the audit IP + browser repurposes staff-audit data.
+REPEAT_CONTACT_USE_IP = _bool("REPEAT_CONTACT_USE_IP", False)
 # Long-prompt step: (prompt tokens above which every category is billed at the long rates, input, output).
 # [CONFIRM] docs/OPEN_ITEMS.md: whether cache tokens count toward the threshold and how cache rates scale.
 _CLAUDE_LONG = {"claude-haiku-5-5": (100_000, 0.50, 2.50)}

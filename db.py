@@ -1,4 +1,5 @@
 """The only module that touches SQLite. Parameterized queries only."""
+import hashlib
 import json
 import logging
 import os
@@ -347,6 +348,46 @@ MIGRATIONS = [
     PRAGMA user_version = 16;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- V2: one row per finding a staff reviewer records on a sampled conversation. Append-only: a correction is a
+    -- new row whose `supersedes` names the old one. No free text, so no customer words are copied here.
+    -- SET NULL keeps the tag counts after a purge or erasure ([COUNSEL] docs/OPEN_ITEMS.md).
+    CREATE TABLE IF NOT EXISTS reviews (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+        conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+        week TEXT NOT NULL,
+        sample_reason TEXT NOT NULL
+            CHECK (sample_reason IN ('thumbs_down', 'handoff', 'not_solved', 'abandoned', 'random')),
+        reviewer TEXT NOT NULL,
+        tag TEXT NOT NULL CHECK (tag IN ('wrong_answer', 'hallucination', 'missed_handoff', 'unnecessary_handoff',
+            'wrong_language', 'tone', 'stale_knowledge', 'missing_knowledge', 'retrieval_miss', 'tool_error',
+            'rating_noise', 'good')),
+        severity TEXT CHECK (severity IN ('low', 'medium', 'high')),
+        disposition TEXT
+            CHECK (disposition IN ('regression_case', 'knowledge_edit', 'lesson', 'routing_change', 'none')),
+        intent TEXT,
+        linked_case_id TEXT,
+        linked_lesson_id INTEGER REFERENCES lessons(id),
+        linked_revision_id INTEGER REFERENCES content_revisions(id),
+        supersedes INTEGER REFERENCES reviews(id),
+        CHECK (tag IN ('good', 'rating_noise') OR (disposition IS NOT NULL AND severity IS NOT NULL))
+    );
+    CREATE INDEX IF NOT EXISTS idx_reviews_conversation ON reviews(conversation_id);
+    CREATE INDEX IF NOT EXISTS idx_reviews_supersedes ON reviews(supersedes);
+    -- conversation_id is left out on purpose: the SET NULL of a purge or erasure must still work.
+    CREATE TRIGGER IF NOT EXISTS reviews_no_update BEFORE UPDATE OF id, created_at, week, sample_reason, reviewer,
+        tag, severity, disposition, intent, linked_case_id, linked_lesson_id, linked_revision_id, supersedes
+        ON reviews BEGIN SELECT RAISE(ABORT, 'reviews are append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS reviews_no_delete BEFORE DELETE ON reviews
+        BEGIN SELECT RAISE(ABORT, 'reviews are append-only'); END;
+    -- V2: 1 when the turn's reply was a fallback (Eva did not know, or the fixed fallback text); 0 otherwise.
+    -- Set on the turn's last assistant row; NULL = user row, canned reply or older message. content_json unchanged.
+    ALTER TABLE messages ADD COLUMN fallback INTEGER;
+    PRAGMA user_version = 17;
+    COMMIT;
+    """,
 ]
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
                    "renderer_version", "price_version", "case_count", "passed", "failed", "unknown", "cached",
@@ -450,10 +491,10 @@ def delete_conversation(conversation_id):
 
 
 def append_messages(conversation_id, messages, hidden=False, model=None, safety_category=None,
-                    grounding_flags=None, output_flags=None, status=None):
+                    grounding_flags=None, output_flags=None, status=None, fallback=None):
     """Store messages atomically; returns the id of the last message. `messages` are API-shaped dicts.
     `model`, `safety_category` (a canned C1 reply), `grounding_flags` (C3) and `output_flags` (S3) are recorded on
-    assistant rows; the flag lists and `status` ('partial', O2) go on the last assistant row given."""
+    assistant rows; the flag lists, `status` ('partial', O2) and `fallback` (V2) go on the last assistant row."""
     last_id = None
     last_assistant = max((i for i, m in enumerate(messages) if m["role"] == "assistant"), default=None)
     flags = None if grounding_flags is None else json.dumps(grounding_flags, ensure_ascii=False)
@@ -464,10 +505,11 @@ def append_messages(conversation_id, messages, hidden=False, model=None, safety_
             last = i == last_assistant
             last_id = conn.execute(
                 "INSERT INTO messages (conversation_id, role, content_json, hidden, model, safety_category, "
-                "grounding_flags, output_flags, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "grounding_flags, output_flags, status, fallback) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (conversation_id, m["role"], json.dumps(m["content"]), int(hidden),
                  model if assistant else None, safety_category if assistant else None,
-                 flags if last else None, withheld if last else None, status if last else None),
+                 flags if last else None, withheld if last else None, status if last else None,
+                 (None if fallback is None else int(fallback)) if last else None),
             ).lastrowid
     return last_id
 
@@ -606,11 +648,14 @@ def find_conversations(conversation_id=None, contact=None):
     key = _contact_key(contact)
     if not key:
         return []
-    def same(value):  # a phone of 8+ digits also matches with or without a country prefix
-        short, long_ = sorted((key, value), key=len)
-        return value == key or (len(short) >= 8 and long_.endswith(short))
-    ids = {r[0] for r in rows for value in map(_contact_key, r[1:]) if value and same(value)}
+    ids = {r[0] for r in rows for value in map(_contact_key, r[1:]) if value and _same_contact(key, value)}
     return sorted(ids, reverse=True)
+
+
+def _same_contact(a, b):
+    """Two _contact_key values name the same contact. A phone of 8+ digits also matches with or without a prefix."""
+    short, long_ = sorted((a, b), key=len)
+    return a == b or (len(short) >= 8 and long_.endswith(short))
 
 
 def _readable(content):
@@ -1173,3 +1218,135 @@ def thinking_billing_stats(start, end):
             "AND created_at >= ? AND created_at < date(?, '+1 day') GROUP BY 1, 2 ORDER BY 1, 2",
             (start, end)).fetchall()
     return [dict(r) for r in rows]
+
+
+# --- V2 weekly review and KPIs: pages/review.py, kpi.py ---------------------------------------------------
+
+REVIEW_FIELDS = ("conversation_id", "week", "sample_reason", "reviewer", "tag", "severity", "disposition", "intent",
+                 "linked_case_id", "linked_lesson_id", "linked_revision_id", "supersedes")
+NEEDS_DISPOSITION = "A reviewed failure needs a disposition and a severity."
+
+
+def _check_review(v):
+    if v["tag"] not in config.REVIEW_TAGS or v["sample_reason"] not in config.SAMPLE_REASONS:
+        raise ValueError("Unknown tag or sample reason.")
+    if not v["reviewer"] or not v["week"] or v["conversation_id"] is None:
+        raise ValueError("A review needs a reviewer, a week and a conversation.")
+    if v["tag"] in config.FAILURE_TAGS and (v["disposition"] is None or v["severity"] is None):
+        raise ValueError(NEEDS_DISPOSITION)
+    if v["disposition"] is not None and v["disposition"] not in config.DISPOSITIONS:
+        raise ValueError("Unknown disposition.")
+    if v["severity"] is not None and v["severity"] not in config.SEVERITIES:
+        raise ValueError("Unknown severity.")
+    if v["intent"] is not None and v["intent"] not in config.REVIEW_INTENTS:
+        raise ValueError("Unknown intent.")
+
+
+def add_review(row):
+    """Append one finding. With `supersedes`, it replaces a current finding on the same conversation (the old row
+    stays in the history). Raises ValueError for a failure without a disposition (the table CHECK agrees)."""
+    v = {k: row.get(k) for k in REVIEW_FIELDS}
+    _check_review(v)
+    with connect(write=True) as conn:
+        if v["supersedes"] is not None:
+            old = conn.execute("SELECT conversation_id FROM reviews WHERE id = ?", (v["supersedes"],)).fetchone()
+            if old is None or old["conversation_id"] != v["conversation_id"]:
+                raise ValueError("The superseded review is not on this conversation.")
+            if conn.execute("SELECT 1 FROM reviews WHERE supersedes = ?", (v["supersedes"],)).fetchone():
+                raise ValueError("That review was already corrected.")
+        return conn.execute(
+            "INSERT INTO reviews (conversation_id, week, sample_reason, reviewer, tag, severity, disposition, intent, "
+            "linked_case_id, linked_lesson_id, linked_revision_id, supersedes) VALUES (:conversation_id, :week, "
+            ":sample_reason, :reviewer, :tag, :severity, :disposition, :intent, :linked_case_id, :linked_lesson_id, "
+            ":linked_revision_id, :supersedes)", v,
+        ).lastrowid
+
+
+def current_reviews(conversation_ids=None):
+    """Findings no later row corrects, oldest first; only for these conversations when ids are given."""
+    with connect() as conn:
+        if conversation_ids is None:
+            rows = conn.execute("SELECT r.* FROM reviews r WHERE NOT EXISTS "
+                                "(SELECT 1 FROM reviews s WHERE s.supersedes = r.id) ORDER BY r.id").fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT r.* FROM reviews r WHERE NOT EXISTS (SELECT 1 FROM reviews s WHERE s.supersedes = r.id) "
+                "AND r.conversation_id IN (SELECT value FROM json_each(?)) ORDER BY r.id",
+                (json.dumps(list(conversation_ids)),)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def review_history(conversation_id):
+    """Every finding on one conversation, corrected ones included, with `current` set."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT r.*, NOT EXISTS (SELECT 1 FROM reviews s WHERE s.supersedes = r.id) AS current "
+            "FROM reviews r WHERE r.conversation_id = ? ORDER BY r.id",
+            (conversation_id,)).fetchall()
+    return [dict(r) | {"current": bool(r["current"])} for r in rows]
+
+
+def conversation_facts(start, end):
+    """One row of counts per conversation created in [start, end) with at least one customer message
+    (customer-deleted chats included; the caller decides). Counts and ids only, no text."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT c.id, c.language, c.created_at, c.outcome, c.handoff_reason, c.deleted_at, "
+            "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.role = 'user' "
+            " AND json_type(m.content_json) = 'text') AS user_turns, "
+            "(SELECT MAX(m.created_at) FROM messages m WHERE m.conversation_id = c.id) AS last_message_at, "
+            "(SELECT r.value FROM ratings r WHERE r.conversation_id = c.id) AS rating, "
+            "(SELECT COUNT(*) FROM feedback f WHERE f.conversation_id = c.id) AS reply_ratings, "
+            "(SELECT COUNT(*) FROM feedback f WHERE f.conversation_id = c.id AND f.value = -1) AS reply_down, "
+            "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.fallback = 1) AS fallback_replies, "
+            "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.fallback IS NOT NULL) "
+            " AS checked_replies, "
+            "(SELECT COALESCE(SUM(u.cost_usd), 0) FROM usage_log u WHERE u.conversation_id = c.id) AS cost_usd, "
+            "EXISTS (SELECT 1 FROM handoff_tickets t WHERE t.conversation_id = c.id) AS has_ticket "
+            "FROM conversations c WHERE c.created_at >= ? AND c.created_at < ? ORDER BY c.id",
+            (start, end)).fetchall()
+    return [dict(r) for r in rows if r["user_turns"] > 0]
+
+
+def _shift(timestamp, days):
+    return (datetime.fromisoformat(timestamp) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _repeats(keyed, start, days, same):
+    """(repeats, base): conversations created at or after `start` that have a key, and how many of them share a
+    key with another conversation created in the `days` before them. keyed: [(id, created_at, {keys})]."""
+    window = [k for k in keyed if k[1] >= start and k[2]]
+    repeats = 0
+    for cid, created, keys in window:
+        since = _shift(created, days)
+        if any(oid != cid and since <= other < created and any(same(a, b) for a in keys for b in okeys)
+               for oid, other, okeys in keyed):
+            repeats += 1
+    return repeats, len(window)
+
+
+def repeat_contacts(start, end, days):
+    """(repeats, base) from ticket contacts: a conversation with a ticket whose phone, plate or name matches a ticket
+    of another conversation started in the `days` before it. A lower bound: chats without a ticket are not seen."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT c.id, c.created_at, t.contact_phone, t.plate, t.contact_name FROM handoff_tickets t "
+            "JOIN conversations c ON c.id = t.conversation_id WHERE c.created_at >= ? AND c.created_at < ?",
+            (_shift(start, days), end)).fetchall()
+    keys = {}
+    for r in rows:
+        entry = keys.setdefault(r["id"], [r["created_at"], set()])
+        entry[1].update(k for k in map(_contact_key, (r["contact_phone"], r["plate"], r["contact_name"])) if k)
+    return _repeats([(cid, v[0], v[1]) for cid, v in keys.items()], start, days, _same_contact)
+
+
+def repeat_contacts_by_device(start, end, days):
+    """[COUNSEL] (config.REPEAT_CONTACT_USE_IP, off by default): (repeats, base) from a SHA-256 of the staff-audit
+    IP and browser, computed in memory and never stored or shown."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT id, created_at, client_ip, user_agent FROM conversations WHERE client_ip IS NOT NULL "
+            "AND created_at >= ? AND created_at < ?", (_shift(start, days), end)).fetchall()
+    keyed = [(r["id"], r["created_at"],
+              {hashlib.sha256(f"{r['client_ip']}\n{r['user_agent'] or ''}".encode()).hexdigest()}) for r in rows]
+    return _repeats(keyed, start, days, lambda a, b: a == b)

@@ -13,8 +13,7 @@ import streamlit as st
 
 import db
 import limits
-from guardrails import safe_markdown
-from staff import browser, reply_details, require_staff, staff_email, staff_nav
+from staff import browser, require_staff, staff_email, staff_nav, transcript
 
 st.title("Usage & audit")
 ROLE = require_staff()
@@ -63,33 +62,6 @@ def _csv(start, end):
                        icon=":material/download:")
 
 
-def _block_text(block):
-    if block.get("type") == "text":
-        return block["text"]
-    if block.get("type") == "tool_use":
-        return f"🔧 **{block['name']}** `{json.dumps(block['input'], ensure_ascii=False)}`"
-    if block.get("type") == "tool_result":
-        return f"↩️ tool result `{block.get('content', '')}`"
-    return ""  # thinking blocks: not shown
-
-
-def _transcript(conversation):
-    for m in db.message_timeline(conversation["id"]):
-        content = m["content"]
-        text = content if isinstance(content, str) else "\n\n".join(filter(None, map(_block_text, content)))
-        if not text and not m["tokens"]:
-            continue
-        with st.container(border=True):
-            if m["tokens"] or m["reason"]:  # the message a turn's usage is logged against
-                reply_details(m["model"], m["created_at"], conversation["client_ip"], conversation["user_agent"],
-                              m["tokens"], m["cost_usd"], m["estimated"], m["reason"])
-            else:
-                st.caption(" · ".join([m["created_at"] + " UTC", m["role"]] + ([m["model"]] if m["model"] else [])))
-            if m["hidden"]:
-                st.caption("Screened: not sent to the model.")
-            st.markdown(safe_markdown(text))
-
-
 def _conversations(start, end):
     st.subheader("Conversations")
     conversations = db.admin_conversations(start, end)
@@ -108,7 +80,7 @@ def _conversations(start, end):
     chosen = st.selectbox("Open a conversation", list(by_id), index=None, placeholder="Choose a conversation",
                           format_func=lambda cid: f"#{cid} · {by_id[cid]['created_at']} · {by_id[cid]['title']}")
     if chosen:
-        _transcript(by_id[chosen])
+        transcript(by_id[chosen])
 
 
 def _budget():

@@ -101,6 +101,14 @@ def _save_rating():
         db.save_rating(ss.conversation_id, 1 if ss[key] == 1 else -1, redact_pii(ss.get(f"{key}_comment", "")))
 
 
+def _end_chat(outcome):
+    ss = st.session_state
+    db.end_conversation(ss.conversation_id, outcome)
+    ss.ending = None
+    ChatBot(ss).new_conversation()
+    st.rerun()
+
+
 def _new_chat():
     ChatBot(st.session_state).new_conversation()
 
@@ -203,9 +211,17 @@ with st.sidebar:
         rating_key = f"rating_{ss.conversation_id}"
         st.feedback("thumbs", key=rating_key, on_change=_save_rating)
         st.text_input(t["improve"], key=f"{rating_key}_comment", on_change=_save_rating)
-        if st.button(t["end_chat"], icon=":material/logout:", use_container_width=True):
-            db.end_conversation(ss.conversation_id, "escalated" if ss.handoff_ticket else "resolved")
-            bot.new_conversation()
+        if ss.get("ending") == ss.conversation_id:  # V2: the customer says whether it was solved, or skips
+            st.caption(t["solved_question"])
+            for col, (answer, outcome) in zip(st.columns(3), [("solved_yes", "confirmed_resolved"),
+                                                              ("solved_no", "not_solved"),
+                                                              ("solved_skip", "assumed_resolved")]):
+                if col.button(t[answer], key=f"end_{outcome}", use_container_width=True):
+                    _end_chat(outcome)
+        elif st.button(t["end_chat"], icon=":material/logout:", use_container_width=True):
+            if ss.handoff_ticket:
+                _end_chat("escalated")
+            ss.ending = ss.conversation_id
             st.rerun()
 
 prompt = st.chat_input(t["input"], max_chars=config.MAX_INPUT_CHARS)

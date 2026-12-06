@@ -279,10 +279,10 @@ class ChatBot:
         return unmask(strip_confirm(filter_competitors(text)), self.ss.pii)
 
     def _save(self, title, messages, hidden=False, model=None, safety_category=None, grounding_flags=None,
-              output_flags=None, status=None):
+              output_flags=None, status=None, fallback=None):
         self.last_message_id = db.append_messages(self._conversation_id(title), messages, hidden=hidden, model=model,
                                                   safety_category=safety_category, grounding_flags=grounding_flags,
-                                                  output_flags=output_flags, status=status)
+                                                  output_flags=output_flags, status=status, fallback=fallback)
 
     def _protected_texts(self):
         """S3: what a reply must not repeat: the system prompt and this conversation's frozen guardrail items."""
@@ -604,8 +604,9 @@ class ChatBot:
         tool_results = [b["content"] for m in turn if isinstance(m["content"], list) for b in m["content"]
                         if isinstance(b, dict) and b.get("type") == "tool_result"]
         flags = ungrounded_figures(reply, [self.ss.messages[0]["content"], *tool_results])
+        # V2: whether this turn was a fallback, stored next to the reply for the KPI dashboard (content unchanged).
         self._save(self._title, self.ss.messages[self._stored:], model=self.last_model, grounding_flags=flags,
-                   output_flags=withheld)
+                   output_flags=withheld, fallback=self._is_fallback(self.last_reply))
         self._flush_usage(self.ss.conversation_id, self.last_message_id)
         self.ss.last_model = self.last_model
         self.reason, self._shown, self._turn_started = None, "", None
@@ -615,7 +616,7 @@ class ChatBot:
 
     def _after_turn(self, customer_text, reply):
         """Code-level handoff triggers, checked after every saved turn. The first that fires opens a ticket."""
-        unresolved = is_unresolved(reply) or any(r[self.ss.lang] in reply for r in (FALLBACK_REPLY, TOOL_LIMIT_REPLY))
+        unresolved = self._is_fallback(reply)
         self.ss.unresolved_turns = getattr(self.ss, "unresolved_turns", 0) + 1 if unresolved else 0
         if self.ss.handoff_ticket:
             return
@@ -623,6 +624,10 @@ class ChatBot:
                    or ("unresolved" if self.ss.unresolved_turns >= UNRESOLVED_LIMIT else None))
         if trigger:
             self.request_human(trigger)
+
+    def _is_fallback(self, reply):
+        """Eva said it does not know, or the reply is the fixed fallback or tool-limit text (C2 and V2)."""
+        return is_unresolved(reply) or any(r[self.ss.lang] in reply for r in (FALLBACK_REPLY, TOOL_LIMIT_REPLY))
 
     def request_human(self, trigger, category=None, urgency="high", words=None):
         """Open an escalation ticket for a person, without any model call: the "Talk to a person" button, the

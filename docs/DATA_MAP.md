@@ -23,6 +23,8 @@ What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI
 | Reply feedback (question, reply, comment) | `feedback` | Redacted | Staff | No | Retention purge; erasure routine |
 | Lessons (staff-written rules drawn from feedback) | `lessons` | Staff text, which may quote a customer | Staff; sent in new chats | **Yes**, to every new chat | **Not erased** (see open items) |
 | Model usage log (tokens, cost, model, routing reason) | `usage_log` | No text | Staff | No | Kept for good; the link to the conversation is cleared |
+| Weekly review findings (V2: reviewer email, tag, severity, disposition, intent, linked ids; no text) | `reviews` | No customer text; staff email real | Staff (weekly review page) | No | **Kept**; the link to the conversation is cleared **[COUNSEL]** |
+| End chat answer (solved / not solved / skipped) and a per-reply fallback flag | `conversations.outcome`, `messages.fallback` | No text | Staff | No | Retention purge; erasure routine |
 | Tool-call audit (tool name, status, a hash of the redacted arguments) | `tool_audit` | No text | Staff | No | Kept for good; the link to the conversation is cleared |
 | Erasure log (who erased which conversation numbers, row counts) | `erasure_log` | No text | Staff | No | Kept for good |
 | Rate-limit buckets (O3): a SHA-256 of the client IP, or a random session id, and a token count | `rate_buckets` | Hashed (pseudonymous) | System | **Never** | Pruned after a day idle, at app start |

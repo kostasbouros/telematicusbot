@@ -189,6 +189,27 @@ Every number below is a placeholder. The report calls budget layers and loop gua
 | **[CONFIRM]** Owner of `SEED_RENDERER_VERSION` until K2 freezes it per conversation | prompts.py | Engineering |
 | The cost estimate counts tokens as characters ÷ 4, which undercounts Greek; screen calls are left out | evals/run_evals.py `estimate` | Engineering |
 
+## Weekly review and KPIs (V2)
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| **[COUNSEL]** Lawful basis and notice for staff reading customer transcripts in the weekly review (BEST_PRACTICES "Staff review") | pages/review.py | Legal counsel |
+| **[COUNSEL]** Customer-deleted chats (soft delete) are left out of the weekly sample but still counted in the KPI aggregates. Is reading them for review acceptable? | kpi.py `weekly_sample` | Legal counsel |
+| **[COUNSEL]** `reviews` rows (staff email, tag, intent, no text) stay after the retention purge and an erasure, with `conversation_id` cleared. Acceptable, and for how long? | db.py migration 17 | Legal counsel |
+| **[COUNSEL]** Repeat contact from a SHA-256 of the staff-audit IP and browser string repurposes audit data. Built but **off** until counsel says yes. Without it repeat contact is a lower bound from ticket phone, plate or name only | config.py `REPEAT_CONTACT_USE_IP = False` | Legal counsel |
+| **[CONFIRM]** Greek and English wording of the End chat question and its answers | i18n.py `solved_question`, `solved_yes`, `solved_no`, `solved_skip` | A native Greek speaker, plus support staff |
+| **[CONFIRM]** Random part of the weekly sample: 12 chats (the report says 10–15), split by language in proportion to the week's mix | config.py `REVIEW_RANDOM_SAMPLE` | Support lead |
+| **[CONFIRM]** Rates with a denominator under 10 are greyed and not used in the paired-guardrail check | config.py `KPI_MIN_N` | Support lead |
+| **[CONFIRM]** "Abandoned": no outcome, no handoff, 3+ customer messages and no message for 24 hours | config.py `ABANDON_AFTER_HOURS`, `ABANDON_MIN_TURNS` | Support lead |
+| **[CONFIRM]** Severity scale low / medium / high | config.py `SEVERITIES` | Support lead |
+| **[CONFIRM]** Which tags are failures that need a disposition: every tag except `good` and `rating_noise` | config.py `NON_FAILURE_TAGS` | Support lead |
+| **[CONFIRM]** Weeks are ISO weeks in UTC (stored timestamps are UTC). Europe/Athens would move about 2–3 hours of chats between weeks | kpi.py `week_bounds` | Support lead |
+| Repeat contact counts a chat as a repeat when the same contact had another chat in the 7 days **before** it | db.py `repeat_contacts`, config.py `REPEAT_CONTACT_DAYS` | Support lead |
+| The fallback rate starts from V2: older replies have no flag and are not in the denominator. Intent exists only on reviewed chats (set by the reviewer), so fallback by intent covers the sample only | messages.fallback, kpi.py | Engineering |
+| Most chats end with a closed tab, so `outcome` stays NULL; the dashboard shows that as "No outcome". Before V2, End chat stored `resolved` without asking: those rows count as assumed | config.py `ASSUMED_OUTCOMES` | Product |
+| Cost per conversation works only inside `RETENTION_DAYS`: the purge clears `usage_log.conversation_id` | kpi.py `dashboard` | Engineering |
+| A disposition's link (case, lesson or revision id) is optional: a regression case may not exist yet at review time | pages/review.py | Support lead |
+
 ## Legal (for counsel; not decided here)
 
 - The AI disclosure wording and placement (S1, Art. 50): see the table above.

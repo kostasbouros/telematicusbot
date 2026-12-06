@@ -209,7 +209,9 @@ def test_user_text_redacted_before_model_sees_it_in_both_languages(raw, secrets)
 
 def test_tool_round_limit(monkeypatch):
     monkeypatch.setattr(config, "MAX_TOOL_ROUNDS", 2)
-    client = FakeClient(*[message(tool_use("create_support_request", REQUEST)) for _ in range(3)])
+    # Different arguments each round, so the O3 repeated-call guard does not stop it first.
+    client = FakeClient(*[message(tool_use("create_support_request", REQUEST | {"summary": f"try {n}"}))
+                          for n in range(3)])
     ss = session()
     reply = ChatBot(ss, client).process_user_input("loop forever")
     assert len(client.calls) == 3
@@ -492,3 +494,32 @@ def test_failed_screen_and_mid_stream_failure_still_write_rows(monkeypatch):
     assert (partial["status"], partial["error_class"], partial["provider_request_id"], partial["attempt_no"]) == (
         "partial", "ConnectionError", "req_x", 2)
     assert partial["ttft_ms"] is not None and partial["turn_id"] == screen["turn_id"]
+
+
+# --- O3 (e): thinking and effort per tier, max_tokens per tier, thinking measurement ------------------------------
+
+def test_effort_and_max_tokens_are_set_per_tier(monkeypatch):
+    client = FakeClient(message(text("simple")), message(text("complex")))
+    bot = ChatBot(session(), client)
+    bot.process_user_input("hi", model="claude-haiku-5-5")
+    bot.process_user_input("hard one", model="claude-sonnet-5-5")
+    haiku, sonnet = client.calls
+    assert (haiku["max_tokens"], haiku["output_config"]) == (1024, {"effort": "low"})
+    assert (sonnet["max_tokens"], sonnet["output_config"]) == (2048, {"effort": "medium"})
+    # Thinking stays adaptive with block binding on both (Sonnet 5.5 rejects "disabled").
+    assert haiku["thinking"]["type"] == sonnet["thinking"]["type"] == "adaptive"
+
+
+def test_reply_rows_carry_what_is_needed_to_measure_thinking_billing():
+    usage = SimpleNamespace(input_tokens=100, output_tokens=900, cache_read_input_tokens=0,
+                            cache_creation_input_tokens=0)
+    reply = message(thinking(), text("x" * 400))
+    reply.usage = usage
+    ChatBot(session(), FakeClient(reply)).process_user_input("hi")
+    row = _usage_rows()[-1]
+    assert (row["thinking_blocks"], row["thinking_tokens"]) == (1, None)
+    assert 95 <= row["visible_output_est"] <= 110  # ~400 characters of text at ~4 per token
+    stats = db.thinking_billing_stats("2000-01-01", "2999-12-31")
+    assert stats == [{"model": "claude-haiku-5-5", "with_thinking": 1, "calls": 1, "avg_output": 900.0,
+                      "avg_visible_est": float(row["visible_output_est"]),
+                      "avg_gap": float(900 - row["visible_output_est"]), "avg_thinking_reported": None}]

@@ -19,6 +19,17 @@ def fresh_db(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "STAFF_VIEWERS", set())
     monkeypatch.setattr(config, "STAFF_IDLE_MINUTES", 30.0)
     monkeypatch.setattr(config, "MAX_TICKETS_PER_CONVERSATION", 3)
+    # O3: no caps and generous rate limits unless a test sets them; per-tier output and effort pinned.
+    for name in ("DAILY_BUDGET_USD", "MONTHLY_BUDGET_USD", "CONVERSATION_SOFT_CAP_USD", "CONVERSATION_HARD_CAP_USD"):
+        monkeypatch.setattr(config, name, None)
+    monkeypatch.setattr(config, "BUDGET_ALERT_RATIO", 0.8)
+    for name in ("RATE_SESSION_BURST", "RATE_SESSION_PER_MIN", "RATE_IP_BURST", "RATE_IP_PER_MIN"):
+        monkeypatch.setattr(config, name, 1000.0)
+    monkeypatch.setattr(config, "TRUSTED_PROXY_HOPS", 0)
+    monkeypatch.setattr(config, "LOOP_GUARD_REPEATS", 1)
+    monkeypatch.setattr(config, "EFFORT", "")
+    monkeypatch.setattr(config, "EFFORT_BY_TIER", {1: "low", 2: "medium"})
+    monkeypatch.setattr(config, "MAX_TOKENS_BY_TIER", {1: 1024, 2: 2048})
     monkeypatch.setattr(config, "MODELS", config._with_lifecycle({
         "claude-haiku-5-5": config._model("anthropic", 1, (0.10, 0.50, 0.01), 1_000_000,
                                           long=(100_000, 0.50, 2.50)),

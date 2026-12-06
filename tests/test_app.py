@@ -187,8 +187,9 @@ def test_widget_script_and_demo_page_are_served_from_static():
 
 
 def test_a_model_outage_keeps_the_message_on_screen_and_offers_a_retry(monkeypatch):
-    """O2/O5: when every model fails, the customer's words stay on screen (and stored), and a Retry button
-    re-runs the turn from SQLite without storing the message twice."""
+    """O2/O5: when every model fails, the customer's words stay on screen (and stored), the degraded-mode text
+    shows with an ai_unavailable ticket, and a Retry button re-runs the turn from SQLite without storing the
+    message twice."""
     class Outage(FakeClient):
         down = True
 
@@ -205,14 +206,41 @@ def test_a_model_outage_keeps_the_message_on_screen_and_offers_a_retry(monkeypat
     at.run(timeout=30)
     at.chat_input[0].set_value("Is my tracker online?").run(timeout=30)
     assert not at.exception
-    assert _messages(at) == ["Is my tracker online?"]
-    assert TEXT["en"]["unavailable_saved"] in at.warning[0].value
+    assert _messages(at) == ["Is my tracker online?", TEXT["en"]["degraded"]]  # hours line hidden: [CONFIRM]
+    assert not at.warning  # the degraded text and the banner say it; the Retry button stays
+    assert "REQ-" in at.info[0].value
     cid = at.session_state.conversation_id
-    assert [r["content"] for r in db.load_messages(cid)] == ["Is my tracker online?"]
+    assert [r["content"] for r in db.load_messages(cid)] == ["Is my tracker online?"]  # fallback is display-only
+    [ticket] = db.list_tickets(cid)
+    assert ticket["reason"] == "ai_unavailable" and "Is my tracker online?" in ticket["payload"]
 
     client.down = False
     at.button(key="retry_turn").click().run(timeout=30)
     assert not at.exception
-    assert _messages(at) == ["Is my tracker online?", "Back again."]
+    assert _messages(at) == ["Is my tracker online?", TEXT["en"]["degraded"], "Back again."]
     assert not at.warning and at.session_state.retry_pending is None
     assert [r["role"] for r in db.load_messages(cid)] == ["user", "assistant"]  # one user row, not two
+
+
+def test_rate_limited_and_degraded_messages_never_reach_the_model(monkeypatch):
+    """O3 in the UI: app.py runs ChatBot.gate after the safety check and before route()."""
+    monkeypatch.setattr(config, "SCREEN_INPUTS", True)
+    monkeypatch.setattr(config, "RATE_SESSION_BURST", 1.0)
+    monkeypatch.setattr(config, "RATE_SESSION_PER_MIN", 0.001)
+    client = _fake(monkeypatch, message(text("S")), message(text("First answer")))
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    at.chat_input[0].set_value("Q1").run(timeout=30)
+    at.chat_input[0].set_value("Q2").run(timeout=30)
+    assert not at.exception and len(client.calls) == 2  # Q1's screen and reply only
+    assert at.chat_message[-1].markdown[0].value == TEXT["en"]["rate_limited"]
+
+    monkeypatch.setattr(config, "RATE_SESSION_BURST", 1000.0)
+    monkeypatch.setattr(config, "DAILY_BUDGET_USD", 0.000001)  # Q1's logged cost already exceeds it
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    at.chat_input[0].set_value("Q3").run(timeout=30)
+    assert len(client.calls) == 2 and TEXT["en"]["degraded"] in at.chat_message[-1].markdown[0].value
+    assert "REQ-" in at.info[0].value  # the degraded turn opened a ticket

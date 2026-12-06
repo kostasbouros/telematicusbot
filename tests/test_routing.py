@@ -53,19 +53,20 @@ def test_explain_names_the_choice_costs_and_exclusions(monkeypatch):
     ranked = routing.rank(2, 50_000, 500)
     reason = routing.explain("complex", 2, 50_000, 500, None, ranked)
     assert reason.startswith("Screen: complex → tier 2 needed. Chose gemini-test (est. $0.0164)")
-    assert "over claude-sonnet-5-5 (est. $0.1310)" in reason
+    assert "over claude-sonnet-5-5 (est. $0.1313)" in reason  # O2: the cold tail is a cache write too
     assert "claude-haiku-5-5 (tier 1)" in reason and "ollama-test (off)" in reason
 
     warm = routing.explain("complex", 2, 50_000, 500, "claude-sonnet-5-5",
-                           routing.rank(2, 50_000, 500, "claude-sonnet-5-5"))
-    assert "Chose claude-sonnet-5-5 (est. $0.0110 warm cache)" in warm
+                           routing.rank(2, 50_000, 500, "claude-sonnet-5-5", new_tokens=500), new_tokens=500)
+    # O2: the seed is a cache read and the new 500-token message a cache write (it was plain input before).
+    assert "Chose claude-sonnet-5-5 (est. $0.0112 warm cache)" in warm
 
 
 def test_explain_context_exclusion_and_screen_off(monkeypatch):
     _enable(monkeypatch, "ollama-test")
     reason = routing.explain("screen off", 1, 50_000, 100, None, routing.rank(1, 50_000, 100))
     assert reason.startswith("Screen: screen off → tier 1 needed. Chose claude-haiku-5-5")
-    assert "ollama-test (context 32K < needed 52K)" in reason
+    assert "ollama-test (context 32K < needed 51K)" in reason
 
 
 def test_gemini_is_never_ranked_until_the_paid_tier_is_confirmed(monkeypatch):
@@ -137,3 +138,54 @@ def test_batch_modifier_halves_the_cost():
     usage = _anthropic_usage(1000, 1000, read=1000, w5m=1000)
     assert routing.cost("claude-sonnet-5-5", usage | {"batch": True}) == pytest.approx(
         routing.cost("claude-sonnet-5-5", usage) * 0.5)
+
+
+# --- O2 cost-routing correction: the estimate is routing.cost() of an estimated usage --------------------------
+
+def test_a_120k_prompt_estimate_prices_haiku_at_its_long_tier():
+    cold = routing.estimated_cost("claude-haiku-5-5", 100_000, 20_000)
+    # Every prompt token is a 5-minute cache write at the long input rate; the output at the long output rate.
+    assert cold == pytest.approx((120_000 * 0.50 * 1.25 + config.EXPECTED_OUTPUT_TOKENS * 2.50) / 1e6)
+    assert cold == pytest.approx(routing.cost("claude-haiku-5-5", routing.estimated_usage(
+        "claude-haiku-5-5", 100_000, 20_000)))
+    short = routing.estimated_cost("claude-haiku-5-5", 80_000, 20_000)
+    assert short == pytest.approx((100_000 * 0.10 * 1.25 + config.EXPECTED_OUTPUT_TOKENS * 0.50) / 1e6)
+    assert cold > 5 * short  # the step, not just 20% more tokens
+
+
+def test_warm_cache_reads_the_seed_and_the_old_tail():
+    warm = routing.estimated_usage("claude-sonnet-5-5", 50_000, 3_000, "claude-sonnet-5-5", new_tokens=200)
+    assert (warm["cache_read_tokens"], warm["cache_write_5m_tokens"], warm["input_tokens"]) == (52_800, 200, 0)
+    cold = routing.estimated_usage("claude-sonnet-5-5", 50_000, 3_000, "claude-haiku-5-5", new_tokens=200)
+    assert (cold["cache_read_tokens"], cold["cache_write_5m_tokens"]) == (0, 53_000)
+    gemini = routing.estimated_usage("gemini-test", 50_000, 3_000, "gemini-test", new_tokens=200)
+    assert (gemini["input_tokens"], gemini["cache_read_tokens"]) == (53_000, 0)  # implicit cache not modelled
+
+
+def test_a_gemini_long_step_changes_the_ranking_above_its_threshold(monkeypatch):
+    _enable(monkeypatch, "gemini-test")
+    models = dict(config.MODELS)
+    models["gemini-test"] = config._model("gemini", 2, (0.30, 2.50, 0.075), 1_000_000,
+                                          long=(200_000, 6.0, 30.0)) | {"replacement": "x"}
+    monkeypatch.setattr(config, "MODELS", models)
+    assert routing.rank(2, 150_000, 1_000)[0] == "gemini-test"  # below the step: cheaper than cold Sonnet
+    assert routing.rank(2, 210_000, 1_000)[0] == "claude-sonnet-5-5"  # above it: the long rates make it dearer
+
+
+def test_per_tier_max_tokens_and_effort(monkeypatch):
+    monkeypatch.setattr(config, "MAX_TOKENS_BY_TIER", {1: 700, 2: 1500})
+    monkeypatch.setattr(config, "EFFORT_BY_TIER", {1: "low", 2: "medium"})
+    monkeypatch.setattr(config, "EFFORT", "")
+    assert (routing.max_tokens("claude-haiku-5-5"), routing.max_tokens("claude-sonnet-5-5")) == (700, 1500)
+    assert routing.max_tokens("unknown-model") == config.MAX_TOKENS
+    assert (routing.effort("claude-haiku-5-5"), routing.effort("claude-sonnet-5-5")) == ("low", "medium")
+    monkeypatch.setattr(config, "EFFORT", "high")
+    assert routing.effort("claude-haiku-5-5") == "high"  # the global setting still overrides
+
+
+def test_max_tier_caps_rank_and_failover(monkeypatch):
+    assert routing.rank(2, 1000, 100, max_tier=1) == ["claude-haiku-5-5"]
+    assert routing.failover_order("claude-haiku-5-5", 1, 1000, 100, max_tier=1) == []
+    reason = routing.explain("complex", 2, 1000, 100, None, ["claude-haiku-5-5"], max_tier=1)
+    assert "Conversation soft cap: tier 1 at most." in reason
+    assert "claude-sonnet-5-5 (tier 2 over the conversation cap)" in reason

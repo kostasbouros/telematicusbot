@@ -43,6 +43,13 @@ TEXT = {
         "retry": "Δοκιμάστε ξανά",
         "partial_note": "Η απάντηση διακόπηκε.",
         "queued": "Πολλά αιτήματα αυτή τη στιγμή. Το μήνυμά σας είναι σε αναμονή…",
+        # O3 budgets and limits. [CONFIRM] wording, Greek by a native speaker: docs/OPEN_ITEMS.md
+        "rate_limited": "Λάβαμε πολλά μηνύματα σε λίγο χρόνο. Περιμένετε ένα λεπτό και δοκιμάστε ξανά.",
+        "degraded": ("Η Eva δεν είναι διαθέσιμη αυτή τη στιγμή. Το μήνυμά σας αποθηκεύτηκε και ανοίξαμε αίτημα "
+                     "ώστε να σας απαντήσει συνάδελφος."),
+        "conversation_cap": ("Αυτή η συνομιλία έφτασε το όριό της. Πατήστε «Μιλήστε με άνθρωπο» για να συνεχίσει "
+                             "συνάδελφος, ή ξεκινήστε νέα συνομιλία."),
+        "soft_cap_offer": "Αν προτιμάτε, μπορεί να συνεχίσει συνάδελφος: πατήστε «Μιλήστε με άνθρωπο».",
         "screened": "Συγγνώμη, μπορώ να βοηθήσω μόνο με θέματα υποστήριξης του συστήματος εντοπισμού.",
         # C1 canned replies (no model call). [CONFIRM] numbers 112, 100 and the crisis line; [COUNSEL] wording.
         # Markers stay in this comment, never in the text: the text is stored and replayed to the model.
@@ -92,6 +99,13 @@ TEXT = {
         "retry": "Try again",
         "partial_note": "The reply was interrupted.",
         "queued": "Busy right now. Your message is in the queue…",
+        # O3 budgets and limits. [CONFIRM] wording: docs/OPEN_ITEMS.md
+        "rate_limited": "We received a lot of messages in a short time. Please wait a minute and try again.",
+        "degraded": ("Eva isn't available right now. Your message is saved and we opened a request so a colleague "
+                     "can answer you."),
+        "conversation_cap": ("This conversation has reached its limit. Press “Talk to a person” for a colleague to "
+                             "take over, or start a new conversation."),
+        "soft_cap_offer": "If you prefer, a colleague can take over: press “Talk to a person”.",
         "screened": "Sorry, I can only help with support for our tracking service.",
         "safety_reply": ("If you are in danger or someone is hurt, call 112 now. For a theft or a threat, contact the "
                          "police first on 100. We have passed your message to a colleague as urgent. We cannot "

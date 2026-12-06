@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import sqlite3
+import time
 import unicodedata
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -278,6 +279,43 @@ MIGRATIONS = [
     PRAGMA user_version = 13;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- O3 rate limits: one token bucket per key ("session:<uuid>" or "ip:<sha256 of the IP>", never a raw IP).
+    -- updated_at is epoch seconds. Rows idle for a day are pruned by purge_older_than.
+    CREATE TABLE IF NOT EXISTS rate_buckets (
+        key TEXT PRIMARY KEY,
+        tokens REAL NOT NULL,
+        updated_at REAL NOT NULL
+    );
+    -- O3: the 80% (alert) and 100% (degraded) budget crossings, once per period ('day:YYYY-MM-DD', 'month:YYYY-MM').
+    CREATE TABLE IF NOT EXISTS budget_alerts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+        period TEXT NOT NULL,
+        level TEXT NOT NULL CHECK (level IN ('alert', 'degraded')),
+        spend_usd REAL NOT NULL,
+        cap_usd REAL NOT NULL,
+        UNIQUE (period, level)
+    );
+    -- O3 (e): to measure whether thinking bills as output. Thinking blocks in the response, an estimate of the
+    -- visible output (text + tool calls) in tokens, and thinking tokens when the provider reports them (Gemini).
+    ALTER TABLE usage_log ADD COLUMN thinking_blocks INTEGER;
+    ALTER TABLE usage_log ADD COLUMN visible_output_est INTEGER;
+    ALTER TABLE usage_log ADD COLUMN thinking_tokens INTEGER;
+    PRAGMA user_version = 14;
+    COMMIT;
+    """,
+    """
+    BEGIN;
+    -- O5: one row the health check (ops.py health) writes, to prove the database accepts writes.
+    CREATE TABLE IF NOT EXISTS health_check (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        checked_at TEXT NOT NULL
+    );
+    PRAGMA user_version = 15;
+    COMMIT;
+    """,
 ]
 TICKET_FIELDS = ("reason", "summary", "urgency", "request_type", "plate", "contact_name", "contact_phone",
                  "preferred_contact_time", "language", "payload")
@@ -449,9 +487,14 @@ def purge_older_than(days):
         purged = conn.execute(
             "DELETE FROM conversations WHERE created_at < datetime('now', ?)", (f"-{int(days)} days",)
         ).rowcount
+        # O3: rate-limit buckets idle for a day are full again anyway; dropping them keeps no hashed IP longer.
+        conn.execute("DELETE FROM rate_buckets WHERE updated_at < ?", (time.time() - RATE_BUCKET_IDLE_S,))
     if purged:
         checkpoint()
     return purged
+
+
+RATE_BUCKET_IDLE_S = 24 * 3600  # [COUNSEL] docs/OPEN_ITEMS.md: retention of hashed IPs in rate_buckets
 
 
 def checkpoint():
@@ -462,6 +505,47 @@ def checkpoint():
     if busy:
         logging.getLogger(__name__).warning("WAL checkpoint was busy; the -wal file will be truncated later.")
     return not busy
+
+
+# --- O5 backups and health check: ops.py ------------------------------------------------------
+
+def backup_to(path):
+    """A consistent copy of the live database (sqlite3 online backup API).
+    shortcut: backup() restarts while others write; fine nightly on a small DB, else switch to VACUUM INTO."""
+    with connect() as conn:
+        dest = sqlite3.connect(path)
+        try:
+            conn.backup(dest)
+        finally:
+            dest.close()
+
+
+def verify_backup(path):
+    """Open a backup file read-only: (PRAGMA integrity_check result, row counts of the main tables)."""
+    conn = sqlite3.connect(f"file:{os.path.abspath(path)}?mode=ro", uri=True)
+    try:
+        result = conn.execute("PRAGMA integrity_check").fetchone()[0]
+        counts = {"conversations": conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0],
+                  "messages": conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0],
+                  "tickets": conn.execute("SELECT COUNT(*) FROM handoff_tickets").fetchone()[0]}
+    finally:
+        conn.close()
+    return result, counts
+
+
+def health_write():
+    with connect(write=True) as conn:
+        conn.execute("INSERT INTO health_check (id, checked_at) VALUES (1, strftime('%Y-%m-%d %H:%M:%f', 'now')) "
+                     "ON CONFLICT(id) DO UPDATE SET checked_at = excluded.checked_at")
+    return True
+
+
+def last_success_by_provider():
+    """{provider: created_at of its latest successful API attempt}, from usage_log (no model call)."""
+    with connect() as conn:
+        rows = conn.execute("SELECT provider, MAX(created_at) AS last FROM usage_log WHERE status = 'ok' "
+                            "GROUP BY provider").fetchall()
+    return {r["provider"]: r["last"] for r in rows}
 
 
 # --- S2 erasure (DSAR): pages/audit.py ------------------------------------------------------
@@ -859,13 +943,15 @@ USAGE_FIELDS = ("conversation_id", "message_id", "provider", "model", "purpose",
                 "http_status", "ttft_ms", "total_ms", "cache_write_5m_tokens", "cache_write_1h_tokens", "stop_reason",
                 "tool_calls_count", "price_version", "variant_id", "response_model",
                 # O2 (migration 13); optional
-                "error_kind", "retry_after_ms")
+                "error_kind", "retry_after_ms",
+                # O3 (migration 14); optional
+                "thinking_blocks", "visible_output_est", "thinking_tokens")
 _USAGE_INSERT = (  # same order as USAGE_FIELDS
     "INSERT INTO usage_log (conversation_id, message_id, provider, model, purpose, input_tokens, output_tokens, "
     "cache_read_tokens, cache_write_tokens, cost_usd, estimated, reason, turn_id, attempt_no, provider_request_id, "
     "escalated_from, status, error_class, http_status, ttft_ms, total_ms, cache_write_5m_tokens, "
     "cache_write_1h_tokens, stop_reason, tool_calls_count, price_version, variant_id, response_model, error_kind, "
-    "retry_after_ms) VALUES (" + ", ".join("?" * 30) + ")")
+    "retry_after_ms, thinking_blocks, visible_output_est, thinking_tokens) VALUES (" + ", ".join("?" * 33) + ")")
 
 
 def record_usage(rows):
@@ -960,3 +1046,60 @@ def staff_seen(email, idle_minutes):
         conn.execute("INSERT INTO staff_activity (email, last_seen) VALUES (?, datetime('now')) "
                      "ON CONFLICT(email) DO UPDATE SET last_seen = excluded.last_seen", (email,))
     return True
+
+
+# --- O3 budgets and rate limits (limits.py) -------------------------------------------------
+
+def spend_between(start, end):
+    """USD logged in usage_log with start <= created_at < end ('YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS', UTC)."""
+    with connect() as conn:
+        return conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM usage_log WHERE created_at >= ? AND created_at < ?",
+                            (start, end)).fetchone()[0]
+
+
+def conversation_spend(conversation_id):
+    """USD logged against one conversation (every attempt: screen, replies, retries, failed attempts)."""
+    with connect() as conn:
+        return conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM usage_log WHERE conversation_id = ?",
+                            (conversation_id,)).fetchone()[0]
+
+
+def record_budget_alert(period, level, spend_usd, cap_usd):
+    """True the first time this (period, level) is crossed; False if it was already recorded."""
+    with connect(write=True) as conn:
+        # ON CONFLICT ignores only the duplicate; a bad level still fails its CHECK (OR IGNORE would hide it).
+        return conn.execute("INSERT INTO budget_alerts (period, level, spend_usd, cap_usd) VALUES (?, ?, ?, ?) "
+                            "ON CONFLICT(period, level) DO NOTHING", (period, level, spend_usd, cap_usd)).rowcount == 1
+
+
+def list_budget_alerts(limit=20):
+    with connect() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM budget_alerts ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+def take_token(key, capacity, per_second, now=None):
+    """Token bucket: refill since the last call (at most `capacity`), then take one. Returns True if a token was
+    taken. One IMMEDIATE transaction, so concurrent Streamlit threads cannot both take the last token."""
+    now = time.time() if now is None else now
+    with connect(write=True) as conn:
+        row = conn.execute("SELECT tokens, updated_at FROM rate_buckets WHERE key = ?", (key,)).fetchone()
+        tokens = capacity if row is None else min(capacity, row["tokens"] + max(0.0, now - row["updated_at"]) * per_second)
+        allowed = tokens >= 1
+        conn.execute("INSERT INTO rate_buckets (key, tokens, updated_at) VALUES (?, ?, ?) "
+                     "ON CONFLICT(key) DO UPDATE SET tokens = excluded.tokens, updated_at = excluded.updated_at",
+                     (key, tokens - 1 if allowed else tokens, now))
+    return allowed
+
+
+def thinking_billing_stats(start, end):
+    """O3 (e): per model, reply rows with and without thinking blocks, and the mean of output_tokens minus the
+    estimated visible output. A clearly positive gap on rows with thinking means thinking is billed as output."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT model, (thinking_blocks > 0) AS with_thinking, COUNT(*) AS calls, "
+            "AVG(output_tokens) AS avg_output, AVG(visible_output_est) AS avg_visible_est, "
+            "AVG(output_tokens - visible_output_est) AS avg_gap, AVG(thinking_tokens) AS avg_thinking_reported "
+            "FROM usage_log WHERE purpose = 'reply' AND status = 'ok' AND visible_output_est IS NOT NULL "
+            "AND created_at >= ? AND created_at < date(?, '+1 day') GROUP BY 1, 2 ORDER BY 1, 2",
+            (start, end)).fetchall()
+    return [dict(r) for r in rows]

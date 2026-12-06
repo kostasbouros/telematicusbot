@@ -21,6 +21,7 @@ import anthropic
 import config
 import db
 import escalation
+import limits
 import logs
 import providers
 import routing
@@ -29,7 +30,7 @@ from guardrails import (_norm, filter_competitors, handoff_category, is_unresolv
                         parse_safety_keywords, redact_pii, safety_category, screen_input, strip_confirm,
                         strip_confirm_stream, ungrounded_figures, unmask)
 from i18n import TEXT
-from prompts import LANGUAGES, PROTECTED_CATEGORIES, identity, safety_keywords, seed_messages
+from prompts import LANGUAGES, PROTECTED_CATEGORIES, business_hours_line, identity, safety_keywords, seed_messages
 
 # Lets the API drop (not reject) a replayed thinking block whose history changed, e.g. after a
 # knowledge edit or MAX_HISTORY trimming; the turn then runs without that reasoning.
@@ -131,6 +132,11 @@ def _block_dict(block):
     return block.model_dump(mode="json", exclude_none=True)
 
 
+def _args_hash(arguments):
+    """SHA-256 of the canonical JSON arguments: the tool_audit hash and the O3 loop-guard key."""
+    return hashlib.sha256(json.dumps(arguments, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+
+
 def _is_plain_user(message):
     if message["role"] != "user":
         return False
@@ -181,6 +187,9 @@ class ChatBot:
             self.new_conversation()
         if not hasattr(self.ss, "pii"):  # sessions started before phones and plates were numbered
             self.ss.pii = {}
+        if not getattr(self.ss, "session_key", None):  # O3: this browser session's rate-limit bucket
+            self.ss.session_key = uuid.uuid4().hex
+        self._executed = {}  # O3 loop guard: (tool, arguments hash) -> times run in this turn
 
     # --- conversation state -------------------------------------------------------------
 
@@ -287,11 +296,13 @@ class ChatBot:
         return output_flags(reply, protected, [self.ss.messages[0]["content"], self._customer_text()], tickets)
 
     def save_hidden_turn(self, user_input, reply):
-        """Record a screened-out exchange. It is stored but never sent to the model."""
+        """Record a screened-out or refused exchange. It is stored but never sent to the model.
+        Returns the stored (redacted) customer text."""
         text = self._prepare(user_input)
         self._turn_started = None  # this turn ends here; the next one starts its own deadline
         self._save(text, [{"role": "user", "content": text}, {"role": "assistant", "content": reply}], hidden=True)
         self._flush_usage(self.ss.conversation_id, self.last_message_id)
+        return text
 
     def safety_turn(self, user_input):
         """C1 pre-check, before any model call (the Haiku screen included). On a theft, danger or abuse keyword:
@@ -312,6 +323,34 @@ class ChatBot:
         self.last_reply, self.last_model = reply, None
         self.request_human(category, category=category, urgency=_SAFETY_URGENCY.get(category, "urgent"))
         return reply
+
+    def gate(self, user_input, now=None):
+        """O3, after the C1 safety pre-check and before any model call (the Haiku screen included). Returns None when
+        the turn may go on, else the reason, with the customer's reply in self.last_reply:
+        - "rate_limited": this session or IP is over its token bucket. Nothing is stored (a flood fills no table).
+        - "degraded": a global daily or monthly cap is reached. The message is stored as a hidden turn (never sent
+          to a model) and one ticket per chat is opened, so a person answers instead.
+        - "conversation_cap": this chat's hard cap is reached. Stored as a hidden turn; the person button stays."""
+        if not limits.admit(self.ss.session_key, getattr(self.ss, "client_ip", None), now):
+            reason, reply = "rate_limited", TEXT[self.ss.lang]["rate_limited"]
+        elif limits.budget_state()["level"] == limits.DEGRADED:
+            reason, reply = "degraded", self._degraded_text()
+        elif limits.conversation_level(self.ss.conversation_id) == "hard":
+            reason, reply = "conversation_cap", TEXT[self.ss.lang]["conversation_cap"]
+        else:
+            return None
+        log.info("turn_refused_%s", reason)  # no text, no ids beyond the logger's request id
+        if reason != "rate_limited":
+            stored = self.save_hidden_turn(user_input, reply)
+            if reason == "degraded":  # the hidden turn is not in ss.messages, so the ticket gets its words here
+                self.request_human("ai_unavailable", words=[stored])
+        self.last_reply, self.last_model, self.last_message_id = reply, None, None
+        return reason
+
+    def _degraded_text(self):
+        """Static degraded-mode reply: fixed text plus the staff-managed hours and contact line (hidden if unconfirmed)."""
+        hours = business_hours_line(self.ss.lang)
+        return TEXT[self.ss.lang]["degraded"] + (f"\n\n{hours}" if hours else "")
 
     # --- usage audit ------------------------------------------------------------------------
 
@@ -343,8 +382,9 @@ class ChatBot:
             "thinking": {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
             "cache_control": {"type": "ephemeral"},  # caches the conversation so far; the seed has its own breakpoint
         }
-        if config.EFFORT:
-            params["output_config"] = {"effort": config.EFFORT}
+        effort = routing.effort(model)  # O3: set per tier on purpose; the API defaults differ by model
+        if effort:
+            params["output_config"] = {"effort": effort}
         return params
 
     def _trimmed(self):
@@ -379,13 +419,16 @@ class ChatBot:
                 return None
             tier = 1 if verdict == "simple" else 2
         history = self._trimmed()
-        tail = history[2:] + [{"role": "user", "content": self._prepare(user_input)}]
-        seed_tokens, tail_tokens = routing.estimate_tokens(history[:2]), routing.estimate_tokens(tail)
+        new = [{"role": "user", "content": self._prepare(user_input)}]
+        seed_tokens, tail_tokens = routing.estimate_tokens(history[:2]), routing.estimate_tokens(history[2:] + new)
         last_model = getattr(self.ss, "last_model", None)
-        ranked = routing.rank(tier, seed_tokens, tail_tokens, last_model)
-        self.reason = routing.explain(verdict, tier, seed_tokens, tail_tokens, last_model, ranked)
-        self.fallbacks = routing.failover_order(ranked[0], tier, seed_tokens, tail_tokens, last_model)
-        self._tier = tier
+        # O3 conversation soft cap: only tier-1 models answer from here on (the UI also offers a person).
+        self.ss.soft_capped = limits.conversation_level(self.ss.conversation_id) == "soft"
+        cap = {"max_tier": 1 if self.ss.soft_capped else None, "new_tokens": routing.estimate_tokens(new)}
+        ranked = routing.rank(tier, seed_tokens, tail_tokens, last_model, **cap)
+        self.reason = routing.explain(verdict, tier, seed_tokens, tail_tokens, last_model, ranked, **cap)
+        self.fallbacks = routing.failover_order(ranked[0], tier, seed_tokens, tail_tokens, last_model, **cap)
+        self._tier = min(tier, cap["max_tier"] or tier)
         return ranked[0]
 
     def stream_reply(self, user_input, model=None):
@@ -423,15 +466,18 @@ class ChatBot:
             history = self._trimmed()
             seed_tokens, tail_tokens = routing.estimate_tokens(history[:2]), routing.estimate_tokens(history[2:])
             last = getattr(self.ss, "last_model", None)
-            ranked = routing.rank(tier, seed_tokens, tail_tokens, last)
+            max_tier = 1 if limits.conversation_level(self.ss.conversation_id) == "soft" else None
+            ranked = routing.rank(tier, seed_tokens, tail_tokens, last, max_tier=max_tier)
             candidates = [model or ranked[0]] + routing.failover_order(model or ranked[0], tier, seed_tokens,
-                                                                       tail_tokens, last)
-            self.reason = "Manual retry. " + routing.explain("retry", tier, seed_tokens, tail_tokens, last, ranked)
+                                                                       tail_tokens, last, max_tier=max_tier)
+            self.reason = "Manual retry. " + routing.explain("retry", tier, seed_tokens, tail_tokens, last, ranked,
+                                                             max_tier=max_tier)
         yield from self._answer(start, candidates)
 
     def _answer(self, start, candidates):
         """Run the turn whose customer message is ss.messages[start] (already stored), then save the reply."""
         self._tool_failed = False
+        self._executed = {}  # O3 loop guard counts per turn
         self._turn_start = start  # C4: the turn a confirmation belongs to
         self._stored = len(self.ss.messages)
         self._partial = self._shown = ""
@@ -441,6 +487,9 @@ class ChatBot:
             yield from self._attempts(start, candidates, self._turn_started + config.TURN_DEADLINE_S, protected)
         except Exception as exc:
             partial = self._fail(start, protected)
+            if not partial:  # O5 degraded mode: no model answered at all, so a person does (one ticket per chat)
+                self.request_human("ai_unavailable")
+                self.last_reply = self._degraded_text()
             if isinstance(exc, ReplyFailed) and not partial:
                 raise
             raise (PartialReply if partial else ReplyFailed)(type(exc).__name__) from exc
@@ -575,14 +624,15 @@ class ChatBot:
         if trigger:
             self.request_human(trigger)
 
-    def request_human(self, trigger, category=None, urgency="high"):
+    def request_human(self, trigger, category=None, urgency="high", words=None):
         """Open an escalation ticket for a person, without any model call: the "Talk to a person" button, the
         code triggers and the C1 safety pre-check all end here. Returns the ticket id (the existing one if this
-        chat already has a ticket, unless this one is urgent and the existing one is not)."""
+        chat already has a ticket, unless this one is urgent and the existing one is not).
+        words: stored (redacted) customer text that is not in ss.messages, such as an O3 degraded-mode turn."""
         if self.ss.handoff_ticket and (urgency != "urgent" or getattr(self.ss, "handoff_urgency", None) == "urgent"):
             return self.ss.handoff_ticket
         history = self.ss.messages[2:]  # stored history: customer text is already redacted
-        words = [_text_of(m["content"]) for m in history if _is_plain_user(m) and _text_of(m["content"])]
+        words = [_text_of(m["content"]) for m in history if _is_plain_user(m) and _text_of(m["content"])] + (words or [])
         blocks = [(m["role"], b) for m in history if isinstance(m["content"], list) for b in m["content"]]
         category = category or (handoff_category(words[-1]) if words else None)
         cid = self._conversation_id(words[-1] if words else TEXT[self.ss.lang]["talk_to_person"])
@@ -641,12 +691,17 @@ class ChatBot:
                 except BaseException as exc:  # O1: every failed attempt gets its row; type name only, never str(exc)
                     self._log_failure(model, exc, ttft, started, stream)
                     raise
-            looped = final.stop_reason == "tool_use" and round_number >= config.MAX_TOOL_ROUNDS
+            repeated = self._repeated_calls(final.content) if final.stop_reason == "tool_use" else []
+            looped = final.stop_reason == "tool_use" and (round_number >= config.MAX_TOOL_ROUNDS or bool(repeated))
             self._log_usage(model, "reply", self._usage_of(final, messages), status="loop_guard" if looped else "ok",
                             ttft_ms=ttft, total_ms=_ms(started), provider_request_id=_request_id(stream),
                             response_model=getattr(final, "model", None), stop_reason=final.stop_reason,
-                            tool_calls_count=sum(b.type == "tool_use" for b in final.content))
-            if final.stop_reason == "tool_use" and round_number < config.MAX_TOOL_ROUNDS:
+                            tool_calls_count=sum(b.type == "tool_use" for b in final.content),
+                            **self._thinking_usage(final))
+            for block in repeated:  # S4: a call the guard stopped is still audited, never run
+                db.record_tool_call(self._conversation_id(self._title), str(block.name)[:100],
+                                    _args_hash(block.input), status="loop_guard", model=model)
+            if final.stop_reason == "tool_use" and not looped:
                 self.ss.messages.append({"role": "assistant", "content": final.content})
                 self.ss.messages.append({"role": "user", "content": self._run_tools(final.content)})
                 # O5: a tool round is stored as soon as it ran, so a later failure cannot repeat the tool.
@@ -671,6 +726,23 @@ class ChatBot:
             self._partial = ""
             return
 
+    def _repeated_calls(self, content):
+        """O3 loop guard: tool_use blocks whose (tool, arguments hash) already ran LOOP_GUARD_REPEATS times this turn.
+        If any is found, no tool of that response runs and the turn ends like the round cap (status loop_guard)."""
+        return [b for b in content if b.type == "tool_use"
+                and self._executed.get((b.name, _args_hash(b.input)), 0) >= config.LOOP_GUARD_REPEATS]
+
+    @staticmethod
+    def _thinking_usage(final):
+        """O3 (e): what is needed to measure whether thinking bills as output (db.thinking_billing_stats)."""
+        blocks = [b for b in final.content if b.type in ("thinking", "redacted_thinking")]
+        visible = [getattr(b, "text", None) if b.type == "text" else {"name": b.name, "input": b.input}
+                   for b in final.content if b.type in ("text", "tool_use")]
+        usage = getattr(final, "usage", None)
+        reported = usage.get("thinking_tokens") if isinstance(usage, dict) else None
+        return {"thinking_blocks": len(blocks), "visible_output_est": routing.estimate_tokens(visible) if visible else 0,
+                "thinking_tokens": reported}
+
     def _log_failure(self, model, exc, ttft, started, stream):
         status = ("cancelled" if isinstance(exc, (GeneratorExit, KeyboardInterrupt))
                   else "partial" if ttft is not None else "error")
@@ -685,9 +757,9 @@ class ChatBot:
         if provider == "anthropic":
             # Per-read timeout bounded by the time left (an answer already streaming is not cut). Minimum 5 s.
             timeout = max(5.0, deadline - self.clock())
-            return self.client.beta.messages.stream(**self._params(messages, config.MAX_TOKENS, model),
+            return self.client.beta.messages.stream(**self._params(messages, routing.max_tokens(model), model),
                                                     timeout=timeout)
-        return providers.stream(provider, model, identity(self.ss.lang), messages, config.MAX_TOKENS)
+        return providers.stream(provider, model, identity(self.ss.lang), messages, routing.max_tokens(model))
 
     @staticmethod
     def _usage_of(final, messages):
@@ -717,7 +789,7 @@ class ChatBot:
 
     def process_user_input(self, user_input, model=None):
         """Non-UI callers: run a turn and return the full reply text."""
-        if self.safety_turn(user_input):
+        if self.safety_turn(user_input) or self.gate(user_input):
             return self.last_reply
         for _ in self.stream_reply(user_input, model):
             pass
@@ -726,9 +798,9 @@ class ChatBot:
     def handle_tool_use(self, func_name, func_params):
         """S4: every tool call writes exactly one tool_audit row, whatever the outcome (a raised error included)."""
         cid = self._conversation_id(self._title)
-        args = json.dumps(func_params, sort_keys=True, ensure_ascii=False, default=str)
-        audit = functools.partial(db.record_tool_call, cid, str(func_name)[:100],
-                                  hashlib.sha256(args.encode()).hexdigest(), model=self.last_model)
+        digest = _args_hash(func_params)
+        self._executed[(func_name, digest)] = self._executed.get((func_name, digest), 0) + 1  # O3 loop guard
+        audit = functools.partial(db.record_tool_call, cid, str(func_name)[:100], digest, model=self.last_model)
         try:
             status, output = self._dispatch(cid, func_name, func_params)
         except Exception:

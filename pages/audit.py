@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 import streamlit as st
 
 import db
+import limits
 from guardrails import safe_markdown
 from staff import browser, reply_details, require_staff, staff_email, staff_nav
 
@@ -110,11 +111,45 @@ def _conversations(start, end):
         _transcript(by_id[chosen])
 
 
+def _budget():
+    """O3: today's and this month's spend against the global caps, and the recorded crossings."""
+    st.subheader("Budget")
+    state = limits.budget_state()
+    for warning in limits.unset_budget_warnings():
+        st.warning(warning, icon=":material/savings:")
+    for p in state["periods"]:
+        label = f"{p['period']}: {_money(p['spend'])} of {_money(p['cap'])} ({p['spend'] / p['cap']:.0%})"
+        {"ok": st.caption, "alert": st.warning, "degraded": st.error}[p["level"]](label)
+    if state["level"] == limits.DEGRADED:
+        st.error("Degraded mode: no model answers. Customers get the static reply and a ticket is opened.")
+    alerts = db.list_budget_alerts()
+    if alerts:
+        st.dataframe([{"When (UTC)": a["created_at"], "Period": a["period"], "Level": a["level"],
+                       "Spend": round(a["spend_usd"], 4), "Cap": a["cap_usd"]} for a in alerts], hide_index=True)
+
+
+def _thinking(start, end):
+    """O3 (e): does thinking bill as output? Compare output_tokens with the estimated visible output."""
+    rows = db.thinking_billing_stats(start, end)
+    if not rows:
+        return
+    st.subheader("Thinking tokens (measurement)")
+    st.dataframe([{"Model": r["model"], "Thinking blocks": "yes" if r["with_thinking"] else "no", "Calls": r["calls"],
+                   "Avg output tokens": round(r["avg_output"] or 0), "Avg visible (est.)": round(r["avg_visible_est"] or 0),
+                   "Avg gap": round(r["avg_gap"] or 0),
+                   "Avg thinking (reported)": None if r["avg_thinking_reported"] is None
+                   else round(r["avg_thinking_reported"])} for r in rows], hide_index=True)
+    st.caption("A gap well above zero only on rows with thinking blocks means thinking is billed as output. "
+               "Visible output is estimated at about 4 characters per token, so small gaps are noise.")
+
+
+_budget()
 today = datetime.now(timezone.utc).date()
 picked = st.date_input("Period (UTC)", (today - timedelta(days=30), today), max_value=today)
 if isinstance(picked, (tuple, list)) and len(picked) == 2:
     period = tuple(d.isoformat() for d in picked)
     _summary(*period)
+    _thinking(*period)
     _csv(*period)
     _conversations(*period)
 else:

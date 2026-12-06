@@ -19,9 +19,17 @@ def _bool(name, default):
 # Two conversational models: Haiku answers by default; the Haiku screen routes harder turns to Sonnet.
 MODEL = _env("MODEL", "claude-sonnet-5-5")
 FAST_MODEL = _env("FAST_MODEL", "claude-haiku-5-5")
-MAX_TOKENS = int(_env("MAX_TOKENS", "2048"))
-EFFORT = _env("EFFORT", "")  # low | medium | high | xhigh | max; empty = API default
+MAX_TOKENS = int(_env("MAX_TOKENS", "2048"))  # a model whose tier is not in MAX_TOKENS_BY_TIER
+# O3 per-request caps by model tier. [CONFIRM] docs/OPEN_ITEMS.md: judgements, not sources.
+MAX_TOKENS_BY_TIER = {1: int(_env("MAX_TOKENS_TIER1", "1024")), 2: int(_env("MAX_TOKENS_TIER2", "2048"))}
+# Effort is sent explicitly per tier because the API defaults differ (Haiku 5.5 medium, Sonnet 5.5 high).
+# Thinking stays adaptive: Sonnet 5.5 rejects "disabled", and its only off mode cannot carry block_binding.
+# [CONFIRM] docs/OPEN_ITEMS.md: low / medium until a golden-set run says otherwise.
+EFFORT_BY_TIER = {1: _env("EFFORT_TIER1", "low"), 2: _env("EFFORT_TIER2", "medium")}
+EFFORT = _env("EFFORT", "")  # if set, overrides EFFORT_BY_TIER for every model (the pre-O3 setting)
 MAX_TOOL_ROUNDS = int(_env("MAX_TOOL_ROUNDS", "5"))
+# O3 loop guard: a (tool, arguments hash) already run this many times in a turn stops the turn. [CONFIRM]
+LOOP_GUARD_REPEATS = int(_env("LOOP_GUARD_REPEATS", "1"))
 # Trimming edits history and makes the API drop replayed thinking from the cut on; keep it a rare safety net.
 MAX_HISTORY = int(_env("MAX_HISTORY", "100"))
 MAX_INPUT_CHARS = int(_env("MAX_INPUT_CHARS", "2000"))
@@ -30,6 +38,10 @@ COMPETITORS = [c.strip() for c in _env("COMPETITORS", "").split(",") if c.strip(
 DB_PATH = _env("DB_PATH", "data/eva.db")
 REDACT_STORED = _bool("REDACT_STORED", True)
 RETENTION_DAYS = int(_env("RETENTION_DAYS", "90"))
+# O5 (ops.py). Decided 2026-12-06, [COUNSEL] to confirm: daily backups kept this many days, no monthly/yearly copies.
+BACKUP_RETENTION_DAYS = int(_env("BACKUP_RETENTION_DAYS", "30"))
+HEALTH_MIN_FREE_MB = int(_env("HEALTH_MIN_FREE_MB", "500"))  # [CONFIRM]
+HEALTH_STALE_HOURS = float(_env("HEALTH_STALE_HOURS", "24"))  # [CONFIRM] a provider with no traffic also reads stale
 STAFF_PASSWORD = _env("STAFF_PASSWORD", "")  # used only when STAFF_AUTH=password (local development)
 # S4 staff sign-in: "oidc" (st.login against the company identity provider, configured in the [auth] section of
 # .streamlit/secrets.toml) or "password" (dev only: STAFF_PASSWORD, read-only, no actor recorded).
@@ -65,6 +77,31 @@ MAX_CONCURRENT_MODEL_CALLS = int(_env("MAX_CONCURRENT_MODEL_CALLS", "6"))  # per
 # pointless. [CONFIRM] the real values from the providers' error docs; until then only HTTP 402 and the
 # "billing_error" type disable a provider, and a spend-cap 429 is retried like any 429.
 SPEND_CAP_CODES = {c.strip() for c in _env("SPEND_CAP_CODES", "").split(",") if c.strip()}
+
+
+def _usd(name):
+    value = _env(name, "")
+    return float(value) if value else None
+
+
+# --- O3 budgets and abuse limits. Every value is a placeholder: [CONFIRM] docs/OPEN_ITEMS.md.
+# Global caps in USD, summed from usage_log.cost_usd per UTC day and calendar month. Empty = off (startup warning).
+# Set them BELOW the provider console limit so Eva degrades before the provider refuses.
+DAILY_BUDGET_USD = _usd("DAILY_BUDGET_USD")
+MONTHLY_BUDGET_USD = _usd("MONTHLY_BUDGET_USD")
+BUDGET_ALERT_RATIO = float(_env("BUDGET_ALERT_RATIO", "0.8"))  # alert once per period at this share of a cap
+# Per conversation: above the soft cap only tier-1 models answer and a person is offered; above the hard cap no
+# model answers. Empty = off.
+CONVERSATION_SOFT_CAP_USD = _usd("CONVERSATION_SOFT_CAP_USD")
+CONVERSATION_HARD_CAP_USD = _usd("CONVERSATION_HARD_CAP_USD")
+# Token buckets (burst size, refills per minute) per browser session and per client IP.
+RATE_SESSION_BURST = float(_env("RATE_SESSION_BURST", "10"))
+RATE_SESSION_PER_MIN = float(_env("RATE_SESSION_PER_MIN", "10"))
+RATE_IP_BURST = float(_env("RATE_IP_BURST", "30"))
+RATE_IP_PER_MIN = float(_env("RATE_IP_PER_MIN", "30"))
+# How many reverse proxies we run in front of Streamlit. 0 = trust no forwarded header and use the direct peer.
+# N = take the N-th X-Forwarded-For entry from the right (the one our own outermost proxy appended).
+TRUSTED_PROXY_HOPS = int(_env("TRUSTED_PROXY_HOPS", "0"))
 
 # O1: frozen on every usage_log row. Bump it whenever any price below changes. [CONFIRM] docs/OPEN_ITEMS.md
 PRICE_VERSION = "2026-12-06"
@@ -108,6 +145,11 @@ def _with_lifecycle(models):
 
 
 _gemini_in = float(_env("GEMINI_PRICE_IN", "0.30"))  # check Google's pricing page; these are defaults
+# O2: a Gemini model with a long-prompt price step (e.g. a Pro model above 200k). No defaults: unset = no step.
+# [CONFIRM] docs/OPEN_ITEMS.md: the threshold and prices come from Google's pricing page, verified by a person.
+_above, _in_long, _out_long = (_env(n, "") for n in ("GEMINI_LONG_ABOVE", "GEMINI_PRICE_IN_LONG",
+                                                      "GEMINI_PRICE_OUT_LONG"))
+_gemini_long = (int(_above), float(_in_long), float(_out_long)) if _above and _in_long and _out_long else None
 MODELS = _with_lifecycle({
     # Tier 1 answers simple turns; tier 2 also takes the turns the screen marks complex.
     FAST_MODEL: _model("anthropic", 1, _CLAUDE_PRICES.get(FAST_MODEL, _CLAUDE_PRICES["claude-sonnet-5-5"]), 1_000_000,
@@ -116,7 +158,8 @@ MODELS = _with_lifecycle({
                   long=_CLAUDE_LONG.get(MODEL)),
     GEMINI_MODEL: _model("gemini", int(_env("GEMINI_TIER", "2")),
                          (_gemini_in, float(_env("GEMINI_PRICE_OUT", "2.50")), _gemini_in / 4), 1_000_000,
-                         enabled=bool(os.getenv("GEMINI_API_KEY"))),  # presence only; the SDK reads the key
+                         enabled=bool(os.getenv("GEMINI_API_KEY")),  # presence only; the SDK reads the key
+                         long=_gemini_long),
     OLLAMA_MODEL: _model("ollama", int(_env("OLLAMA_TIER", "1")), (0.0, 0.0, 0.0), OLLAMA_NUM_CTX,
                          enabled=bool(OLLAMA_HOST)),
 })

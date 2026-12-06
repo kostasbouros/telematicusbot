@@ -18,13 +18,15 @@ What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI
 | Chat messages (customer and Eva) | `messages`; first words also as `conversations.title` | Redacted | Staff (audit page) | Yes, redacted | Retention purge; erasure routine |
 | Callback phone, plate, name | `handoff_tickets.contact_phone`, `plate`, `contact_name` | **Real** | Staff (feedback page) | No | Retention purge; erasure routine |
 | Ticket summary and handoff details (the customer's words, what Eva said) | `handoff_tickets.summary`, `reason`, `payload` | Redacted | Staff | No (written from the chat) | Retention purge; erasure routine |
-| IP address and browser string | `conversations.client_ip`, `user_agent` | Real | Staff (audit) | **Never** | Retention purge; erasure routine |
+| IP address (from proxy-set headers only, `TRUSTED_PROXY_HOPS`) and browser string | `conversations.client_ip`, `user_agent` | Real | Staff (audit) | **Never** | Retention purge; erasure routine |
 | Chat rating and comment | `ratings` | Comment redacted | Staff | No | Retention purge; erasure routine |
 | Reply feedback (question, reply, comment) | `feedback` | Redacted | Staff | No | Retention purge; erasure routine |
 | Lessons (staff-written rules drawn from feedback) | `lessons` | Staff text, which may quote a customer | Staff; sent in new chats | **Yes**, to every new chat | **Not erased** (see open items) |
 | Model usage log (tokens, cost, model, routing reason) | `usage_log` | No text | Staff | No | Kept for good; the link to the conversation is cleared |
 | Tool-call audit (tool name, status, a hash of the redacted arguments) | `tool_audit` | No text | Staff | No | Kept for good; the link to the conversation is cleared |
 | Erasure log (who erased which conversation numbers, row counts) | `erasure_log` | No text | Staff | No | Kept for good |
+| Rate-limit buckets (O3): a SHA-256 of the client IP, or a random session id, and a token count | `rate_buckets` | Hashed (pseudonymous) | System | **Never** | Pruned after a day idle, at app start |
+| Budget alerts (period, level, spend, cap) | `budget_alerts` | No text | Staff | No | Kept for good |
 | Staff sign-in activity (staff email, last seen) | `staff_activity` | Real (staff) | System | No | Kept while active; deleted at the first visit after the idle timeout |
 | Staff email on content edits | `content_revisions.actor` | Real (staff) | Staff | No | Kept (content is never deleted) |
 | Placeholder list | Browser session memory | Real | Nobody (code only) | **Never** | Gone when the session ends |
@@ -46,7 +48,7 @@ What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI
 | Conversations and everything tied to them | Deleted after `RETENTION_DAYS` (default 90) by `db.purge_older_than`, run at app start | **[COUNSEL]: retention period per class** |
 | Usage log, tool audit, erasure log | Kept indefinitely, no text | **[COUNSEL]** |
 | Lessons, knowledge content | Kept indefinitely (needed to rebuild old chats exactly) | **[COUNSEL]** |
-| Backups | Not handled in this code | **[CONFIRM]: backup copies and their lifecycle (O5)** |
+| Backups | `python ops.py backup` (nightly, cron) writes `backups/eva-YYYY-MM-DD.db` and deletes dated files older than `BACKUP_RETENTION_DAYS` (default 30). An erased or purged chat therefore survives in backups for at most that many days, then ages out. The off-host copy follows the same retention (README "Operations") | Decided 2026-12-06: 30 days, daily only, off-host encrypted in the EU with the same expiry. **[COUNSEL]: confirm; [CONFIRM]: the off-host provider** |
 
 **Lawful basis** for each processing purpose (answering support questions, callbacks, staff audit of IP and browser, quality review through feedback and lessons): **[COUNSEL]**.
 
@@ -58,7 +60,7 @@ What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI
   2. Download a readable JSON export: conversation details including IP and browser, messages, tickets, ratings and feedback.
   3. Tick the confirmation box and erase. This permanently deletes the conversations with their messages, tickets, ratings and feedback. Deleted database pages are overwritten (`secure_delete`), and the write-ahead log is truncated (`wal_checkpoint(TRUNCATE)`), so the data is not left in the database files.
   4. An `erasure_log` row records who erased which conversation numbers, and how many rows. It holds no text.
-- What erasure does **not** reach: lessons that quote the customer, backup copies, and anything copied out of the app (exports, emails).
+- What erasure does **not** reach: lessons that quote the customer, backup copies (until they age out after `BACKUP_RETENTION_DAYS`), and anything copied out of the app (exports, emails).
 
 ## Open items for counsel
 

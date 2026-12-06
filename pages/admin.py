@@ -10,6 +10,7 @@ from pathlib import Path
 import streamlit as st
 
 import db
+import limits
 import routing
 from guardrails import instruction_flags, url_hosts
 from prompts import CONFIRM_ITEMS, confirm_mode, ensure_default_content, task_instructions
@@ -95,6 +96,9 @@ def _overview():
                    "come from these categories.", icon=":material/warning:")
     for warning in routing.retirement_warnings():
         st.warning(warning, icon=":material/event_busy:")
+    budget = limits.budget_state()["level"]  # O3: details on the audit page
+    if budget != limits.OK:
+        st.warning(f"Spend budget: {budget}. See the Usage & audit page.", icon=":material/savings:")
     with st.expander("Preview the knowledge Eva receives"):
         st.code(rendered or "(empty)", language="markdown", wrap_lines=True)
 

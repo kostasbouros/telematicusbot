@@ -39,9 +39,30 @@ For each message, `routing.rank()`:
 1. keeps enabled models whose tier is high enough (simple turns: tier 1+; complex turns or a failed screen: tier 2);
 2. drops models whose context can't hold the prompt plus a reply (the seed with the platform manual is
    about 50K tokens, more than Ollama's default 32K `OLLAMA_NUM_CTX`);
-3. sorts by estimated cost: input tokens × input price + `EXPECTED_OUTPUT_TOKENS` × output price. For Claude
-   the knowledge seed is priced as a cache read when the conversation's last turn used the same model, otherwise
-   as a cache write. So a conversation stays on one model unless switching is really cheaper.
+3. sorts by estimated cost: `routing.cost()` of an estimated usage, the same function that prices logged calls,
+   so long-prompt steps (Haiku 5.5 above 100K tokens; a Gemini model's `GEMINI_LONG_ABOVE` step if set) apply to
+   the ranking too. Output is `EXPECTED_OUTPUT_TOKENS`. For Claude, when the conversation's last turn used the
+   same model, the seed and earlier messages are cache reads and only the new message is a cache write;
+   otherwise the whole prompt is a cache write (1.25x). So a conversation stays on one model unless switching is
+   really cheaper. Gemini and Ollama prompts are priced as plain input.
+
+Each tier has its own output cap and effort (`MAX_TOKENS_TIER1/2`, `EFFORT_TIER1/2`; defaults 1024/2048 and
+low/medium). Thinking stays adaptive.
+
+## Budgets and abuse limits (O3)
+Checked before any model call, after the safety keywords (`ChatBot.gate`):
+- **Rate limits**: token buckets per browser session and per client IP (`RATE_*`), in SQLite. A refused message
+  gets "please wait a minute" and is not stored. The IP comes only from proxy-set headers: set
+  `TRUSTED_PROXY_HOPS` to the number of proxies in front of Streamlit (0 = ignore `X-Forwarded-For`).
+- **Global caps**: `DAILY_BUDGET_USD` and `MONTHLY_BUDGET_USD`, summed from `usage_log` (UTC day, calendar
+  month). Set them below the provider console limit. At 80% one alert per period (a `budget_alerts` row, a
+  `budget_alert` log line, and banners on the audit and admin pages). At 100% Eva is in **degraded mode**: no
+  model answers, the message is stored (hidden), the customer gets a static reply with the business hours, and
+  one ticket per chat is opened (`ai_unavailable`).
+- **Per conversation**: above `CONVERSATION_SOFT_CAP_USD` only tier-1 models answer and the chat offers a
+  person; above `CONVERSATION_HARD_CAP_USD` no model answers.
+- **Loop guard**: a tool call repeated with identical arguments in one turn is not run; the turn ends with
+  "couldn't finish" and `status='loop_guard'`.
 
 The cheapest model answers; the others are fallbacks. If a model fails before any text or tool call (for
 example, Ollama is not running), the next one takes the turn. After a tool has run, there is no retry, so a
@@ -133,14 +154,48 @@ worked out at today's `config.MODELS` prices and frozen in the row. The log is a
 retention purge (its conversation link becomes empty). The **Usage & audit** page (`/audit`) shows totals
 and per-model figures for any period, a daily cost chart, a CSV export, and every conversation with its
 transcript, message timestamps and per-reply cost.
+It also shows today's and this month's spend against the budget caps, the recorded 80%/100% crossings, and a
+"Thinking tokens (measurement)" table: output tokens against the estimated visible output, split by whether the
+reply had thinking blocks, to check whether thinking is billed as output.
 
 Each reply row also stores **why that model was chosen** (`routing.explain`): the screen's verdict, the tier
 needed, the chosen model's estimated cost against the other candidates, the models that weren't eligible and
 why (off, tier too low, context too small), and any fallback after a failure. Each conversation stores the
-visitor's **IP address** (the first `X-Forwarded-For` hop, or the direct address; "as reported", since the
-browser can forge that header) and **browser** (User-Agent). Both pages show these on every reply: the
+visitor's **IP address** (from proxy-set headers only, see `TRUSTED_PROXY_HOPS`) and **browser** (User-Agent). Both pages show these on every reply: the
 Feedback review queue and the audit transcript. IP and browser are for staff only, are never sent to a model,
 and are deleted with the conversation after `RETENTION_DAYS`. Mention them in your privacy notice.
+
+## Operations: backups, restore test, health check (O5)
+`ops.py` uses the standard library only and makes no model calls. Each command prints JSON and exits 1 on failure,
+so cron or a monitor can alert on it.
+```
+python ops.py backup --dir backups        # backups/eva-YYYY-MM-DD.db, integrity-checked; older than BACKUP_RETENTION_DAYS deleted
+python ops.py restore-test --dir backups  # opens a copy of the newest backup: integrity_check + row counts
+python ops.py health                      # DB write, free disk (HEALTH_MIN_FREE_MB), last successful call per enabled
+                                          #   provider from usage_log (HEALTH_STALE_HOURS)
+```
+Example crontab (the app's host, UTC):
+```
+15 2 * * *  cd /srv/eva && .venv/bin/python ops.py backup --dir backups && <off-host copy, below>
+45 2 * * 0  cd /srv/eva && .venv/bin/python ops.py restore-test --dir backups
+*/10 * * * * cd /srv/eva && .venv/bin/python ops.py health > /dev/null || <alert>
+```
+**Off-host copy** (not in code; the destination is [CONFIRM] in docs/OPEN_ITEMS.md). After a successful backup, copy
+the newest `backups/eva-*.db` with the host's own tool: for example `rsync`/`scp` to a second machine, or the cloud
+provider's CLI to an encrypted bucket in the EU. Credentials come from the host's secret store or instance role,
+never from this repo or `.env`. Give the destination the same retention as `BACKUP_RETENTION_DAYS` (for example a
+bucket lifecycle rule), because erased chats stay in backups until they age out (docs/DATA_MAP.md). Keep daily
+copies only: no monthly or yearly long-term copies, which would outlive both the purge and erasure. Encrypt the copy.
+
+**Restore:** stop the app, copy the chosen backup to `DB_PATH`, delete any `DB_PATH-wal` and `DB_PATH-shm` files, start
+the app. Erasures done after the backup date are undone by a restore: before replacing the file, note the
+conversation numbers in `erasure_log` since that date (Usage & audit page) and erase them again afterwards.
+
+A stale provider in `health` means no successful call in that window. On a quiet night that can just mean no traffic.
+
+Recommendations only (not built, need approval): Litestream for a recovery point of minutes instead of a day; a
+reverse proxy with WebSocket upgrade and long read timeouts in front of Streamlit; an FTS5 keyword-answer tier when
+no model is available.
 
 ## Test
 ```
@@ -167,6 +222,7 @@ python evals/run_evals.py --yes # live, costs money: sends each case in evals/ca
 | `staff.py` | Staff sign-in (OIDC allowlist, roles, idle timeout; password mode for development) and the links between the staff pages. |
 | `db.py` | The only module with SQL. Schema changes: append to `db.MIGRATIONS`. |
 | `config.py` | Every setting, overridable from `.env`. |
+| `ops.py` | Backups, restore test and health check for cron (O5). |
 
 Change what Eva knows on the **Content admin** page (`/admin`, editors only; see Staff sign-in): upload files in the
 **Upload files** box at the top of the Content tab, or edit items. No code changes or restarts needed. Edits reach new conversations; open ones keep the content they started with. A short guide for staff and operators is in `USER_GUIDE.md`.

@@ -1,9 +1,13 @@
 """Model choice and cost: the cheapest enabled model that is capable enough and fits the prompt.
 
-Cost estimate per candidate = input tokens x input price + EXPECTED_OUTPUT_TOKENS x output price.
-Claude caches the seed (knowledge + manual): if the conversation's last turn used the same Claude model
-the seed is priced as a cache read, otherwise as a cache write (1.25x). That keeps a conversation on one
-model unless another is really cheaper, which also keeps its thinking and cache hits.
+The estimate per candidate is routing.cost() of an estimated usage, so ranking and billing share one price
+function (O2 cost-routing correction): the long-prompt step (Haiku 5.5 above 100k, a Gemini Pro above its
+threshold) and the cache multipliers apply to estimates exactly as they apply to logged calls.
+Claude caches the seed and the conversation so far (top-level cache_control): if the conversation's last turn used
+the same Claude model, everything before the new message is a cache read and the new message a cache write;
+otherwise the whole prompt is a cache write (1.25x). That keeps a conversation on one model unless another is
+really cheaper, which also keeps its thinking and cache hits. Gemini and Ollama prompts are priced as plain input
+(Gemini's implicit-cache discount is not modelled: [CONFIRM] docs/OPEN_ITEMS.md).
 """
 import datetime
 import json
@@ -41,38 +45,64 @@ def estimate_tokens(value):
     return len(json.dumps(value, ensure_ascii=False, default=str)) // 4
 
 
-def estimated_cost(model_id, seed_tokens, tail_tokens, last_model=None):
+def max_tokens(model_id):
+    """O3 per-request output cap: by the model's tier, else MAX_TOKENS."""
+    tier = config.MODELS.get(model_id, {}).get("tier")
+    return config.MAX_TOKENS_BY_TIER.get(tier, config.MAX_TOKENS)
+
+
+def effort(model_id):
+    """O3: the effort sent with every Claude call, by tier (EFFORT, if set, overrides). None = API default."""
+    tier = config.MODELS.get(model_id, {}).get("tier")
+    return config.EFFORT or config.EFFORT_BY_TIER.get(tier) or None
+
+
+def estimated_usage(model_id, seed_tokens, tail_tokens, last_model=None, new_tokens=0):
+    """The usage dict a call would log (see the module docstring). tail_tokens includes the new message,
+    new_tokens is its share (0 = unknown: a warm cache then reads the whole prompt)."""
     m = config.MODELS[model_id]
-    seed_price = m["price_in"]
+    prompt = seed_tokens + tail_tokens
+    usage = {"input_tokens": prompt, "output_tokens": config.EXPECTED_OUTPUT_TOKENS, "cache_read_tokens": 0,
+             "cache_write_tokens": 0, "cache_write_5m_tokens": 0}
     if m["provider"] == "anthropic":
-        seed_price = m["price_cache_read"] if model_id == last_model else m["price_in"] * CACHE_WRITE
-    return (seed_tokens * seed_price + tail_tokens * m["price_in"]
-            + config.EXPECTED_OUTPUT_TOKENS * m["price_out"]) / 1e6
+        new = min(new_tokens, prompt) if model_id == last_model else prompt
+        usage |= {"input_tokens": 0, "cache_read_tokens": prompt - new, "cache_write_tokens": new,
+                  "cache_write_5m_tokens": new}
+    return usage
 
 
-def rank(tier, seed_tokens, tail_tokens, last_model=None):
-    """Model ids, cheapest first: enabled, tier >= `tier`, and a context that holds the prompt plus a reply."""
-    needed = seed_tokens + tail_tokens + config.MAX_TOKENS
+def estimated_cost(model_id, seed_tokens, tail_tokens, last_model=None, new_tokens=0):
+    return cost(model_id, estimated_usage(model_id, seed_tokens, tail_tokens, last_model, new_tokens))
+
+
+def _fits(mid, m, seed_tokens, tail_tokens):
+    return m["context"] >= seed_tokens + tail_tokens + max_tokens(mid)
+
+
+def rank(tier, seed_tokens, tail_tokens, last_model=None, max_tier=None, new_tokens=0):
+    """Model ids, cheapest first: enabled, tier >= `tier` (and <= `max_tier`, the O3 conversation soft cap), and a
+    context that holds the prompt plus a reply."""
+    tier = min(tier, max_tier) if max_tier else tier
     fits = [mid for mid, m in config.MODELS.items()
-            if _usable(m) and m["tier"] >= tier and m["context"] >= needed]
-    ranked = sorted(fits, key=lambda mid: (estimated_cost(mid, seed_tokens, tail_tokens, last_model),
+            if _usable(m) and tier <= m["tier"] <= (max_tier or m["tier"]) and _fits(mid, m, seed_tokens, tail_tokens)]
+    ranked = sorted(fits, key=lambda mid: (estimated_cost(mid, seed_tokens, tail_tokens, last_model, new_tokens),
                                            -config.MODELS[mid]["tier"]))
     return ranked or [config.MODEL]
 
 
-def failover_order(primary, tier, seed_tokens, tail_tokens, last_model=None):
+def failover_order(primary, tier, seed_tokens, tail_tokens, last_model=None, max_tier=None, new_tokens=0):
     """O2: who takes a turn the primary could not start, by tier equivalence rather than price alone: the primary's
     tier on another model (another provider first), then one tier up, then local models whatever their tier.
-    Cheapest first within each step; only enabled models whose context fits."""
-    needed = seed_tokens + tail_tokens + config.MAX_TOKENS
+    Cheapest first within each step; only enabled models whose context fits and whose tier is <= max_tier."""
     base = config.MODELS.get(primary, {}).get("tier", tier)
     home = config.MODELS.get(primary, {}).get("provider")
 
     def step(test, same_provider_last=False):
         found = [mid for mid, m in config.MODELS.items()
-                 if mid != primary and _usable(m) and m["context"] >= needed and test(m)]
+                 if mid != primary and _usable(m) and _fits(mid, m, seed_tokens, tail_tokens) and test(m)
+                 and m["tier"] <= (max_tier or m["tier"])]
         return sorted(found, key=lambda mid: (same_provider_last and config.MODELS[mid]["provider"] == home,
-                                              estimated_cost(mid, seed_tokens, tail_tokens, last_model)))
+                                              estimated_cost(mid, seed_tokens, tail_tokens, last_model, new_tokens)))
 
     remote = lambda m: m["provider"] != "ollama"  # noqa: E731
     return (step(lambda m: remote(m) and m["tier"] == base, same_provider_last=True)
@@ -80,14 +110,15 @@ def failover_order(primary, tier, seed_tokens, tail_tokens, last_model=None):
             + step(lambda m: m["provider"] == "ollama"))
 
 
-def explain(verdict, tier, seed_tokens, tail_tokens, last_model, ranked):
-    """One line for staff: why ranked[0] answers. verdict: simple | complex | screen off | screen failed."""
+def explain(verdict, tier, seed_tokens, tail_tokens, last_model, ranked, max_tier=None, new_tokens=0):
+    """One line for staff: why ranked[0] answers. verdict: simple | complex | screen off | screen failed | retry."""
     def price(mid):
         warm = " warm cache" if mid == last_model and config.MODELS[mid]["provider"] == "anthropic" else ""
-        return f"est. ${estimated_cost(mid, seed_tokens, tail_tokens, last_model):.4f}{warm}"
+        return f"est. ${estimated_cost(mid, seed_tokens, tail_tokens, last_model, new_tokens):.4f}{warm}"
 
-    needed = seed_tokens + tail_tokens + config.MAX_TOKENS
     head = f"Screen: {verdict} → tier {tier} needed."
+    if max_tier and max_tier < tier:
+        head += f" Conversation soft cap: tier {max_tier} at most."
     if ranked[0] not in config.MODELS:
         return f"{head} No eligible model; used the main model {ranked[0]}."
     text = f"{head} Chose {ranked[0]} ({price(ranked[0])})"
@@ -101,9 +132,12 @@ def explain(verdict, tier, seed_tokens, tail_tokens, last_model, ranked):
             excluded.append(f"{mid} (off)")
         elif _unpaid_gemini(m):
             excluded.append(f"{mid} (off: paid tier not confirmed)")
-        elif m["tier"] < tier:
+        elif max_tier and m["tier"] > max_tier:
+            excluded.append(f"{mid} (tier {m['tier']} over the conversation cap)")
+        elif m["tier"] < min(tier, max_tier or tier):
             excluded.append(f"{mid} (tier {m['tier']})")
         else:
+            needed = seed_tokens + tail_tokens + max_tokens(mid)
             excluded.append(f"{mid} (context {m['context'] // 1000}K < needed {needed // 1000}K)")
     return text + (" Not eligible: " + ", ".join(excluded) + "." if excluded else "")
 

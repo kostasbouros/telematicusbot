@@ -480,3 +480,34 @@ def test_migration_13_adds_partial_status_and_error_kind_with_checks():
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute("INSERT INTO usage_log (provider, model, purpose, error_kind) VALUES (?, ?, ?, ?)",
                          ("anthropic", "m", "reply", "maybe"))
+
+
+# --- 11. degraded mode when every provider fails (O5) ----------------------------------------------------------
+
+def test_every_provider_failing_opens_one_ai_unavailable_ticket_and_shows_the_static_text():
+    from i18n import TEXT
+    client = ScriptClient(_anthropic(anthropic.InternalServerError, 500, "api_error"))
+    bot, _ = _bot(client)
+    bot.fallbacks = [config.MODEL]
+    with pytest.raises(ReplyFailed) as failed:
+        bot.process_user_input("my tracker 6912345678 is offline")
+    assert not isinstance(failed.value, PartialReply)
+    assert {c["model"] for c in client.calls} == {config.FAST_MODEL, config.MODEL}  # both providers were tried
+    cid = bot.ss.conversation_id
+    assert [r["content"] for r in db.load_messages(cid)] == ["my tracker [PHONE_1] is offline"]  # stored, redacted
+    [ticket] = db.list_tickets(cid)
+    assert ticket["reason"] == "ai_unavailable" and ticket["contact_phone"] == "6912345678"
+    assert "my tracker [PHONE_1] is offline" in json.loads(ticket["payload"])["customer_words"]
+    assert bot.last_reply == TEXT[bot.ss.lang]["degraded"]  # hours line hidden while it holds [CONFIRM]
+    assert bot.ss.retry_pending is not None  # Retry still offered
+    with pytest.raises(ReplyFailed):  # a second failing turn: still one ticket for the chat
+        bot.process_user_input("hello?")
+    assert len(db.list_tickets(cid)) == 1
+
+
+def test_a_partial_reply_opens_no_degraded_ticket():
+    client = ScriptClient(_Broken(["Hello "], ConnectionResetError("reset")))
+    bot, _ = _bot(client)
+    with pytest.raises(PartialReply):
+        bot.process_user_input("hello")
+    assert db.list_tickets(bot.ss.conversation_id) == []

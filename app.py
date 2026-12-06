@@ -8,9 +8,10 @@ import streamlit as st
 
 import config
 import db
+import limits
 import logs
 import routing
-from chatbot import UNRESOLVED_LIMIT, ChatBot, ReplyFailed
+from chatbot import UNRESOLVED_LIMIT, ChatBot, PartialReply, ReplyFailed
 from guardrails import redact_pii, safe_markdown
 from i18n import LANGUAGE_LABELS, SUGGESTIONS, TEXT
 from prompts import LANGUAGES, business_hours_line, ensure_default_content
@@ -79,7 +80,7 @@ def _init_db():
     db.init_db()
     ensure_default_content()
     db.purge_older_than(config.RETENTION_DAYS)
-    for warning in routing.retirement_warnings():  # staff-facing: console here, st.warning on the admin page
+    for warning in routing.retirement_warnings() + limits.unset_budget_warnings():  # staff-facing (admin page too)
         logging.warning(warning)
 
 
@@ -138,13 +139,14 @@ if WIDGET:
     st.markdown(WIDGET_CSS, unsafe_allow_html=True)
 if "lang" not in ss and st.query_params.get("lang") in LANGUAGES:  # the host page's language, first visit only
     ss.lang = st.query_params["lang"]
-if "client_ip" not in ss:  # staff audit only: stored on the conversation, never sent to the model
-    # shortcut: X-Forwarded-For (the hosting proxy's header) can be forged by the browser, so this is the IP
-    # "as reported"; use the proxy's last hop instead if the IP ever drives a security decision.
-    forwarded = st.context.headers.get("X-Forwarded-For", "")
-    direct = st.context.ip_address
-    ss.client_ip = forwarded.split(",")[0].strip() or (direct if isinstance(direct, str) else None)
-    ss.user_agent = (st.context.headers.get("User-Agent") or "")[:300] or None
+if "client_ip" not in ss:  # staff audit and the O3 per-IP rate limit; never sent to the model
+    # Only proxy-set headers are trusted (config.TRUSTED_PROXY_HOPS); a browser-sent X-Forwarded-For is ignored.
+    headers = st.context.headers
+    ss.client_ip = limits.client_ip(headers, st.context.ip_address)
+    if config.TRUSTED_PROXY_HOPS == 0 and headers.get("X-Forwarded-For"):
+        logging.warning("X-Forwarded-For present but TRUSTED_PROXY_HOPS=0: every client behind the proxy shares "
+                        "one IP bucket. Set TRUSTED_PROXY_HOPS to the number of proxies in front of Streamlit.")
+    ss.user_agent = (headers.get("User-Agent") or "")[:300] or None
 bot = ChatBot(ss)  # seeds ss.messages with seed_messages() on first run; they are never displayed
 t = TEXT[ss.lang]
 
@@ -248,11 +250,14 @@ for i, entry in enumerate(ss.display):
 
 if ss.get("unresolved_turns", 0) >= UNRESOLVED_LIMIT - 1 and not ss.handoff_ticket:
     st.info(t["offer_human"], icon=":material/person:")  # display-only; the next unresolved turn opens a ticket
+elif ss.get("soft_capped") and not ss.handoff_ticket:
+    st.info(t["soft_cap_offer"], icon=":material/person:")  # O3 conversation soft cap: display-only
 
 retry = not prompt and ss.pop("retry_requested", False) and ss.get("retry_pending")
 if ss.get("retry_pending") and not prompt and not retry:
     # O2/O5: the last turn got no full reply. The message is stored; the customer chooses to retry (never automatic).
-    st.warning(t["unavailable_saved"], icon=":material/cloud_off:")
+    if not ss.handoff_ticket:  # with a ticket open, the degraded text and the banner already say it
+        st.warning(t["unavailable_saved"], icon=":material/cloud_off:")
     st.button(t["retry"], icon=":material/refresh:", key="retry_turn", on_click=_retry)
 
 
@@ -283,6 +288,11 @@ if prompt or retry:
                     placeholder.markdown(safety)
                     ss.display.append({"role": "assistant", "content": safety})
                     st.rerun()  # the handoff banner shows the request number
+                refused = bot.gate(prompt)  # O3: rate limit, budget, conversation cap; before any model call
+                if refused:
+                    placeholder.markdown(bot.last_reply)
+                    ss.display.append({"role": "assistant", "content": bot.last_reply})
+                    st.rerun()
                 with st.spinner(t["typing"]):
                     model = bot.route(prompt)
                 if model:
@@ -292,11 +302,12 @@ if prompt or retry:
                     bot.save_hidden_turn(prompt, reply)
                     placeholder.markdown(reply)
                     ss.display.append({"role": "assistant", "content": reply})
-        except ReplyFailed:
+        except ReplyFailed as exc:
             # O5: the customer's message (and any partial reply) is stored; the rerun shows the retry offer.
+            # No words at all: last_reply is the degraded-mode text and a ticket is open (the banner shows it).
             if bot.last_reply:
-                ss.display.append({"role": "assistant", "content": bot.last_reply, "partial": True,
-                                   "model": bot.last_model})
+                ss.display.append({"role": "assistant", "content": bot.last_reply,
+                                   "partial": isinstance(exc, PartialReply), "model": bot.last_model})
         except Exception:
             # Failed before the message was stored (e.g. the database): undo the displayed user turn.
             if prompt:

@@ -291,3 +291,28 @@ def test_migration_12_adds_trace_columns_once_and_leaves_old_usage_rows_unchange
     with db.connect(write=True) as conn, pytest.raises(sqlite3.IntegrityError):
         conn.execute("INSERT INTO usage_log (provider, model, purpose, status) VALUES (?, ?, ?, ?)",
                      ("anthropic", "m", "reply", "weird"))
+
+
+def test_migration_14_adds_o3_tables_and_columns_without_touching_old_rows(tmp_path, monkeypatch):
+    import config
+    monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "v13.db"))
+    with db.connect() as conn:
+        for migration in db.MIGRATIONS[:13]:
+            conn.executescript(migration)
+    with db.connect(write=True) as conn:
+        conn.execute("INSERT INTO usage_log (provider, model, purpose, cost_usd, status) VALUES (?, ?, ?, ?, ?)",
+                     ("anthropic", "claude-haiku-5-5", "reply", 0.5, "ok"))
+    with db.connect() as conn:
+        before = dict(conn.execute("SELECT * FROM usage_log").fetchone())
+    for _ in range(2):
+        db.init_db()
+        with db.connect() as conn:
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS)  # 14 and every later one
+            after = dict(conn.execute("SELECT * FROM usage_log").fetchone())
+        assert {k: after[k] for k in before} == before
+        assert set(after) - set(before) == {"thinking_blocks", "visible_output_est", "thinking_tokens"}
+    assert db.take_token("k", 1, 0, now=1.0) and not db.take_token("k", 1, 0, now=2.0)
+    assert db.record_budget_alert("day:2026-12-06", "alert", 8.0, 10.0)
+    assert not db.record_budget_alert("day:2026-12-06", "alert", 9.0, 10.0)  # once per period and level
+    with pytest.raises(sqlite3.IntegrityError):
+        db.record_budget_alert("day:2026-12-06", "weird", 1.0, 10.0)

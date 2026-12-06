@@ -91,7 +91,7 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | **[COUNSEL]** The tooltip on the customer's delete button, which says it is not erasure | i18n.py `delete_help` (EL and EN) | Legal counsel |
 | **[COUNSEL]** Is it acceptable to keep conversation numbers in `erasure_log`, and usage and tool-audit rows (no text) after an erasure? | db.py migration 11, `erase_conversations` | Legal counsel |
 | Lessons drawn from feedback may quote a customer. They outlive erasure, because old chats need them to rebuild their exact history | db.py `erase_conversations` docstring | Legal counsel and product: retire and reword a lesson by hand if it quotes someone |
-| Backups and other copies of the database (O5). Erasure overwrites the live file and truncates the WAL, but not copies | none | Engineering and hosting |
+| Backups and other copies of the database (O5). Erasure overwrites the live file and truncates the WAL, but not copies. Backups now age out after `BACKUP_RETENTION_DAYS` (see the O5 section) | config.py `BACKUP_RETENTION_DAYS` | Legal counsel, engineering and hosting |
 | A theft report's location (coordinates, address) is redacted before it reaches the model and the ticket. Staff learn it by phone | guardrails.py `_PII` | Operations |
 | The telematics device serial format. Today a serial is caught only after a cue word ("device id", "serial", "συσκευή") | guardrails.py `[DEVICE_ID]` pattern | Engineering, from the device vendor |
 | Name and address coverage. These patterns are cue-based ("my name is", "με λένε", "οδός", "address:"), so a bare name or "Πατησίων 12" is missed. Needs a native Greek reviewer | guardrails.py `_NAME_CUE`, `_ADDRESS_CUE` | A native Greek speaker, plus support staff |
@@ -128,7 +128,47 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | Provider request ids are logged for Anthropic only. Gemini and Ollama calls have none | chatbot.py `_request_id` | Engineering |
 | Gemini thought signatures: tool calls that Claude made, replayed to Gemini, carry no signature. Gemini checks signatures only for calls made in the current turn, and a tool chain never switches model, so this should not fail. Not checked against a live Gemini call | providers.py `to_gemini` | Engineering, with an approved live test |
 | Greek wording of `unavailable_saved`, `retry`, `partial_note` and `queued` | i18n.py | A native Greek speaker |
-| Not built (O5 second half): nightly backups and a restore test, degraded mode (a ticket flagged `ai_unavailable`, static contact text, an FTS5 answer tier), and the health-check script. Not built (O2): cascade signals beyond the empty Gemini block, and the tiered-pricing cost correction (a 120k-token estimate) | none | Next phase |
+| Not built (O2): cascade signals beyond the empty Gemini block. O5 second half: see the next section | none | Next phase |
+
+## Degraded mode, backups, health check (O5 second half)
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| Any turn where no model produced a single word (every candidate failed, every breaker open, the deadline, or a one-off non-retryable error) opens an `ai_unavailable` ticket, one per chat, and shows the degraded text. A short blip can therefore put a ticket in the queue that a Retry would have made unnecessary. A cancelled run (the customer left) opens none; a partial reply opens none | chatbot.py `_answer` | Decided 2026-12-06 |
+| **[CONFIRM]** Contact phone and email, hours and response time shown in degraded mode and under the request number. The default text now asks for all four; an existing database keeps its current "Business hours" item until staff edit it | Content item "Business hours" (knowledge/business_hours.md, hidden while it holds [CONFIRM]) | Operations, in the admin page |
+| The degraded text is shown, not stored: after a reload the customer sees their message, the request banner and Retry, but not the text itself. Stored history stays equal to what was sent | app.py `except ReplyFailed` | Product |
+| Backup retention, decided 2026-12-06: 30 days, daily copies only, no monthly or yearly copies; the off-host copy is encrypted, in an EU region, with the same 30-day expiry. Erased or purged chats survive in backups for up to 30 days (worst case a chat exists `RETENTION_DAYS` + 30). A restore brings back chats erased after the backup date; the README restore steps say to erase them again. **[COUNSEL]** still to confirm against the erasure promise and the Hellenic DPA, and whether the privacy notice mentions backup expiry | config.py `BACKUP_RETENTION_DAYS = 30` | Decided; legal counsel to confirm |
+| **[CONFIRM]** Off-host backup destination, its region and its access. Not in code; the README describes the copy step. No credentials were added | README "Operations" | Engineering and hosting |
+| **[CONFIRM]** Health thresholds: 500 MB free disk; a provider is stale after 24 hours without a successful call. Staleness comes from real traffic only, so a quiet night or a provider with little routed traffic reads stale; it is not an outage probe (that would be a paid call) | config.py `HEALTH_MIN_FREE_MB`, `HEALTH_STALE_HOURS` | Engineering / operations: where the alert goes |
+| Backups use the online backup API, which can restart while other connections write. Fine nightly on a small DB; switch to `VACUUM INTO` if backups stall | db.py `backup_to` shortcut | Engineering |
+| Not built (recommendations, need approval): the FTS5 keyword-answer tier (needs an index kept in step with content revisions, a match threshold, and answers no grounding check covers), Litestream, a reverse-proxy config (WebSocket upgrade, long read timeouts) | none | Product and engineering |
+
+## Budgets, limits, loop guard, thinking (O3) and the cost estimate (O2 correction)
+
+Every number below is a placeholder. The report calls budget layers and loop guards inference, not sources.
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| **[CONFIRM]** Daily and monthly spend caps in USD. Off until set (a startup warning says so). They must sit **below** the Anthropic Console spend limit (and any Google billing cap), so Eva degrades before the provider refuses | config.py `DAILY_BUDGET_USD`, `MONTHLY_BUDGET_USD` (empty) | Finance, with the Console limit in hand |
+| **[CONFIRM]** When the provider's monthly cap resets (Anthropic: the 1st of the month; which time zone?). Eva's periods are the UTC day and calendar month of `usage_log.created_at` | limits.py `_periods` | Engineering, from the Console |
+| **[CONFIRM]** Alert at 80% of a cap. The alert is one `budget_alerts` row plus one `budget_alert` warning log line per period; nobody is paged unless the log pipeline routes that line | config.py `BUDGET_ALERT_RATIO = 0.8` | Operations: where the alert should go |
+| Spend is summed from rows already logged, and a turn's rows are logged when the turn ends. Turns in flight can overshoot a cap by up to about `MAX_CONCURRENT_MODEL_CALLS` turns. That margin is why the caps sit below the console limit | limits.py `budget_state` | Engineering |
+| **[CONFIRM]** Conversation soft cap (only tier-1 models answer from then on, and the chat offers a person) and hard cap (no model answers). Off until set | config.py `CONVERSATION_SOFT_CAP_USD`, `CONVERSATION_HARD_CAP_USD` | Product and finance |
+| A hard-capped chat does not open a ticket by itself; the reply points to "Talk to a person". A degraded-mode message does open one (one per chat) | chatbot.py `gate` | Support staff |
+| Degraded-mode and hard-cap turns are stored hidden: a model never sees them later, so after recovery the customer may need to repeat the question. The ticket carries their words | chatbot.py `gate` | Product |
+| **[CONFIRM]** Output cap per tier: 1024 tokens (tier 1), 2048 (tier 2). A cut-off reply ends with `stop_reason=max_tokens` in usage_log | config.py `MAX_TOKENS_BY_TIER` | Product, after reviewing cut-off replies |
+| **[CONFIRM]** Effort per tier: `low` (Haiku 5.5, whose API default is medium) and `medium` (Sonnet 5.5, whose API default is high). Thinking stays adaptive: Sonnet 5.5 rejects `disabled`, and its only off mode (`between_tools`) cannot be combined with the thinking-binding setting Eva sends. A global `EFFORT` in .env still overrides both. Changing either value invalidates open chats' prompt cache once | config.py `EFFORT_BY_TIER` | Engineering, with a golden-set run (live eval: needs approval) |
+| **Measure:** is thinking billed as output on Haiku 5.5 and Sonnet 5.5? Reply rows now carry `thinking_blocks` and `visible_output_est`; the audit page's "Thinking tokens (measurement)" table shows the gap. It needs live traffic or a paid probe, which was not run | db.py `thinking_billing_stats`; routing.py `anthropic_usage` docstring still asserts it | Engineering, after a week of live rows or an approved probe |
+| **[CONFIRM]** Loop guard: a (tool, arguments hash) already run once in a turn stops the turn with the "couldn't finish" reply and `status='loop_guard'`. The round cap (5 tool rounds) also still logs `loop_guard` | config.py `LOOP_GUARD_REPEATS = 1`, `MAX_TOOL_ROUNDS = 5` | Engineering |
+| **[CONFIRM]** Rate limits: 10 messages burst then 10 a minute per browser session; 30 burst then 30 a minute per IP. A refused message is shown "wait a minute" and is **not stored**. Safety keywords are checked before the limit, so a person in danger still gets the canned reply and a ticket | config.py `RATE_*` | Product and engineering |
+| A session bucket starts fresh after a browser refresh (a new session). The per-IP bucket is the backstop | limits.py `admit` | Engineering |
+| **[CONFIRM]** How many proxies sit in front of Streamlit in production. 0 (the default) ignores `X-Forwarded-For` and uses the direct peer; behind a proxy that makes every customer share one IP bucket (a warning is logged). The same value now feeds `conversations.client_ip`, which used to take the forgeable first hop | config.py `TRUSTED_PROXY_HOPS = 0` | IT / hosting |
+| **[CONFIRM]** Gemini long-prompt price step (for example a Pro model above 200k tokens): threshold, input and output prices. Unset = no step. You verify the values on Google's pricing page; no default was hard-coded | config.py `GEMINI_LONG_ABOVE`, `GEMINI_PRICE_IN_LONG`, `GEMINI_PRICE_OUT_LONG` | Engineering |
+| **[CONFIRM]** Re-verify Haiku 5.5's long step ($0.50 / $2.50 above 100k), already in code since O1 | config.py `_CLAUDE_LONG` | Engineering |
+| Gemini's implicit-cache discount is not in the estimate: Gemini prompts are priced as plain input when ranking | routing.py `estimated_usage` | Engineering |
+| The estimate assumes the whole cold Claude prompt is a 5-minute cache write (the seed and the conversation both have breakpoints), and a warm one reads all but the new message. This raised Sonnet's cold estimates slightly, so an enabled Gemini wins a few more cold turns | routing.py `estimated_usage` | Engineering |
+| Greek wording of `rate_limited`, `degraded`, `conversation_cap`, `soft_cap_offer` | i18n.py | A native Greek speaker |
+| **[COUNSEL]** `rate_buckets` keys hold a SHA-256 of the client IP (no salt): pseudonymous personal data. Rows idle for a day are pruned at app start | db.py `RATE_BUCKET_IDLE_S` | Counsel |
 
 ## Legal (for counsel; not decided here)
 

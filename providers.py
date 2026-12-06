@@ -109,9 +109,10 @@ def _final(text, calls, stop, usage):
     return SimpleNamespace(content=content, stop_reason=stop or ("tool_use" if calls else "end_turn"), usage=usage)
 
 
-def _usage(input_tokens, output_tokens, cache_read=0):
+def _usage(input_tokens, output_tokens, cache_read=0, thinking=None):
+    """thinking: tokens the provider reports as thinking (already inside output_tokens), for O3 (e)."""
     return {"input_tokens": input_tokens, "output_tokens": output_tokens, "cache_read_tokens": cache_read,
-            "cache_write_tokens": 0, "estimated": False}
+            "cache_write_tokens": 0, "estimated": False, "thinking_tokens": thinking}
 
 
 class _Stream:
@@ -161,7 +162,8 @@ class GeminiStream(_Stream):
         if meta:
             cached = meta.cached_content_token_count or 0
             usage = _usage((meta.prompt_token_count or 0) - cached,
-                           (meta.candidates_token_count or 0) + (meta.thoughts_token_count or 0), cached)
+                           (meta.candidates_token_count or 0) + (meta.thoughts_token_count or 0), cached,
+                           meta.thoughts_token_count)
         stop = _GEMINI_STOP.get(str(getattr(finish, "value", finish)))
         if not text and not calls:  # blocked or empty: the same prompt would be blocked again, so fail over
             raise EmptyResponse(f"Gemini returned no text and no tool call (stop: {stop})")

@@ -60,7 +60,7 @@ def test_ollama_stream_yields_text_and_returns_tool_blocks(monkeypatch):
     assert [b.type for b in final.content] == ["text", "tool_use"]
     assert final.content[1].id.startswith("toolu_") and final.content[1].input == {"urgency": "high"}
     assert final.usage == {"input_tokens": 120, "output_tokens": 30, "cache_read_tokens": 0,
-                           "cache_write_tokens": 0, "estimated": False}
+                           "cache_write_tokens": 0, "estimated": False, "thinking_tokens": None}
 
 
 def test_gemini_stream_maps_usage_and_max_tokens(monkeypatch):
@@ -76,8 +76,9 @@ def test_gemini_stream_maps_usage_and_max_tokens(monkeypatch):
         assert list(s.text_stream) == ["Γεια"]
         final = s.get_final_message()
     assert final.stop_reason == "max_tokens"
+    # O3 (e): the 10 thinking tokens are billed inside output_tokens and also reported on their own.
     assert final.usage == {"input_tokens": 200, "output_tokens": 50, "cache_read_tokens": 800,
-                           "cache_write_tokens": 0, "estimated": False}
+                           "cache_write_tokens": 0, "estimated": False, "thinking_tokens": 10}
 
 
 def test_gemini_stream_refuses_without_the_paid_tier_flag(monkeypatch):

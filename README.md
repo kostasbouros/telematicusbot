@@ -124,7 +124,18 @@ The allowlist is checked on every page run, so removing an email takes effect on
 login cookie lasts 30 days). Viewers can read everything but change nothing; editors can also edit content,
 approve or retire lessons and mark reviews done. Every content revision records the editor's email. If `[auth]` is
 missing, the pages say so and stay closed. For local development only, `STAFF_AUTH=password` uses
-`STAFF_PASSWORD` instead: read-only, and nothing is attributed.
+`STAFF_PASSWORD` instead: read-only, and nothing is attributed. With `DEV_ONLINE=true` and exactly one email in
+`STAFF_EDITORS`, the password gives full editor rights and every change is recorded under that email (for example,
+on Streamlit Cloud before OIDC is set up):
+
+```
+STAFF_AUTH=password
+STAFF_PASSWORD=<a long random password>
+DEV_ONLINE=true
+STAFF_EDITORS=editor@example.com
+```
+
+Anyone who has the password acts as that editor, so switch to `oidc` before more people need access.
 
 A content save that looks like instructions to Eva ("ignore previous instructions", role statements such as
 `system:`, prompt tags, or a link to a website no current content mentions) is held back. The editor sees what was

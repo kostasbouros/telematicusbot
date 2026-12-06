@@ -68,7 +68,7 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | **[CONFIRM]** Idle timeout for staff pages (30 minutes) | config.py `STAFF_IDLE_MINUTES` | Security owner |
 | **[CONFIRM]** Roles come from email allowlists in `.env`, not from identity-provider group claims (claim names depend on the provider) | config.py `STAFF_EDITORS`, `STAFF_VIEWERS` | IT / identity-provider admin |
 | A separate process, port or VPN/proxy allowlist for the staff pages (S4 "prefer") is not built: staff pages share the customer app's host | none | IT / hosting |
-| Password mode (`STAFF_AUTH=password`) stays as a development fallback, read-only. Production must run `oidc` | staff.py `_password_gate` | Engineering |
+| Password mode (`STAFF_AUTH=password`) stays as a development fallback, read-only. `DEV_ONLINE=true` with one `STAFF_EDITORS` email lets the shared password act as that editor (attribution rests on nobody else knowing the password). Production must run `oidc` | staff.py `_password_gate`, config.py `DEV_ONLINE` | Engineering |
 | **[CONFIRM]** Model-made support requests per conversation (3). Safety and code-triggered handoffs are not limited | config.py `MAX_TICKETS_PER_CONVERSATION` | Support staff |
 | **[CONFIRM]** "Yes" words that confirm a support request (EN, EL, Greeklish), start of message, ≤ 80 characters. A miss makes Eva ask again | tools.py `_YES` | A native Greek speaker, plus support staff |
 | **[CONFIRM]** Instruction-like patterns flagged at content save (EN and EL). Greek phrasing not reviewed by a native speaker | guardrails.py `_INSTRUCTION` | A native Greek speaker, plus the knowledge owner |

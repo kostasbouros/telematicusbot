@@ -40,11 +40,16 @@ def require_staff():
 
 def staff_email():
     """The signed-in staff member's email (the actor recorded on content revisions), or None in password mode."""
-    return None if config.STAFF_AUTH == "password" else (st.user.get("email") or "").lower() or None
+    return _dev_editor() if config.STAFF_AUTH == "password" else (st.user.get("email") or "").lower() or None
+
+
+def _dev_editor():
+    """DEV_ONLINE: the single STAFF_EDITORS email that password mode acts as; None (read-only) otherwise."""
+    return next(iter(config.STAFF_EDITORS)) if config.DEV_ONLINE and len(config.STAFF_EDITORS) == 1 else None
 
 
 def _password_gate():
-    """Local development only (STAFF_AUTH=password): no identity, so read-only and nothing is attributed."""
+    """STAFF_AUTH=password: read-only and unattributed, or an editor acting as the one DEV_ONLINE editor."""
     if not config.STAFF_PASSWORD:
         st.info("Set STAFF_PASSWORD in .env to use the staff pages in password mode.")
         st.stop()
@@ -54,7 +59,7 @@ def _password_gate():
         st.warning("Signed out after inactivity.")
     if st.session_state.get("staff_seen"):
         st.session_state.staff_seen = now
-        return "viewer"
+        return "editor" if _dev_editor() else "viewer"
     password = st.text_input("Staff password", type="password")
     if password and hmac.compare_digest(password.encode(), config.STAFF_PASSWORD.encode()):
         st.session_state.staff_seen = now

@@ -44,8 +44,11 @@ HEALTH_MIN_FREE_MB = int(_env("HEALTH_MIN_FREE_MB", "500"))  # [CONFIRM]
 HEALTH_STALE_HOURS = float(_env("HEALTH_STALE_HOURS", "24"))  # [CONFIRM] a provider with no traffic also reads stale
 STAFF_PASSWORD = _env("STAFF_PASSWORD", "")  # used only when STAFF_AUTH=password (local development)
 # S4 staff sign-in: "oidc" (st.login against the company identity provider, configured in the [auth] section of
-# .streamlit/secrets.toml) or "password" (dev only: STAFF_PASSWORD, read-only, no actor recorded).
+# .streamlit/secrets.toml) or "password" (dev only: STAFF_PASSWORD, read-only, no actor recorded; see DEV_ONLINE).
 STAFF_AUTH = _env("STAFF_AUTH", "oidc").lower()
+# shortcut: with STAFF_AUTH=password, the password grants editor rights as the ONE email in STAFF_EDITORS (it is the
+# recorded actor). Anyone with the password acts as that person; switch to oidc before more people need access.
+DEV_ONLINE = _bool("DEV_ONLINE", False)
 STAFF_EDITORS = {e.strip().lower() for e in _env("STAFF_EDITORS", "").split(",") if e.strip()}
 STAFF_VIEWERS = {e.strip().lower() for e in _env("STAFF_VIEWERS", "").split(",") if e.strip()}
 STAFF_IDLE_MINUTES = float(_env("STAFF_IDLE_MINUTES", "30"))  # [CONFIRM] docs/OPEN_ITEMS.md

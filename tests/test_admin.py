@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from streamlit.testing.v1 import AppTest
 
 import config
@@ -26,6 +27,24 @@ def test_password_mode_needs_the_password(monkeypatch):
     at = AppTest.from_file(PAGE).run(timeout=30)
     at.text_input[0].set_value("wrong").run(timeout=30)
     assert at.error and not at.tabs
+
+
+@pytest.mark.parametrize("dev_online, editors, can_edit", [
+    (False, {"ana@example.com"}, False),
+    (True, {"ana@example.com"}, True),
+    (True, {"ana@example.com", "bob@example.com"}, False),  # no single person to attribute saves to
+])
+def test_password_mode_edits_only_with_dev_online_and_one_editor(monkeypatch, dev_online, editors, can_edit):
+    import staff
+    monkeypatch.setattr(config, "STAFF_AUTH", "password")
+    monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
+    monkeypatch.setattr(config, "DEV_ONLINE", dev_online)
+    monkeypatch.setattr(config, "STAFF_EDITORS", editors)
+    at = AppTest.from_file(PAGE).run(timeout=30)
+    at.text_input[0].set_value("s3cret").run(timeout=30)
+    assert not at.exception and at.tabs
+    assert any(b.label == "Add category" for b in at.button) == can_edit
+    assert staff.staff_email() == ("ana@example.com" if can_edit else None)
 
 
 def test_add_category_and_item(monkeypatch, sign_in):

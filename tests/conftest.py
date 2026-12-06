@@ -52,8 +52,7 @@ def auto_confirm(monkeypatch):
 class FakeUser(dict):
     """Stands in for st.user: a signed-in identity-provider user (claims as dict keys), or signed out."""
     def __init__(self, email=None):
-        super().__init__({"email": email} if email else {})
-        self.is_logged_in = email is not None
+        super().__init__({"email": email, "is_logged_in": True} if email else {"is_logged_in": False})
 
 
 @pytest.fixture

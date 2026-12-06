@@ -39,9 +39,17 @@ def _statuses():
 def test_signed_out_staff_see_only_a_sign_in_button(sign_in):
     sign_in("ana@example.com")
     import streamlit
-    streamlit.user.is_logged_in = False
+    streamlit.user["is_logged_in"] = False
     at = AppTest.from_file(ADMIN).run(timeout=30)
     assert not at.tabs and [b.label for b in at.button] == ["Sign in"]
+
+
+def test_cloud_viewer_info_without_auth_config_fails_closed(sign_in, monkeypatch):
+    sign_in("ana@example.com")
+    import streamlit
+    monkeypatch.setattr(streamlit, "user", {"email": "ana@example.com"})  # Community Cloud, no [auth]: no is_logged_in
+    at = AppTest.from_file(ADMIN).run(timeout=30)
+    assert not at.exception and not at.tabs and [b.label for b in at.button] == ["Sign in"]
 
 
 def test_account_not_on_the_allowlist_is_refused(sign_in):

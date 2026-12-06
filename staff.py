@@ -17,7 +17,7 @@ def require_staff():
     an idle timeout takes effect on their next click, not when Streamlit's 30-day login cookie expires."""
     if config.STAFF_AUTH == "password":
         return _password_gate()
-    if not st.user.is_logged_in:
+    if not st.user.get("is_logged_in"):  # Community Cloud without [auth]: st.user has no such key, so fail closed
         st.info("Staff pages need a company sign-in.")
         if st.button("Sign in", type="primary"):
             try:

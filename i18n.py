@@ -37,6 +37,12 @@ TEXT = {
         "reply_feedback": "Τι ήταν σωστό ή λάθος; (προαιρετικό)",
         "typing": "Η Eva γράφει…",
         "unavailable": "Η Eva δεν είναι διαθέσιμη αυτή τη στιγμή. Δοκιμάστε ξανά σε λίγο.",
+        # O2/O5. [CONFIRM] Greek wording: docs/OPEN_ITEMS.md
+        "unavailable_saved": "Η Eva δεν μπόρεσε να απαντήσει αυτή τη στιγμή. Το μήνυμά σας έχει αποθηκευτεί: "
+                             "δοκιμάστε ξανά ή ζητήστε να μιλήσετε με έναν άνθρωπο.",
+        "retry": "Δοκιμάστε ξανά",
+        "partial_note": "Η απάντηση διακόπηκε.",
+        "queued": "Πολλά αιτήματα αυτή τη στιγμή. Το μήνυμά σας είναι σε αναμονή…",
         "screened": "Συγγνώμη, μπορώ να βοηθήσω μόνο με θέματα υποστήριξης του συστήματος εντοπισμού.",
         # C1 canned replies (no model call). [CONFIRM] numbers 112, 100 and the crisis line; [COUNSEL] wording.
         # Markers stay in this comment, never in the text: the text is stored and replayed to the model.
@@ -81,6 +87,11 @@ TEXT = {
         "reply_feedback": "What was right or wrong? (optional)",
         "typing": "Eva is typing…",
         "unavailable": "Eva is unavailable right now. Please try again in a moment.",
+        "unavailable_saved": "Eva couldn't answer right now. Your message is saved: try again, or ask to talk "
+                             "to a person.",
+        "retry": "Try again",
+        "partial_note": "The reply was interrupted.",
+        "queued": "Busy right now. Your message is in the queue…",
         "screened": "Sorry, I can only help with support for our tracking service.",
         "safety_reply": ("If you are in danger or someone is hurt, call 112 now. For a theft or a threat, contact the "
                          "police first on 100. We have passed your message to a colleague as urgent. We cannot "

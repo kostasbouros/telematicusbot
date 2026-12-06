@@ -3,9 +3,15 @@
 History is stored as Anthropic content blocks for every provider. These converters translate it on the way
 out and turn the reply back into the same block shape, so storage stays append-only and a conversation can
 move between providers. Only chatbot.ChatBot calls this module. The SDKs are imported lazily.
+
+O2: classify() sorts any provider's exception into retryable / non_retryable / provider_disabled, and BREAKER
+holds the per-(provider, model) circuit breakers and the disabled providers. ChatBot decides what to do with them.
 """
 import functools
 import json
+import random
+import threading
+import time
 import uuid
 from types import SimpleNamespace
 
@@ -18,7 +24,10 @@ _GEMINI_STOP = {"MAX_TOKENS": "max_tokens", "SAFETY": "refusal", "PROHIBITED_CON
 @functools.cache
 def _gemini():
     from google import genai
-    return genai.Client()  # reads GEMINI_API_KEY from the environment; never passed in code
+    from google.genai import types
+    # Reads GEMINI_API_KEY from the environment; never passed in code. One attempt per call: ChatBot retries (O2),
+    # so every attempt gets its own usage_log row.
+    return genai.Client(http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1)))
 
 
 @functools.cache
@@ -153,7 +162,10 @@ class GeminiStream(_Stream):
             cached = meta.cached_content_token_count or 0
             usage = _usage((meta.prompt_token_count or 0) - cached,
                            (meta.candidates_token_count or 0) + (meta.thoughts_token_count or 0), cached)
-        self.final = _final(text, calls, _GEMINI_STOP.get(str(getattr(finish, "value", finish))), usage)
+        stop = _GEMINI_STOP.get(str(getattr(finish, "value", finish)))
+        if not text and not calls:  # blocked or empty: the same prompt would be blocked again, so fail over
+            raise EmptyResponse(f"Gemini returned no text and no tool call (stop: {stop})")
+        self.final = _final(text, calls, stop, usage)
 
 
 class OllamaStream(_Stream):
@@ -176,3 +188,121 @@ class OllamaStream(_Stream):
 
 def stream(provider, model, system, messages, max_tokens):
     return {"gemini": GeminiStream, "ollama": OllamaStream}[provider](model, system, messages, max_tokens)
+
+
+# --- O2: error classification, backoff, circuit breaker -------------------------------------------------------
+
+RETRYABLE, NON_RETRYABLE, DISABLED = "retryable", "non_retryable", "provider_disabled"
+# Anthropic retries 408, 409, 429 and 5xx (529 = overloaded); Gemini advises retrying 429 and 503.
+_RETRY_STATUS = {408, 409, 429, 500, 502, 503, 504, 529}
+# Anthropic's error.type, which is all an error inside a stream (after HTTP 200) carries.
+_RETRY_TYPES = {"overloaded_error", "api_error", "rate_limit_error", "timeout_error"}
+# Transport failures by class name, so httpx, httpx2 and the SDK wrappers match without importing them.
+_TRANSPORT = {"APIConnectionError", "APITimeoutError", "TransportError", "ConnectError", "ReadError",
+              "RemoteProtocolError", "ReadTimeout", "ConnectTimeout", "WriteError", "PoolTimeout"}
+
+
+class EmptyResponse(Exception):
+    """The provider answered with no text and no tool call (e.g. a Gemini safety block)."""
+
+
+def status_of(exc):
+    for name in ("status_code", "code"):  # Anthropic and Ollama: status_code; google-genai: code
+        value = getattr(exc, name, None)
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+    return None
+
+
+def _retry_after(exc):
+    """Seconds from a retry-after header, or None (absent, or the HTTP-date form, which is not parsed)."""
+    headers = getattr(getattr(exc, "response", None), "headers", None)
+    try:
+        return max(0.0, float(headers.get("retry-after")))
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def classify(exc):
+    """(kind, retry_after_s). kind: RETRYABLE (retry with backoff), NON_RETRYABLE (do not repeat the same call; another
+    model may still take the turn) or DISABLED (spend cap or billing: the whole provider is off for a cooldown)."""
+    if isinstance(exc, EmptyResponse):
+        return NON_RETRYABLE, None
+    status, error_type = status_of(exc), getattr(exc, "type", None)
+    if status == 402 or error_type == "billing_error" or getattr(exc, "error_code", None) in config.SPEND_CAP_CODES:
+        return DISABLED, None
+    if status in _RETRY_STATUS or error_type in _RETRY_TYPES or (status or 0) >= 500:
+        return RETRYABLE, _retry_after(exc)
+    if (status or 0) >= 400:
+        return NON_RETRYABLE, None
+    if isinstance(exc, (ConnectionError, TimeoutError)) or _TRANSPORT & {c.__name__ for c in type(exc).__mro__}:
+        return RETRYABLE, None
+    return NON_RETRYABLE, None
+
+
+def backoff(attempt, rand=random.random):
+    """Full jitter: a random wait in [0, min(cap, base * 2^attempt)). attempt 0 is the first retry."""
+    return rand() * min(config.BACKOFF_CAP_S, config.BACKOFF_BASE_S * 2 ** attempt)
+
+
+class Breaker:
+    """In-process circuit breakers per (provider, model), plus providers disabled after a spend-cap error.
+    closed -> open after BREAKER_FAILURES failures within BREAKER_WINDOW_S -> after BREAKER_COOLDOWN_S one
+    half-open probe -> closed on success, open again on failure. Only retryable / disabled failures count:
+    a 400 means the provider is up. shortcut: per process; a multi-worker deployment needs shared state."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self._lock = threading.Lock()
+        self._keys = {}  # key -> {"failures": [times], "opened": time or None, "probing": bool}
+        self._disabled = {}  # provider -> time it is enabled again
+
+    def state(self, key):
+        with self._lock:
+            entry = self._keys.get(key)
+            if not entry or entry["opened"] is None:
+                return "closed"
+            return "open" if self.clock() - entry["opened"] < config.BREAKER_COOLDOWN_S else "half_open"
+
+    def allow(self, key):
+        """May an attempt start now? In half-open, only the first caller gets the probe."""
+        with self._lock:
+            entry = self._keys.get(key)
+            if not entry or entry["opened"] is None:
+                return True
+            if self.clock() - entry["opened"] < config.BREAKER_COOLDOWN_S or entry["probing"]:
+                return False
+            entry["probing"] = True
+            return True
+
+    def success(self, key):
+        with self._lock:
+            self._keys.pop(key, None)
+
+    def release(self, key):
+        """An attempt ended with no verdict (cancelled): free the half-open probe."""
+        with self._lock:
+            if key in self._keys:
+                self._keys[key]["probing"] = False
+
+    def failure(self, key):
+        now = self.clock()
+        with self._lock:
+            entry = self._keys.setdefault(key, {"failures": [], "opened": None, "probing": False})
+            if entry["opened"] is not None:  # the half-open probe failed: open again
+                entry["opened"], entry["probing"] = now, False
+                return
+            entry["failures"] = [t for t in entry["failures"] if now - t < config.BREAKER_WINDOW_S] + [now]
+            if len(entry["failures"]) >= config.BREAKER_FAILURES:
+                entry["opened"], entry["failures"] = now, []
+
+    def disable(self, provider):
+        with self._lock:
+            self._disabled[provider] = self.clock() + config.PROVIDER_DISABLE_S
+
+    def disabled(self, provider):
+        with self._lock:
+            return self.clock() < self._disabled.get(provider, float("-inf"))
+
+
+BREAKER = Breaker()

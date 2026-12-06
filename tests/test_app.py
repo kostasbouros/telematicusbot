@@ -184,3 +184,35 @@ def test_widget_script_and_demo_page_are_served_from_static():
         assert option in widget
     assert 'searchParams.set("widget", "1")' in widget
     assert 'src="eva-widget.js"' in (static / "demo.html").read_text(encoding="utf-8")
+
+
+def test_a_model_outage_keeps_the_message_on_screen_and_offers_a_retry(monkeypatch):
+    """O2/O5: when every model fails, the customer's words stay on screen (and stored), and a Retry button
+    re-runs the turn from SQLite without storing the message twice."""
+    class Outage(FakeClient):
+        down = True
+
+        def stream(self, **params):
+            if self.down:
+                self.calls.append(params)
+                raise RuntimeError("provider down")
+            return super().stream(**params)
+
+    client = Outage(message(text("S")), message(text("Back again.")))
+    monkeypatch.setattr(chatbot, "_default_client", lambda: client)
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    at.chat_input[0].set_value("Is my tracker online?").run(timeout=30)
+    assert not at.exception
+    assert _messages(at) == ["Is my tracker online?"]
+    assert TEXT["en"]["unavailable_saved"] in at.warning[0].value
+    cid = at.session_state.conversation_id
+    assert [r["content"] for r in db.load_messages(cid)] == ["Is my tracker online?"]
+
+    client.down = False
+    at.button(key="retry_turn").click().run(timeout=30)
+    assert not at.exception
+    assert _messages(at) == ["Is my tracker online?", "Back again."]
+    assert not at.warning and at.session_state.retry_pending is None
+    assert [r["role"] for r in db.load_messages(cid)] == ["user", "assistant"]  # one user row, not two

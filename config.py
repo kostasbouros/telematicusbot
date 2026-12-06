@@ -51,6 +51,21 @@ OLLAMA_MODEL = _env("OLLAMA_MODEL", "qwen3:8b")  # must support tool calling
 OLLAMA_NUM_CTX = int(_env("OLLAMA_NUM_CTX", "32768"))
 EXPECTED_OUTPUT_TOKENS = int(_env("EXPECTED_OUTPUT_TOKENS", "500"))  # reply length assumed when ranking models
 
+# --- O2/O5 resilience. Every number here is a judgement from BEST_PRACTICES, not a source: [CONFIRM] docs/OPEN_ITEMS.md
+TURN_DEADLINE_S = float(_env("TURN_DEADLINE_S", "25"))  # no new reply attempt starts after this; a person is waiting
+MAX_ATTEMPTS_PER_MODEL = int(_env("MAX_ATTEMPTS_PER_MODEL", "3"))  # first try + retries of retryable errors
+BACKOFF_BASE_S = float(_env("BACKOFF_BASE_S", "0.5"))  # full jitter: uniform(0, min(cap, base * 2^n))
+BACKOFF_CAP_S = float(_env("BACKOFF_CAP_S", "4"))
+BREAKER_FAILURES = int(_env("BREAKER_FAILURES", "5"))  # per (provider, model), within BREAKER_WINDOW_S
+BREAKER_WINDOW_S = float(_env("BREAKER_WINDOW_S", "60"))
+BREAKER_COOLDOWN_S = float(_env("BREAKER_COOLDOWN_S", "45"))  # then one half-open probe
+PROVIDER_DISABLE_S = float(_env("PROVIDER_DISABLE_S", "3600"))  # after a spend-cap or billing error
+MAX_CONCURRENT_MODEL_CALLS = int(_env("MAX_CONCURRENT_MODEL_CALLS", "6"))  # per process; the notes suggest 4 to 8
+# Provider error codes (Anthropic error.details.error_code) that mean a spend cap or billing stop, so retrying is
+# pointless. [CONFIRM] the real values from the providers' error docs; until then only HTTP 402 and the
+# "billing_error" type disable a provider, and a spend-cap 429 is retried like any 429.
+SPEND_CAP_CODES = {c.strip() for c in _env("SPEND_CAP_CODES", "").split(",") if c.strip()}
+
 # O1: frozen on every usage_log row. Bump it whenever any price below changes. [CONFIRM] docs/OPEN_ITEMS.md
 PRICE_VERSION = "2026-12-06"
 # (input, output, cache read). A Claude id missing here is priced as Sonnet.

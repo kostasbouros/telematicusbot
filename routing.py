@@ -60,6 +60,26 @@ def rank(tier, seed_tokens, tail_tokens, last_model=None):
     return ranked or [config.MODEL]
 
 
+def failover_order(primary, tier, seed_tokens, tail_tokens, last_model=None):
+    """O2: who takes a turn the primary could not start, by tier equivalence rather than price alone: the primary's
+    tier on another model (another provider first), then one tier up, then local models whatever their tier.
+    Cheapest first within each step; only enabled models whose context fits."""
+    needed = seed_tokens + tail_tokens + config.MAX_TOKENS
+    base = config.MODELS.get(primary, {}).get("tier", tier)
+    home = config.MODELS.get(primary, {}).get("provider")
+
+    def step(test, same_provider_last=False):
+        found = [mid for mid, m in config.MODELS.items()
+                 if mid != primary and _usable(m) and m["context"] >= needed and test(m)]
+        return sorted(found, key=lambda mid: (same_provider_last and config.MODELS[mid]["provider"] == home,
+                                              estimated_cost(mid, seed_tokens, tail_tokens, last_model)))
+
+    remote = lambda m: m["provider"] != "ollama"  # noqa: E731
+    return (step(lambda m: remote(m) and m["tier"] == base, same_provider_last=True)
+            + step(lambda m: remote(m) and m["tier"] == base + 1)
+            + step(lambda m: m["provider"] == "ollama"))
+
+
 def explain(verdict, tier, seed_tokens, tail_tokens, last_model, ranked):
     """One line for staff: why ranked[0] answers. verdict: simple | complex | screen off | screen failed."""
     def price(mid):

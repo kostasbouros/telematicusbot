@@ -266,6 +266,18 @@ MIGRATIONS = [
     PRAGMA user_version = 12;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- O2: a reply that broke off after its first words. Set once at insert; NULL = complete (and every older row).
+    -- A partial row is shown to the customer but never replayed to a model (no request ever contained it).
+    ALTER TABLE messages ADD COLUMN status TEXT CHECK (status IN ('partial'));
+    -- O2: how a failed attempt was classified (providers.classify), and the provider's retry-after if it sent one.
+    ALTER TABLE usage_log ADD COLUMN error_kind TEXT
+        CHECK (error_kind IN ('retryable', 'non_retryable', 'provider_disabled'));
+    ALTER TABLE usage_log ADD COLUMN retry_after_ms INTEGER;
+    PRAGMA user_version = 13;
+    COMMIT;
+    """,
 ]
 TICKET_FIELDS = ("reason", "summary", "urgency", "request_type", "plate", "contact_name", "contact_phone",
                  "preferred_contact_time", "language", "payload")
@@ -361,10 +373,10 @@ def delete_conversation(conversation_id):
 
 
 def append_messages(conversation_id, messages, hidden=False, model=None, safety_category=None,
-                    grounding_flags=None, output_flags=None):
-    """Store one turn atomically; returns the id of the last message. `messages` are API-shaped dicts.
+                    grounding_flags=None, output_flags=None, status=None):
+    """Store messages atomically; returns the id of the last message. `messages` are API-shaped dicts.
     `model`, `safety_category` (a canned C1 reply), `grounding_flags` (C3) and `output_flags` (S3) are recorded on
-    assistant rows; the flag lists go on the turn's last assistant row, the one holding the final reply."""
+    assistant rows; the flag lists and `status` ('partial', O2) go on the last assistant row given."""
     last_id = None
     last_assistant = max((i for i, m in enumerate(messages) if m["role"] == "assistant"), default=None)
     flags = None if grounding_flags is None else json.dumps(grounding_flags, ensure_ascii=False)
@@ -375,10 +387,10 @@ def append_messages(conversation_id, messages, hidden=False, model=None, safety_
             last = i == last_assistant
             last_id = conn.execute(
                 "INSERT INTO messages (conversation_id, role, content_json, hidden, model, safety_category, "
-                "grounding_flags, output_flags) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "grounding_flags, output_flags, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (conversation_id, m["role"], json.dumps(m["content"]), int(hidden),
                  model if assistant else None, safety_category if assistant else None,
-                 flags if last else None, withheld if last else None),
+                 flags if last else None, withheld if last else None, status if last else None),
             ).lastrowid
     return last_id
 
@@ -406,11 +418,12 @@ def mark_grounding_reviewed(message_id):
 def load_messages(conversation_id):
     with connect() as conn:
         rows = conn.execute(
-            "SELECT id, role, content_json, hidden, model, safety_category, output_flags FROM messages "
+            "SELECT id, role, content_json, hidden, model, safety_category, output_flags, status FROM messages "
             "WHERE conversation_id = ? ORDER BY id", (conversation_id,),
         ).fetchall()
     return [{"id": r["id"], "role": r["role"], "content": json.loads(r["content_json"]),
              "hidden": bool(r["hidden"]), "model": r["model"], "safety_category": r["safety_category"],
+             "status": r["status"],
              "output_flags": json.loads(r["output_flags"]) if r["output_flags"] else None}
             for r in rows]
 
@@ -844,13 +857,15 @@ USAGE_FIELDS = ("conversation_id", "message_id", "provider", "model", "purpose",
                 # O1 trace fields (migration 12); all optional
                 "turn_id", "attempt_no", "provider_request_id", "escalated_from", "status", "error_class",
                 "http_status", "ttft_ms", "total_ms", "cache_write_5m_tokens", "cache_write_1h_tokens", "stop_reason",
-                "tool_calls_count", "price_version", "variant_id", "response_model")
+                "tool_calls_count", "price_version", "variant_id", "response_model",
+                # O2 (migration 13); optional
+                "error_kind", "retry_after_ms")
 _USAGE_INSERT = (  # same order as USAGE_FIELDS
     "INSERT INTO usage_log (conversation_id, message_id, provider, model, purpose, input_tokens, output_tokens, "
     "cache_read_tokens, cache_write_tokens, cost_usd, estimated, reason, turn_id, attempt_no, provider_request_id, "
     "escalated_from, status, error_class, http_status, ttft_ms, total_ms, cache_write_5m_tokens, "
-    "cache_write_1h_tokens, stop_reason, tool_calls_count, price_version, variant_id, response_model) "
-    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    "cache_write_1h_tokens, stop_reason, tool_calls_count, price_version, variant_id, response_model, error_kind, "
+    "retry_after_ms) VALUES (" + ", ".join("?" * 30) + ")")
 
 
 def record_usage(rows):

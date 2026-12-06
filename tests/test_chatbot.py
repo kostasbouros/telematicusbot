@@ -5,7 +5,7 @@ import pytest
 
 import config
 import db
-from chatbot import BINDING_BETA, TOOL_LIMIT_REPLY, ChatBot
+from chatbot import BINDING_BETA, TOOL_LIMIT_REPLY, ChatBot, PartialReply, ReplyFailed
 from fakes import FakeClient, default_seed, message, session, text, thinking, tool_use
 from prompts import identity
 
@@ -217,14 +217,16 @@ def test_tool_round_limit(monkeypatch):
     assert ss.messages[-1] == {"role": "assistant", "content": [{"type": "text", "text": TOOL_LIMIT_REPLY["el"]}]}
 
 
-def test_api_error_rolls_back_history():
+def test_api_error_keeps_the_customer_message_and_offers_a_retry():
+    """O5: a failed reply no longer rolls the turn back: the message is stored and ss.messages mirrors SQLite."""
     ss = session()
     bot = ChatBot(ss, FakeClient(error=RuntimeError("boom")))
     before = list(ss.messages)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(ReplyFailed):
         bot.process_user_input("hello")
-    assert ss.messages == before
-    assert ss.conversation_id is None
+    assert ss.messages == before + [{"role": "user", "content": "hello"}]
+    assert [r["content"] for r in db.load_messages(ss.conversation_id)] == ["hello"]
+    assert ss.retry_pending == {"model": None, "tier": None}
 
 
 def test_history_trim_keeps_seed_and_never_starts_on_tool_result(monkeypatch):
@@ -346,9 +348,11 @@ def test_no_fallback_after_a_tool_ran():
 
     ss, bot = _bot(ToolThenFail(message(tool_use("create_support_request", REQUEST))))
     bot.fallbacks = [config.MODEL]
-    with pytest.raises(ConnectionError):
+    with pytest.raises(ReplyFailed):
         bot.process_user_input("yes, submit it", config.FAST_MODEL)
     assert len(db.list_tickets()) == 1  # the ticket is not opened a second time
+    assert {c["model"] for c in bot.client.calls} == {config.FAST_MODEL}  # kept on the tool chain's model
+    assert ss.retry_pending["model"] == config.FAST_MODEL
 
 
 def test_conversation_keeps_visitor_ip_and_browser_and_reply_logs_the_route_reason():
@@ -368,7 +372,7 @@ def test_fallback_and_blocked_turns_explain_themselves():
     bot = ChatBot(session(), client)
     bot.fallbacks = [config.MODEL]
     bot.process_user_input("hello", config.FAST_MODEL)
-    assert "claude-haiku-5-5 failed before replying (ConnectionError); fell back to claude-sonnet-5-5." \
+    assert "claude-haiku-5-5 failed before replying (ConnectionError, retryable). Fell back to claude-sonnet-5-5." \
         in _usage_rows()[-1]["reason"]
 
     blocked = FakeClient(SimpleNamespace(content=[text("B")], usage=SimpleNamespace(
@@ -436,20 +440,21 @@ def test_retry_sequence_writes_one_row_per_attempt_with_rising_attempt_no(monkey
     rows = _usage_rows()
     assert [(r["attempt_no"], r["purpose"], r["model"], r["status"]) for r in rows] == [
         (1, "screen", config.FAST_MODEL, "ok"), (2, "reply", config.FAST_MODEL, "error"),
-        (3, "reply", config.MODEL, "ok")]
+        (3, "reply", config.FAST_MODEL, "error"), (4, "reply", config.FAST_MODEL, "error"),  # O2: 529 is retried
+        (5, "reply", config.MODEL, "ok")]
     assert len({r["turn_id"] for r in rows}) == 1 and rows[0]["turn_id"]
-    screen, failed, ok = rows
+    screen, failed, _, _, ok = rows
     assert (screen["provider_request_id"], screen["response_model"]) == ("req_screen", "claude-haiku-5-5")
     assert (failed["error_class"], failed["http_status"], failed["input_tokens"], failed["cost_usd"]) == (
         "_Overloaded", 529, 0, 0)
     assert failed["escalated_from"] is None and ok["escalated_from"] == config.FAST_MODEL
     assert (ok["provider_request_id"], ok["response_model"], ok["stop_reason"], ok["tool_calls_count"]) == (
-        "req_3", "claude-sonnet-5-5-20261201", "end_turn", 0)
+        "req_5", "claude-sonnet-5-5-20261201", "end_turn", 0)
     assert all(r["price_version"] == config.PRICE_VERSION and r["total_ms"] is not None for r in rows)
     assert ok["ttft_ms"] is not None and ok["variant_id"] is None
 
     bot.process_user_input("again", config.MODEL)  # the next turn gets a new turn id and starts at attempt 1
-    nxt = _usage_rows()[3:]
+    nxt = _usage_rows()[5:]
     assert [r["attempt_no"] for r in nxt] == [1] and nxt[0]["turn_id"] != rows[0]["turn_id"]
 
 
@@ -478,7 +483,7 @@ def test_failed_screen_and_mid_stream_failure_still_write_rows(monkeypatch):
     bot = ChatBot(session(), ScreenDown())
     model = bot.route("hello")
     assert model == config.MODEL  # the screen fails open to tier 2
-    with pytest.raises(ConnectionError):
+    with pytest.raises(PartialReply):
         for _ in bot.stream_reply("hello", model):
             pass
     screen, partial = _usage_rows()

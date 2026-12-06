@@ -59,3 +59,15 @@ def sign_in(monkeypatch):
             monkeypatch.setattr(config, "STAFF_EDITORS" if role == "editor" else "STAFF_VIEWERS", {email.lower()})
         return logouts
     return _sign_in
+
+
+@pytest.fixture(autouse=True)
+def resilience_state(monkeypatch):
+    """O2/O5 state is per process: every test gets fresh breakers and model slots, and backoff never really sleeps."""
+    import threading
+
+    import chatbot
+    import providers
+    monkeypatch.setattr(providers, "BREAKER", providers.Breaker())
+    monkeypatch.setattr(chatbot, "_SLOTS", threading.BoundedSemaphore(config.MAX_CONCURRENT_MODEL_CALLS))
+    monkeypatch.setattr(chatbot, "_sleep", lambda seconds: None)

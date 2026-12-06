@@ -171,7 +171,9 @@ def test_usage_log_holds_counts_and_cost_never_text(monkeypatch):
                                      "turn_id", "attempt_no", "provider_request_id", "escalated_from", "status",
                                      "error_class", "http_status", "ttft_ms", "total_ms", "cache_write_5m_tokens",
                                      "cache_write_1h_tokens", "stop_reason", "tool_calls_count", "price_version",
-                                     "variant_id", "response_model"}
+                                     "variant_id", "response_model",
+                                     # O2 (migration 13): an enum and a number
+                                     "error_kind", "retry_after_ms"}
     dumped = json.dumps(rows, ensure_ascii=False)
     for value in [*ss.pii.values(), *ss.pii, "nikos@", "38.0123", "Baker"]:
         assert value not in dumped

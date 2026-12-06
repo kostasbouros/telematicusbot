@@ -283,7 +283,7 @@ def test_migration_12_adds_trace_columns_once_and_leaves_old_usage_rows_unchange
     for _ in range(2):  # idempotent: the second run applies nothing and raises nothing
         db.init_db()
         with db.connect() as conn:
-            assert conn.execute("PRAGMA user_version").fetchone()[0] == 12 == len(db.MIGRATIONS)
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS)  # 12 and every later one
             after = dict(conn.execute("SELECT * FROM usage_log").fetchone())
         assert {k: after[k] for k in before} == before
         assert set(after) - set(before) == set(db.USAGE_FIELDS[12:])

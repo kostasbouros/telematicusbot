@@ -10,7 +10,7 @@ import config
 import db
 import logs
 import routing
-from chatbot import UNRESOLVED_LIMIT, ChatBot
+from chatbot import UNRESOLVED_LIMIT, ChatBot, ReplyFailed
 from guardrails import redact_pii, safe_markdown
 from i18n import LANGUAGE_LABELS, SUGGESTIONS, TEXT
 from prompts import LANGUAGES, business_hours_line, ensure_default_content
@@ -107,6 +107,10 @@ def _new_chat():
 def _talk_to_person():
     """C2: a ticket for a person with no model call, so it works even when every model is down."""
     ChatBot(st.session_state).request_human("customer_button")
+
+
+def _retry():
+    st.session_state.retry_requested = True
 
 
 def _change_language():
@@ -232,6 +236,8 @@ if ss.handoff_ticket:
 for i, entry in enumerate(ss.display):
     with st.chat_message(entry["role"], avatar=AVATARS[entry["role"]]):
         st.markdown(safe_markdown(entry["content"]))  # S3: no links, images or auto-links from customer or model
+        if entry.get("partial"):  # O2: words that arrived before the reply broke off
+            st.caption(t["partial_note"])
         if entry.get("message_id"):
             question = ss.display[i - 1]["content"] if i else ""
             key = f"fb_{entry['message_id']}"
@@ -243,37 +249,58 @@ for i, entry in enumerate(ss.display):
 if ss.get("unresolved_turns", 0) >= UNRESOLVED_LIMIT - 1 and not ss.handoff_ticket:
     st.info(t["offer_human"], icon=":material/person:")  # display-only; the next unresolved turn opens a ticket
 
-if prompt:
-    ss.display.append({"role": "user", "content": prompt})
-    with st.chat_message("user", avatar=AVATARS["user"]):
-        st.markdown(safe_markdown(prompt))
+retry = not prompt and ss.pop("retry_requested", False) and ss.get("retry_pending")
+if ss.get("retry_pending") and not prompt and not retry:
+    # O2/O5: the last turn got no full reply. The message is stored; the customer chooses to retry (never automatic).
+    st.warning(t["unavailable_saved"], icon=":material/cloud_off:")
+    st.button(t["retry"], icon=":material/refresh:", key="retry_turn", on_click=_retry)
+
+
+def _stream_into(placeholder, chunks):
+    """Stream a reply into the placeholder; show the final text if display filters or the output check changed it."""
+    with placeholder.container():
+        streamed = st.write_stream(_with_typing_indicator((safe_markdown(c) for c in chunks), t["typing"]))
+    if safe_markdown(bot.last_reply) != streamed:
+        placeholder.markdown(safe_markdown(bot.last_reply))
+    ss.display.append({"role": "assistant", "content": bot.last_reply,
+                       "message_id": bot.last_message_id, "model": bot.last_model})
+
+
+if prompt or retry:
+    if prompt:
+        ss.display.append({"role": "user", "content": prompt})
+        with st.chat_message("user", avatar=AVATARS["user"]):
+            st.markdown(safe_markdown(prompt))
     with st.chat_message("assistant", avatar=AVATARS["assistant"]):
         placeholder = st.empty()
+        bot.on_queued = lambda: placeholder.caption(t["queued"])  # O5: every model slot is taken; waiting
         try:
-            safety = bot.safety_turn(prompt)  # C1: before route(), whose Haiku screen is itself a model call
-            if safety:
-                placeholder.markdown(safety)
-                ss.display.append({"role": "assistant", "content": safety})
-                st.rerun()  # the handoff banner shows the request number
-            with st.spinner(t["typing"]):
-                model = bot.route(prompt)
-            if model:
-                with placeholder.container():
-                    chunks = (safe_markdown(c) for c in bot.stream_reply(prompt, model))
-                    streamed = st.write_stream(_with_typing_indicator(chunks, t["typing"]))
-                reply = bot.last_reply
-                if safe_markdown(reply) != streamed:  # display filters or the output check changed the text
-                    placeholder.markdown(safe_markdown(reply))
-                ss.display.append({"role": "assistant", "content": reply,
-                                   "message_id": bot.last_message_id, "model": bot.last_model})
+            if retry:
+                _stream_into(placeholder, bot.retry_turn())
             else:
-                reply = t["screened"]
-                bot.save_hidden_turn(prompt, reply)
-                placeholder.markdown(reply)
-                ss.display.append({"role": "assistant", "content": reply})
+                safety = bot.safety_turn(prompt)  # C1: before route(), whose Haiku screen is itself a model call
+                if safety:
+                    placeholder.markdown(safety)
+                    ss.display.append({"role": "assistant", "content": safety})
+                    st.rerun()  # the handoff banner shows the request number
+                with st.spinner(t["typing"]):
+                    model = bot.route(prompt)
+                if model:
+                    _stream_into(placeholder, bot.stream_reply(prompt, model))
+                else:
+                    reply = t["screened"]
+                    bot.save_hidden_turn(prompt, reply)
+                    placeholder.markdown(reply)
+                    ss.display.append({"role": "assistant", "content": reply})
+        except ReplyFailed:
+            # O5: the customer's message (and any partial reply) is stored; the rerun shows the retry offer.
+            if bot.last_reply:
+                ss.display.append({"role": "assistant", "content": bot.last_reply, "partial": True,
+                                   "model": bot.last_model})
         except Exception:
-            # ChatBot already rolled ss.messages back; undo the displayed user turn too.
-            ss.display.pop()
+            # Failed before the message was stored (e.g. the database): undo the displayed user turn.
+            if prompt:
+                ss.display.pop()
             placeholder.error(t["unavailable"])
             st.stop()
-    st.rerun()  # refresh the sidebar list, the handoff banner and the feedback widgets
+    st.rerun()  # refresh the sidebar list, the handoff banner, the feedback widgets and the retry offer

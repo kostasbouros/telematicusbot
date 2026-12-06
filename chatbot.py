@@ -9,9 +9,12 @@ import functools
 import hashlib
 import json
 import logging
+import random
 import re
+import threading
 import time
 import uuid
+from contextlib import contextmanager
 
 import anthropic
 
@@ -74,6 +77,29 @@ _NO_USAGE = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cac
              "estimated": False}
 
 
+# O5: model calls in flight at once in this process (screen and reply attempts). Beyond it a call waits, queued.
+_SLOTS = threading.BoundedSemaphore(config.MAX_CONCURRENT_MODEL_CALLS)
+_sleep = time.sleep  # tests swap this for a no-op
+
+
+class ReplyFailed(Exception):
+    """No model answered this turn. The customer's message is stored and a manual retry is offered.
+    The message is the exception's type name only, never its text."""
+
+
+class PartialReply(ReplyFailed):
+    """The reply broke off after its first words; they are stored with status 'partial' (O2)."""
+
+
+class ModelBusy(Exception):
+    """Every model slot stayed taken until the turn deadline (O5)."""
+
+
+def _replayed(rows):
+    """Stored rows -> the history a model sees: hidden turns and partial replies were never part of a request."""
+    return [{"role": r["role"], "content": r["content"]} for r in rows if not r["hidden"] and r["status"] != "partial"]
+
+
 def _ms(started):
     return int((time.monotonic() - started) * 1000)
 
@@ -87,9 +113,9 @@ def _request_id(stream):
 
 @functools.cache
 def _default_client():
-    # shortcut: the SDK retries 429/5xx twice on its own and those retries get no usage_log row; set max_retries=0
-    # and retry in ChatBot when O2 adds retry classification. [CONFIRM] docs/OPEN_ITEMS.md
-    return anthropic.Anthropic()  # credentials from the environment; never passed in code
+    # Credentials from the environment; never passed in code. No SDK retries: ChatBot retries (O2), so every
+    # attempt gets its own usage_log row.
+    return anthropic.Anthropic(max_retries=0)
 
 
 def _block_dict(block):
@@ -126,9 +152,16 @@ class _TextBlock:
 
 
 class ChatBot:
-    def __init__(self, session_state, client=None):
+    def __init__(self, session_state, client=None, clock=time.monotonic, sleep=None, rand=random.random):
         self.ss = session_state
         self.client = client or _default_client()
+        self.clock, self.sleep, self.rand = clock, sleep or _sleep, rand  # injectable for the O2 tests
+        self.on_queued = None  # O5: called once when a model call has to wait for a slot (the UI shows "queued")
+        self._tier = None  # the tier route() asked for this turn
+        self._turn_started = None  # clock() when this turn began (route or stream_reply); the deadline counts from it
+        self._partial = ""  # raw text streamed so far in the current model round (O2 partial replies)
+        self._stored = 0  # ss.messages up to this index are in SQLite
+        self._shown = ""  # what this turn has streamed to the customer (S3 output check, O2 no-switch rule)
         self.last_reply = ""
         self.last_model = None
         self.last_message_id = None
@@ -165,6 +198,7 @@ class ChatBot:
         self.ss.unresolved_turns = 0
         self.ss.abuse_turns = 0
         self.ss.confirm_pending_turn = None  # C4: turn in which a create_support_request readback was asked for
+        self.ss.retry_pending = None  # O2: the last turn got no full reply; {"model": pinned model or None, "tier"}
         self.ss.last_model = None  # for routing: a warm Claude cache makes staying on that model cheaper
         # token -> real phone or plate, for this browser session only: never stored, never sent to the model.
         self.ss.pii = {}
@@ -179,9 +213,7 @@ class ChatBot:
         self.ss.content_revision_ids = conversation["content_revision_ids"] or [
             c["revision_id"] for c in db.current_content()]
         content = db.content_by_revision_ids(self.ss.content_revision_ids)
-        self.ss.messages = seed_messages(content, db.lessons_by_ids(self.ss.lesson_ids)) + [
-            {"role": r["role"], "content": r["content"]} for r in rows if not r["hidden"]
-        ]
+        self.ss.messages = seed_messages(content, db.lessons_by_ids(self.ss.lesson_ids)) + _replayed(rows)
         # Real values from an earlier session are gone; reserve their tokens so new numbers never collide.
         self.ss.pii = dict.fromkeys(known_tokens(json.dumps([r["content"] for r in rows])))
         self.ss.display = []
@@ -193,8 +225,10 @@ class ChatBot:
                 # S3: a withheld reply stays withheld on reload; the stored text is unchanged.
                 shown = FALLBACK_REPLY.get(conversation["language"], FALLBACK_REPLY["el"]) if r["output_flags"] \
                     else self._display(text)
+                partial = r["status"] == "partial"  # O2: shown with a "reply interrupted" note, no feedback widget
                 self.ss.display.append({"role": "assistant", "content": shown,
-                                        "message_id": None if r["hidden"] else r["id"], "model": r["model"]})
+                                        "message_id": None if r["hidden"] or partial else r["id"],
+                                        "model": r["model"]} | ({"partial": True} if partial else {}))
         self.ss.conversation_id = conversation_id
         self.ss.lang = conversation["language"] if conversation["language"] in LANGUAGES else LANGUAGES[0]
         tickets = db.list_tickets(conversation_id)
@@ -203,7 +237,19 @@ class ChatBot:
         self.ss.unresolved_turns = 0
         self.ss.abuse_turns = 0
         self.ss.confirm_pending_turn = None
-        self.ss.last_model = next((r["model"] for r in reversed(rows) if r["model"]), None)
+        self.ss.retry_pending = self._pending_from(rows)
+        self.ss.last_model = next((r["model"] for r in reversed(rows) if r["model"] and r["status"] != "partial"), None)
+
+    @staticmethod
+    def _pending_from(rows):
+        """O2: a chat whose last turn got no full reply (it ends on the customer's message, a tool result or a
+        partial reply) offers a retry on reload. Pinned to the model of a tool chain, if one ran."""
+        shown = [r for r in rows if not r["hidden"]]
+        if not shown or (shown[-1]["role"] == "assistant" and shown[-1]["status"] != "partial"):
+            return None
+        turn = shown[max((i for i, r in enumerate(shown) if _is_plain_user(r)), default=0):]
+        tools = [r["model"] for r in turn if r["role"] == "assistant" and r["status"] != "partial"]
+        return {"model": tools[-1] if tools else None, "tier": None}
 
     def _conversation_id(self, title):
         if self.ss.conversation_id is None:
@@ -224,10 +270,10 @@ class ChatBot:
         return unmask(strip_confirm(filter_competitors(text)), self.ss.pii)
 
     def _save(self, title, messages, hidden=False, model=None, safety_category=None, grounding_flags=None,
-              output_flags=None):
+              output_flags=None, status=None):
         self.last_message_id = db.append_messages(self._conversation_id(title), messages, hidden=hidden, model=model,
                                                   safety_category=safety_category, grounding_flags=grounding_flags,
-                                                  output_flags=output_flags)
+                                                  output_flags=output_flags, status=status)
 
     def _protected_texts(self):
         """S3: what a reply must not repeat: the system prompt and this conversation's frozen guardrail items."""
@@ -243,6 +289,7 @@ class ChatBot:
     def save_hidden_turn(self, user_input, reply):
         """Record a screened-out exchange. It is stored but never sent to the model."""
         text = self._prepare(user_input)
+        self._turn_started = None  # this turn ends here; the next one starts its own deadline
         self._save(text, [{"role": "user", "content": text}, {"role": "assistant", "content": reply}], hidden=True)
         self._flush_usage(self.ss.conversation_id, self.last_message_id)
 
@@ -315,10 +362,15 @@ class ChatBot:
 
     def route(self, user_input):
         """The cheapest capable model for this turn (routing.rank), or None if the Haiku screen blocked it.
-        The rest of the ranking becomes self.fallbacks."""
+        The O2 failover order for that model (routing.failover_order) becomes self.fallbacks."""
+        self._turn_started = self.clock()
         tier, verdict = 1, "screen off"
         if config.SCREEN_INPUTS:
-            verdict, usage = screen_input(self.client, self._prepare(user_input))
+            try:
+                with self._slot(self._turn_started + config.TURN_DEADLINE_S):
+                    verdict, usage = screen_input(self.client, self._prepare(user_input))
+            except ModelBusy:  # fails open like any screen failure: the reply call waits or fails on its own
+                verdict, usage = "screen failed", None
             if usage:
                 self._log_usage(config.FAST_MODEL, "screen", usage)
             if verdict == "block":
@@ -332,49 +384,170 @@ class ChatBot:
         last_model = getattr(self.ss, "last_model", None)
         ranked = routing.rank(tier, seed_tokens, tail_tokens, last_model)
         self.reason = routing.explain(verdict, tier, seed_tokens, tail_tokens, last_model, ranked)
-        self.fallbacks = ranked[1:]
+        self.fallbacks = routing.failover_order(ranked[0], tier, seed_tokens, tail_tokens, last_model)
+        self._tier = tier
         return ranked[0]
 
     def stream_reply(self, user_input, model=None):
-        """Yield reply text as it streams, running tools between rounds. Rolls history back on error.
-        If the model fails before any text or tool call, the next model in self.fallbacks takes the turn."""
+        """Yield reply text as it streams, running tools between rounds.
+        O5: the customer's (redacted) message is stored before any reply attempt, so no failure loses it.
+        O2: see _attempts. On failure raises ReplyFailed (PartialReply if words were already shown); the message,
+        any tool rounds and a partial reply stay stored, and ss.retry_pending offers a manual retry."""
         model = model or config.FAST_MODEL
         candidates = [model] + [m for m in self.fallbacks if m != model]
         self.fallbacks = []
         self.reason = self.reason or f"No routing for this call; {model} was requested directly."
         text = self._prepare(user_input)
         self._title = text
-        self._tool_failed = False
-        start = self._turn_start = len(self.ss.messages)
+        self.ss.retry_pending = None  # typing a new message instead of retrying drops the offer
+        start = len(self.ss.messages)
         self.ss.messages.append({"role": "user", "content": text})
+        self._save(text, [self.ss.messages[start]])
+        yield from self._answer(start, candidates)
+
+    def retry_turn(self, model=None):
+        """O2 manual retry of the last turn, from the stored history: no new user row. A turn whose tool chain ran
+        stays on that chain's model; otherwise it is routed again (breakers and disabled providers apply)."""
+        pending = getattr(self.ss, "retry_pending", None)
+        if not pending:
+            return
+        self.ss.retry_pending = None
+        self._turn_started = self.clock()
+        start = max(i for i, m in enumerate(self.ss.messages) if i >= 2 and _is_plain_user(m))
+        self._title = _text_of(self.ss.messages[start]["content"])
+        if pending["model"]:
+            candidates = [pending["model"]]
+            self.reason = f"Manual retry, kept on {pending['model']} because a tool chain ran in this turn."
+        else:
+            tier = pending.get("tier") or 1
+            history = self._trimmed()
+            seed_tokens, tail_tokens = routing.estimate_tokens(history[:2]), routing.estimate_tokens(history[2:])
+            last = getattr(self.ss, "last_model", None)
+            ranked = routing.rank(tier, seed_tokens, tail_tokens, last)
+            candidates = [model or ranked[0]] + routing.failover_order(model or ranked[0], tier, seed_tokens,
+                                                                       tail_tokens, last)
+            self.reason = "Manual retry. " + routing.explain("retry", tier, seed_tokens, tail_tokens, last, ranked)
+        yield from self._answer(start, candidates)
+
+    def _answer(self, start, candidates):
+        """Run the turn whose customer message is ss.messages[start] (already stored), then save the reply."""
+        self._tool_failed = False
+        self._turn_start = start  # C4: the turn a confirmation belongs to
+        self._stored = len(self.ss.messages)
+        self._partial = self._shown = ""
+        self._turn_started = self._turn_started or self.clock()
         protected = self._protected_texts()
         try:
-            for number, candidate in enumerate(candidates, start=1):
-                self.last_model, shown, streamed = candidate, False, ""
-                try:
-                    for chunk in strip_confirm_stream(self._run_turn(start, candidate)):
-                        shown, streamed = True, streamed + chunk
-                        # S3: stop showing the reply as soon as the output check trips; it is still stored as sent.
-                        # shortcut: text before the tripping chunk was already shown; buffer the reply to avoid that.
-                        if not self._withheld(streamed, protected):
-                            yield unmask(chunk, self.ss.pii)
-                    break
-                except Exception as exc:
-                    # Retry only if nothing reached the customer and no tool ran (a retry must not repeat a ticket).
-                    if shown or len(self.ss.messages) > start + 1 or number == len(candidates):
-                        raise
-                    self.reason += (f" {candidate} failed before replying ({type(exc).__name__}); "
-                                    f"fell back to {candidates[number]}.")
-                    self._escalated_from = candidate
-        except BaseException:
-            del self.ss.messages[start:]
-            self._flush_usage(self.ss.conversation_id, None)  # failed turns still cost tokens
-            self.reason = None
+            yield from self._attempts(start, candidates, self._turn_started + config.TURN_DEADLINE_S, protected)
+        except Exception as exc:
+            partial = self._fail(start, protected)
+            if isinstance(exc, ReplyFailed) and not partial:
+                raise
+            raise (PartialReply if partial else ReplyFailed)(type(exc).__name__) from exc
+        except BaseException:  # cancelled (the customer left, Streamlit stopped the run): keep what was said
+            self._fail(start, protected)
             raise
+        self._finish(start, protected)
+
+    def _attempts(self, start, candidates, deadline, protected):
+        """O2: the first candidate that answers takes the turn.
+        - Retryable errors are retried on the same model with full-jitter backoff (or the provider's retry-after),
+          at most MAX_ATTEMPTS_PER_MODEL times, never past the turn deadline.
+        - Before the first word and before any tool ran, a failure fails over to the next candidate, invisibly.
+          Once a tool ran, the turn stays on that model (a retry continues from the stored tool results).
+        - After the first word of a round, nothing is retried or switched: the caller stores the partial reply.
+        - Candidates whose circuit is open or whose provider is disabled are skipped."""
+        error = None
+        for number, candidate in enumerate(candidates):
+            provider = config.MODELS.get(candidate, {}).get("provider", "anthropic")
+            key = (provider, candidate)
+            if number and (len(self.ss.messages) > start + 1 or self._shown):
+                break  # a tool ran or words were shown: no switch
+            for attempt in range(config.MAX_ATTEMPTS_PER_MODEL):
+                if self.clock() >= deadline:
+                    self.reason += f" Turn deadline ({config.TURN_DEADLINE_S:g}s) reached; no new attempt."
+                    raise error or ReplyFailed("deadline")
+                if self._breaker.disabled(provider) or not self._breaker.allow(key):
+                    self.reason += f" {candidate} skipped (circuit open or {provider} disabled)."
+                    break
+                if number and attempt == 0:
+                    self._escalated_from = candidates[number - 1]
+                    self.reason += f" Fell back to {candidate}."
+                self.last_model = candidate
+                try:
+                    yield from self._shown_stream(self._run_turn(candidate, deadline), protected)
+                    self._breaker.success(key)
+                    return
+                except ModelBusy:
+                    self.reason += " Every model slot stayed busy until the deadline."
+                    raise
+                except Exception as exc:
+                    error = exc
+                    kind, retry_after = providers.classify(exc)
+                    self._record(key, kind)
+                    if self._partial:
+                        raise
+                    delay = retry_after if retry_after is not None else providers.backoff(attempt, self.rand)
+                    last_try = attempt + 1 == config.MAX_ATTEMPTS_PER_MODEL
+                    if kind != providers.RETRYABLE or last_try or self.clock() + delay >= deadline:
+                        self.reason += f" {candidate} failed before replying ({type(exc).__name__}, {kind})."
+                        break
+                    self.sleep(delay)
+                except BaseException:
+                    self._breaker.release(key)
+                    raise
+        raise error or ReplyFailed("no model available")
+
+    def _shown_stream(self, chunks, protected):
+        """What reaches the customer: [CONFIRM] stripped, their own details shown, and the S3 output check."""
+        for chunk in strip_confirm_stream(chunks):
+            self._shown += chunk
+            # S3: stop showing the reply as soon as the output check trips; it is still stored as sent.
+            # shortcut: text before the tripping chunk was already shown; buffer the reply to avoid that.
+            if not self._withheld(self._shown, protected):
+                yield unmask(chunk, self.ss.pii)
+
+    @property
+    def _breaker(self):
+        return providers.BREAKER
+
+    def _record(self, key, kind):
+        """Breaker bookkeeping for a failed attempt. A non-retryable error means the provider answered."""
+        if kind == providers.DISABLED:
+            self._breaker.disable(key[0])
+        if kind == providers.NON_RETRYABLE:
+            self._breaker.success(key)
+        else:
+            self._breaker.failure(key)
+
+    def _fail(self, start, protected):
+        """After a failed turn: store a partial reply if words were streamed in the failing round, offer a retry,
+        log the attempts, and rebuild ss.messages from SQLite (the durable record). Returns True if partial."""
+        partial = self._partial
+        self.last_reply = ""
+        if partial:
+            withheld = self._withheld(partial, protected)
+            self._save(self._title, [{"role": "assistant", "content": [{"type": "text", "text": partial}]}],
+                       model=self.last_model, output_flags=withheld, status="partial")
+            self.last_reply = FALLBACK_REPLY[self.ss.lang] if withheld else self._display(partial)
+        tool_ran = self._stored > start + 1
+        self.ss.retry_pending = {"model": self.last_model if tool_ran else None, "tier": self._tier}
+        self._flush_usage(self.ss.conversation_id, self.last_message_id)
+        self._restore_messages()
+        self._partial, self._shown, self.reason, self._turn_started = "", "", None, None
+        return bool(partial)
+
+    def _restore_messages(self):
+        """O5: session state is a cache. The seed is rebuilt from frozen ids and never stored, so it is kept;
+        the rest comes back from SQLite by conversation id."""
+        cid = self.ss.conversation_id
+        self.ss.messages = self.ss.messages[:2] + (_replayed(db.load_messages(cid)) if cid else [])
+
+    def _finish(self, start, protected):
         turn = self.ss.messages[start:]
         for message in turn:
-            if message["role"] == "assistant":
-                message["content"] = [_block_dict(b) for b in message["content"]]
+            if message["role"] == "assistant":  # rows restored from SQLite are dicts already
+                message["content"] = [b if isinstance(b, dict) else _block_dict(b) for b in message["content"]]
         reply = "\n\n".join(_text_of(m["content"]) for m in turn if m["role"] == "assistant").strip()
         withheld = self._withheld(reply, protected)
         self.last_reply = FALLBACK_REPLY[self.ss.lang] if withheld else self._display(reply)
@@ -382,11 +555,12 @@ class ChatBot:
         tool_results = [b["content"] for m in turn if isinstance(m["content"], list) for b in m["content"]
                         if isinstance(b, dict) and b.get("type") == "tool_result"]
         flags = ungrounded_figures(reply, [self.ss.messages[0]["content"], *tool_results])
-        self._save(text, turn, model=self.last_model, grounding_flags=flags, output_flags=withheld)
+        self._save(self._title, self.ss.messages[self._stored:], model=self.last_model, grounding_flags=flags,
+                   output_flags=withheld)
         self._flush_usage(self.ss.conversation_id, self.last_message_id)
         self.ss.last_model = self.last_model
-        self.reason = None
-        self._after_turn(text, self.last_reply)
+        self.reason, self._shown, self._turn_started = None, "", None
+        self._after_turn(self._title, self.last_reply)
 
     # --- human handoff (C2): no model call ------------------------------------------------
 
@@ -434,26 +608,39 @@ class ChatBot:
             return next((v for k, v in reversed(list(self.ss.pii.items())) if k.startswith(f"[{kind}_") and v), None)
         return {"contact_phone": latest("PHONE"), "plate": latest("PLATE"), "contact_name": latest("NAME")}
 
-    def _run_turn(self, start, model):
+    @contextmanager
+    def _slot(self, deadline):
+        """O5: hold one of _SLOTS for a model call; if none is free, report "queued" and wait until the deadline."""
+        if not _SLOTS.acquire(blocking=False):
+            if self.on_queued:
+                self.on_queued()
+            if not _SLOTS.acquire(timeout=max(0.0, deadline - self.clock())):
+                raise ModelBusy("no model slot before the deadline")
+        try:
+            yield
+        finally:
+            _SLOTS.release()
+
+    def _run_turn(self, model, deadline):
         # Trim once per turn: a window that shifted between tool rounds would change the prefix
-        # this turn's thinking blocks are bound to.
+        # this turn's thinking blocks are bound to. History up to `stored` is what this call starts from.
+        stored = len(self.ss.messages)
         history = self._trimmed()
         for round_number in range(config.MAX_TOOL_ROUNDS + 1):
-            messages = history + self.ss.messages[start + 1:]
+            messages = history + self.ss.messages[stored:]
             started, ttft, stream = time.monotonic(), None, None
-            try:
-                with self._stream(messages, model) as stream:
-                    for chunk in stream.text_stream:
-                        ttft = _ms(started) if ttft is None else ttft
-                        yield chunk
-                    final = stream.get_final_message()
-            except BaseException as exc:  # O1: a failed attempt still gets its row; only the type name, never str(exc)
-                status = ("cancelled" if isinstance(exc, (GeneratorExit, KeyboardInterrupt))
-                          else "partial" if ttft is not None else "error")
-                self._log_usage(model, "reply", _NO_USAGE, status=status, error_class=type(exc).__name__,
-                                http_status=getattr(exc, "status_code", None), ttft_ms=ttft, total_ms=_ms(started),
-                                provider_request_id=_request_id(stream))
-                raise
+            self._partial = ""
+            with self._slot(deadline):
+                try:
+                    with self._stream(messages, model, deadline) as stream:
+                        for chunk in stream.text_stream:
+                            ttft = _ms(started) if ttft is None else ttft
+                            self._partial += chunk
+                            yield chunk
+                        final = stream.get_final_message()
+                except BaseException as exc:  # O1: every failed attempt gets its row; type name only, never str(exc)
+                    self._log_failure(model, exc, ttft, started, stream)
+                    raise
             looped = final.stop_reason == "tool_use" and round_number >= config.MAX_TOOL_ROUNDS
             self._log_usage(model, "reply", self._usage_of(final, messages), status="loop_guard" if looped else "ok",
                             ttft_ms=ttft, total_ms=_ms(started), provider_request_id=_request_id(stream),
@@ -462,6 +649,11 @@ class ChatBot:
             if final.stop_reason == "tool_use" and round_number < config.MAX_TOOL_ROUNDS:
                 self.ss.messages.append({"role": "assistant", "content": final.content})
                 self.ss.messages.append({"role": "user", "content": self._run_tools(final.content)})
+                # O5: a tool round is stored as soon as it ran, so a later failure cannot repeat the tool.
+                # In memory the blocks stay as returned (a Gemini call keeps its thought signature for this turn).
+                self._save(self._title, [{"role": "assistant", "content": [_block_dict(b) for b in final.content]},
+                                         self.ss.messages[-1]], model=model)
+                self._stored, self._partial = len(self.ss.messages), ""
                 if any(b.type == "text" for b in final.content):
                     yield "\n\n"
                 continue
@@ -476,12 +668,25 @@ class ChatBot:
                 yield ("\n\n" if texts else "") + extra
                 content = content + [_TextBlock(extra)]
             self.ss.messages.append({"role": "assistant", "content": content})
+            self._partial = ""
             return
 
-    def _stream(self, messages, model):
+    def _log_failure(self, model, exc, ttft, started, stream):
+        status = ("cancelled" if isinstance(exc, (GeneratorExit, KeyboardInterrupt))
+                  else "partial" if ttft is not None else "error")
+        kind, retry_after = providers.classify(exc) if status != "cancelled" else (None, None)
+        self._log_usage(model, "reply", _NO_USAGE, status=status, error_class=type(exc).__name__,
+                        http_status=providers.status_of(exc), ttft_ms=ttft, total_ms=_ms(started),
+                        provider_request_id=_request_id(stream), error_kind=kind,
+                        retry_after_ms=None if retry_after is None else int(retry_after * 1000))
+
+    def _stream(self, messages, model, deadline):
         provider = config.MODELS.get(model, {}).get("provider", "anthropic")
         if provider == "anthropic":
-            return self.client.beta.messages.stream(**self._params(messages, config.MAX_TOKENS, model))
+            # Per-read timeout bounded by the time left (an answer already streaming is not cut). Minimum 5 s.
+            timeout = max(5.0, deadline - self.clock())
+            return self.client.beta.messages.stream(**self._params(messages, config.MAX_TOKENS, model),
+                                                    timeout=timeout)
         return providers.stream(provider, model, identity(self.ss.lang), messages, config.MAX_TOKENS)
 
     @staticmethod

@@ -9,7 +9,7 @@ request_id = contextvars.ContextVar("request_id", default=None)
 FIELDS = ("model", "purpose", "attempt_no", "status", "error_class", "http_status", "ttft_ms", "total_ms",
           "provider_request_id", "response_model", "stop_reason", "tool_calls_count", "input_tokens",
           "output_tokens", "cache_read_tokens", "cache_write_5m_tokens", "cache_write_1h_tokens", "cost_usd",
-          "escalated_from", "price_version")
+          "escalated_from", "price_version", "error_kind", "retry_after_ms")
 
 
 class JsonFormatter(logging.Formatter):

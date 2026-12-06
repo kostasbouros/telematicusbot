@@ -104,9 +104,31 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | **[CONFIRM]** Haiku 5.5 long-prompt step: does the 100K threshold count cache reads and writes (code: yes), and do cache read and write rates scale with the long input price (code: yes, same ratios)? | config.py `_CLAUDE_LONG`, routing.py `cost` | Engineering, from Anthropic's pricing page |
 | **[CONFIRM]** The 1-hour cache write multiplier for the 5.5 family | routing.py `CACHE_WRITE_1H = 2.0` | Engineering, from Anthropic's pricing page |
 | **[CONFIRM]** The price table version and who bumps it when any price changes | config.py `PRICE_VERSION = "2026-12-06"` | Engineering |
-| **[CONFIRM]** The Anthropic SDK retries 429/5xx twice on its own (`max_retries=2`). Those retries get no usage_log row; only attempts ChatBot makes do (screen, each tool round, each fallback model). Decide in O2 whether to set `max_retries=0` and retry in ChatBot | chatbot.py `_default_client` shortcut | Engineering (O2) |
+| Decided in O2 (2026-12-06): the Anthropic SDK runs with `max_retries=0` and Gemini with one attempt per call; ChatBot retries, so every attempt has a usage_log row | chatbot.py `_default_client`, providers.py `_gemini` | Done |
 | A failed or interrupted attempt is logged with 0 tokens and $0, even if the provider billed part of a stream | chatbot.py `_NO_USAGE` shortcut | Engineering, if partial-stream costs matter |
 | `variant_id` is always NULL until experiments exist (V4) | db.py migration 12 | Product |
+
+## Resilience: retries, breaker, partial replies, persist-first (O2, O5 first half)
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| **[CONFIRM]** Which provider error codes mean a spend cap or a billing stop. Until someone fills them in, only HTTP 402 and Anthropic's `billing_error` type disable a provider, and a spend-cap 429 is retried like any other 429 (so it ends at the breaker and failover, not at "disabled"). The tests use a placeholder code | config.py `SPEND_CAP_CODES` (empty) | Engineering, from Anthropic's and Google's error docs |
+| **[CONFIRM]** Gemini billing and quota markers: 402 is "disabled", 403 is "non-retryable", and a daily-quota 429 is retried like any 429 | providers.py `classify` | Engineering |
+| **[CONFIRM]** How long a provider stays off after a spend-cap or billing error | config.py `PROVIDER_DISABLE_S = 3600` | Engineering / finance |
+| **[CONFIRM]** Turn deadline of 25 s, 3 attempts per model, and backoff with base 0.5 s and cap 4 s. The report says "roughly 20–30 seconds"; the other numbers are judgement | config.py `TURN_DEADLINE_S`, `MAX_ATTEMPTS_PER_MODEL`, `BACKOFF_*` | Product (how long a customer waits) and engineering |
+| **[CONFIRM]** Breaker opens after 5 failures in 60 s and half-opens after 45 s (the report gives 30–60 s) | config.py `BREAKER_*` | Engineering |
+| **[CONFIRM]** At most 6 model calls in flight at once (the notes suggest 4–8). Beyond that, a call waits in a queue until the turn deadline | config.py `MAX_CONCURRENT_MODEL_CALLS` | Engineering, after a load test |
+| Breakers, disabled providers and the model-call semaphore live in one process. A deployment with several Streamlit workers would need shared state (for example a small SQLite table) | providers.py `Breaker` shortcut, chatbot.py `_SLOTS` | Engineering, if the deployment scales out |
+| The deadline stops new attempts. It does not cut a reply that is already streaming. Anthropic calls get a per-read timeout of the time left (at least 5 s); Gemini and Ollama calls have no per-call timeout | chatbot.py `_stream` | Engineering |
+| The customer's message is stored **after** the Haiku screen, not before it. A blocked message is stored as hidden, and stored rows are never edited. The message is lost only if the process dies during the roughly one-second screen call; a screen error already lets the message through | chatbot.py `route` / `stream_reply` | Decided 2026-12-06 |
+| A partial reply is stored with `status='partial'`, shown with "The reply was interrupted", and never replayed to a model. A retry reruns the same stored customer message | chatbot.py `_replayed` | Decided 2026-12-06 |
+| A browser refresh still starts a new chat: restore works by conversation id within the session only. Surviving a refresh would need a resume token in the URL, which can leak through browser history; that needs counsel | none | Product and counsel, if wanted |
+| A retry after a tool chain stays on that chain's model. If that model's breaker stays open, the retry fails until it closes ("Talk to a person" still works) | chatbot.py `retry_turn` | Product |
+| If the customer types a new message instead of retrying, the history holds two customer turns in a row. The Anthropic API merges them, and Gemini and Ollama accept them | chatbot.py `stream_reply` | Engineering, if replies suffer |
+| Provider request ids are logged for Anthropic only. Gemini and Ollama calls have none | chatbot.py `_request_id` | Engineering |
+| Gemini thought signatures: tool calls that Claude made, replayed to Gemini, carry no signature. Gemini checks signatures only for calls made in the current turn, and a tool chain never switches model, so this should not fail. Not checked against a live Gemini call | providers.py `to_gemini` | Engineering, with an approved live test |
+| Greek wording of `unavailable_saved`, `retry`, `partial_note` and `queued` | i18n.py | A native Greek speaker |
+| Not built (O5 second half): nightly backups and a restore test, degraded mode (a ticket flagged `ai_unavailable`, static contact text, an FTS5 answer tier), and the health-check script. Not built (O2): cascade signals beyond the empty Gemini block, and the tiered-pricing cost correction (a 120k-token estimate) | none | Next phase |
 
 ## Legal (for counsel; not decided here)
 

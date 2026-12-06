@@ -514,7 +514,7 @@ class ChatBot:
           Once a tool ran, the turn stays on that model (a retry continues from the stored tool results).
         - After the first word of a round, nothing is retried or switched: the caller stores the partial reply.
         - Candidates whose circuit is open or whose provider is disabled are skipped."""
-        error = None
+        error, tried = None, None  # tried: the last candidate actually called (skipped ones are not a fallback source)
         for number, candidate in enumerate(candidates):
             provider = config.MODELS.get(candidate, {}).get("provider", "anthropic")
             key = (provider, candidate)
@@ -527,9 +527,10 @@ class ChatBot:
                 if self._breaker.disabled(provider) or not self._breaker.allow(key):
                     self.reason += f" {candidate} skipped (circuit open or {provider} disabled)."
                     break
-                if number and attempt == 0:
-                    self._escalated_from = candidates[number - 1]
+                if attempt == 0 and tried:
+                    self._escalated_from = tried
                     self.reason += f" Fell back to {candidate}."
+                tried = candidate
                 self.last_model = candidate
                 try:
                     yield from self._shown_stream(self._run_turn(candidate, deadline), protected)

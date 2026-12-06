@@ -198,6 +198,8 @@ def test_mid_stream_failure_stores_a_partial_reply_and_never_switches_model():
     assert sent[-1] == {"role": "user", "content": "hi"} and sum(m == sent[-1] for m in sent) == 1
     rows = db.load_messages(bot.ss.conversation_id)
     assert [(r["role"], r["status"]) for r in rows] == [("user", None), ("assistant", "partial"), ("assistant", None)]
+    retried = _rows()[-1]  # pages/audit.py counts "Manual retries" by this prefix, on a new turn_id
+    assert retried["reason"].startswith("Manual retry") and retried["turn_id"] != _rows()[0]["turn_id"]
 
     reopened = ChatBot(session(), FakeClient())
     reopened.load_conversation(bot.ss.conversation_id)
@@ -347,7 +349,8 @@ def test_a_spend_cap_disables_the_provider_and_the_turn_fails_over_invisibly(mon
     assert [c["model"] for c in client.calls] == ["claude-haiku-5-5"]  # Sonnet skipped: Anthropic is disabled
     assert bot.last_model == "ollama-test" and providers.BREAKER.disabled("anthropic")
     reply = _rows()[-1]
-    assert (reply["model"], reply["status"], reply["escalated_from"]) == ("ollama-test", "ok", "claude-sonnet-5-5")
+    # Sonnet was skipped, never called: the fallback is from Haiku, the model that failed
+    assert (reply["model"], reply["status"], reply["escalated_from"]) == ("ollama-test", "ok", "claude-haiku-5-5")
     assert "claude-sonnet-5-5 skipped" in reply["reason"]
 
 

@@ -125,35 +125,70 @@ def _p(values, p95=False):
     return round(statistics.median(values))
 
 
+ANSWERED = ("ok", "loop_guard")
+
+
+def _turn_latency(rows):
+    """{model: [(ttft_ms, total_ms) per answered turn]}: what the customer waited, across failed attempts and tool
+    rounds. A turn belongs to the model of its last reply row and counts only if that row answered."""
+    turns, out = {}, {}
+    for r in rows:
+        if r["purpose"] == "reply" and r["turn_id"]:
+            turns.setdefault(r["turn_id"], []).append(r)
+    for rs in turns.values():
+        if rs[-1]["status"] not in ANSWERED:
+            continue
+        before, ttft = 0, None
+        for r in rs:
+            if r["ttft_ms"] is not None:
+                ttft = before + r["ttft_ms"]
+                break
+            before += r["total_ms"] or 0
+        out.setdefault(rs[-1]["model"], []).append((ttft, sum(r["total_ms"] or 0 for r in rs)))
+    return out
+
+
 def _health(rows):
-    """O1/O2 trace columns per model: failures, retries, escalations, latency, cache reads."""
+    """O1/O2 trace columns per model: failures, retries, fallback turns, turn latency, cache reads."""
     if not rows:
         return
     st.subheader("Reliability")
-    by_model, seen, retries = {}, set(), set()
-    for r in rows:  # usage_rows is in id order, so a repeat (turn, model, purpose) is a retry of an earlier call
+    by_model, last, retries, first_reply = {}, {}, set(), {}
+    for r in rows:  # id order: a retry follows an 'error' on the same (turn, model, purpose); a tool round follows 'ok'
         by_model.setdefault(r["model"], []).append(r)
         key = (r["turn_id"], r["model"], r["purpose"])
-        if r["turn_id"] and key in seen:
+        if r["turn_id"] and last.get(key) == "error":
             retries.add(r["id"])
-        seen.add(key)
+        last[key] = r["status"]
+        if r["purpose"] == "reply" and r["turn_id"]:
+            first_reply.setdefault(r["turn_id"], r)
+    # chatbot.retry_turn starts a new turn; its reason begins "Manual retry" (pinned in test_resilience)
+    manual = {r["id"] for r in first_reply.values() if (r["reason"] or "").startswith("Manual retry")}
+    latency = _turn_latency(rows)
     table = []
     for model, rs in by_model.items():
-        prompt = sum((r["input_tokens"] or 0) + (r["cache_read_tokens"] or 0) + (r["cache_write_tokens"] or 0)
-                     for r in rs)
         replies = [r for r in rs if r["purpose"] == "reply"]
+        prompt = sum((r["input_tokens"] or 0) + (r["cache_read_tokens"] or 0) + (r["cache_write_tokens"] or 0)
+                     for r in replies)
         count = lambda status: sum(r["status"] == status for r in rs)
+        turns = latency.get(model, [])
         table.append({"Model": model, "Calls": len(rs), "Errors": count("error"), "Partial": count("partial"),
                       "Cancelled": count("cancelled"), "Loop guard": count("loop_guard"),
                       "Retries": sum(r["id"] in retries for r in rs),
-                      "Escalated turns": len({r["turn_id"] for r in rs if r["escalated_from"]}),
-                      "Median TTFT ms": _p([r["ttft_ms"] for r in replies]),
-                      "p95 total ms": _p([r["total_ms"] for r in replies], p95=True),
-                      "Cache-read share": f"{sum(r['cache_read_tokens'] or 0 for r in rs) / prompt:.0%}"
+                      "Manual retries": sum(r["id"] in manual for r in rs),
+                      "Fallback turns": len({r["turn_id"] for r in rs if r["escalated_from"] and r["status"] in ANSWERED}),
+                      "Answered turns": len(turns),
+                      "Median TTFT ms (turn)": _p([t for t, _ in turns]),
+                      "p95 turn ms": _p([total for _, total in turns], p95=True),
+                      "Cache-read share": f"{sum(r['cache_read_tokens'] or 0 for r in replies) / prompt:.0%}"
                       if prompt else None})
     st.dataframe(table, hide_index=True)
     st.caption("Errors are failed provider calls; Cancelled means the customer left; Loop guard hit the tool-round "
-               "cap. Latency is replies only. Rows from before trace logging (O1) count as calls only.")
+               "cap. Retries follow an error on the same model in the same turn; Manual retries are the customer's "
+               "retry button. Fallback turns: turns this model answered after an earlier model failed. Turn latency "
+               "is per answered turn, across failed attempts and tool rounds, without the waits between retries; "
+               "it counts under the model that answered. Cache share is replies only. Rows from before trace "
+               "logging (O1) count as calls only.")
 
 
 _budget()

@@ -125,24 +125,38 @@ def test_audit_page_reliability_counts_errors_and_retries(monkeypatch, sign_in):
     base = {"conversation_id": None, "message_id": None, "provider": "anthropic", "model": "claude-haiku-5-5",
             "purpose": "reply", "input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 300,
             "cache_write_tokens": 0, "cost_usd": 0.001, "estimated": False}
-    zero = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}
-    db.record_usage([  # one turn: screen, failed reply, retried reply, then a later tool round (not a retry)
+    zero = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}  # failed calls log _NO_USAGE
+    sonnet = base | zero | {"model": "claude-sonnet-5-5"}
+    db.record_usage([
+        # t1 (haiku): screen, a failed reply, an automatic retry that asks for a tool (no text), then the text round
         base | zero | {"purpose": "screen", "turn_id": "t1", "status": "ok", "attempt_no": 1, "total_ms": 50},
-        base | {"turn_id": "t1", "status": "error", "attempt_no": 2, "ttft_ms": 300, "total_ms": 900},
-        base | {"turn_id": "t1", "status": "ok", "attempt_no": 3, "ttft_ms": 500, "total_ms": 1100,
+        base | zero | {"turn_id": "t1", "status": "error", "attempt_no": 2, "total_ms": 2000},
+        base | {"turn_id": "t1", "status": "ok", "attempt_no": 3, "total_ms": 1000, "stop_reason": "tool_use",
                 "cache_write_tokens": 400},
-        base | zero | {"model": "claude-sonnet-5-5", "turn_id": "t1", "status": "cancelled", "attempt_no": 4,
-                       "escalated_from": "claude-haiku-5-5"},
-        base | zero | {"model": "claude-sonnet-5-5", "turn_id": "t1", "status": "ok", "attempt_no": 5,
-                       "escalated_from": "claude-haiku-5-5"}])
+        base | {"turn_id": "t1", "status": "ok", "attempt_no": 4, "ttft_ms": 300, "total_ms": 800},
+        # t2: haiku fails, sonnet takes over and answers
+        base | zero | {"turn_id": "t2", "status": "error", "attempt_no": 1, "total_ms": 500},
+        sonnet | {"turn_id": "t2", "status": "ok", "attempt_no": 2, "ttft_ms": 200, "total_ms": 700,
+                  "escalated_from": "claude-haiku-5-5"},
+        # t3: the customer's retry button, answered by sonnet
+        sonnet | {"turn_id": "t3", "status": "ok", "attempt_no": 1, "ttft_ms": 100, "total_ms": 400,
+                  "reason": "Manual retry. Routed to claude-sonnet-5-5."},
+        # t4: haiku fails, sonnet is tried as a fallback but the customer leaves: not a takeover, no answered turn
+        base | zero | {"turn_id": "t4", "status": "error", "attempt_no": 1, "total_ms": 300},
+        sonnet | {"turn_id": "t4", "status": "cancelled", "attempt_no": 2, "escalated_from": "claude-haiku-5-5"}])
     at = _logged_in(sign_in, AUDIT)
     assert not at.exception
     table = next(d.value for d in at.dataframe if "Retries" in d.value.columns).set_index("Model")
-    haiku, sonnet = table.loc["claude-haiku-5-5"], table.loc["claude-sonnet-5-5"]
-    assert (haiku["Calls"], haiku["Errors"], haiku["Retries"], haiku["Escalated turns"]) == (3, 1, 1, 0)
-    assert (haiku["Median TTFT ms"], haiku["p95 total ms"]) == (400, 1090)  # screen excluded, inclusive p95
-    assert haiku["Cache-read share"] == "50%"  # 600 read of 100+100+600+400 prompt tokens
-    assert (sonnet["Errors"], sonnet["Cancelled"], sonnet["Retries"], sonnet["Escalated turns"]) == (0, 1, 1, 1)
+    haiku, son = table.loc["claude-haiku-5-5"], table.loc["claude-sonnet-5-5"]
+    assert (haiku["Calls"], haiku["Errors"], haiku["Retries"], haiku["Manual retries"]) == (6, 3, 1, 0)
+    assert (haiku["Fallback turns"], haiku["Answered turns"]) == (0, 1)
+    # t1 as the customer felt it: TTFT = 2000 + 1000 + 300, total = 2000 + 1000 + 800
+    assert (haiku["Median TTFT ms (turn)"], haiku["p95 turn ms"]) == (3300, 3800)
+    assert haiku["Cache-read share"] == "50%"  # 300 + 300 read of (100+300+400) + (100+300) prompt tokens
+    assert (son["Calls"], son["Errors"], son["Cancelled"], son["Retries"], son["Manual retries"]) == (3, 0, 1, 0, 1)
+    assert (son["Fallback turns"], son["Answered turns"]) == (1, 2)
+    # t2 (500 + 200 TTFT, 1200 total) and t3 (100, 400); inclusive p95 of [1200, 400] = 1160
+    assert (son["Median TTFT ms (turn)"], son["p95 turn ms"]) == (400, 1160)
 
 
 def test_upload_box_is_on_the_content_tab(monkeypatch, sign_in):  # AppTest cannot drive file_uploader

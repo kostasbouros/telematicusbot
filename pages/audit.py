@@ -115,12 +115,14 @@ def _thinking(start, end):
                "Visible output is estimated at about 4 characters per token, so small gaps are noise.")
 
 
-def _p(values, q):
-    """Median (q=None) or p95 of the non-NULL values; None with fewer than 2."""
+def _p(values, p95=False):
+    """Median, or p95 (inclusive: never above the slowest call), of the non-NULL values; None if there are none."""
     values = [v for v in values if v is not None]
-    if len(values) < 2:
+    if not values:
         return None
-    return round(statistics.median(values) if q is None else statistics.quantiles(values, n=20)[-1])
+    if p95 and len(values) > 1:
+        return round(statistics.quantiles(values, n=20, method="inclusive")[-1])
+    return round(statistics.median(values))
 
 
 def _health(rows):
@@ -128,23 +130,30 @@ def _health(rows):
     if not rows:
         return
     st.subheader("Reliability")
-    by_model = {}
-    for r in rows:
+    by_model, seen, retries = {}, set(), set()
+    for r in rows:  # usage_rows is in id order, so a repeat (turn, model, purpose) is a retry of an earlier call
         by_model.setdefault(r["model"], []).append(r)
+        key = (r["turn_id"], r["model"], r["purpose"])
+        if r["turn_id"] and key in seen:
+            retries.add(r["id"])
+        seen.add(key)
     table = []
     for model, rs in by_model.items():
-        fresh = sum(r["input_tokens"] or 0 for r in rs)
-        cached = sum(r["cache_read_tokens"] or 0 for r in rs)
-        table.append({"Model": model, "Calls": len(rs),
-                      "Errors": sum(r["status"] in ("error", "cancelled", "loop_guard") for r in rs),
-                      "Partial": sum(r["status"] == "partial" for r in rs),
-                      "Retries": sum((r["attempt_no"] or 0) > 1 for r in rs),
-                      "Escalated": sum(bool(r["escalated_from"]) for r in rs),
-                      "Median TTFT ms": _p([r["ttft_ms"] for r in rs], None),
-                      "p95 total ms": _p([r["total_ms"] for r in rs], 95),
-                      "Cache-read share": f"{cached / (fresh + cached):.0%}" if fresh + cached else None})
+        prompt = sum((r["input_tokens"] or 0) + (r["cache_read_tokens"] or 0) + (r["cache_write_tokens"] or 0)
+                     for r in rs)
+        replies = [r for r in rs if r["purpose"] == "reply"]
+        count = lambda status: sum(r["status"] == status for r in rs)
+        table.append({"Model": model, "Calls": len(rs), "Errors": count("error"), "Partial": count("partial"),
+                      "Cancelled": count("cancelled"), "Loop guard": count("loop_guard"),
+                      "Retries": sum(r["id"] in retries for r in rs),
+                      "Escalated turns": len({r["turn_id"] for r in rs if r["escalated_from"]}),
+                      "Median TTFT ms": _p([r["ttft_ms"] for r in replies]),
+                      "p95 total ms": _p([r["total_ms"] for r in replies], p95=True),
+                      "Cache-read share": f"{sum(r['cache_read_tokens'] or 0 for r in rs) / prompt:.0%}"
+                      if prompt else None})
     st.dataframe(table, hide_index=True)
-    st.caption("Rows from before trace logging (O1) have no status or latency; they count as calls only.")
+    st.caption("Errors are failed provider calls; Cancelled means the customer left; Loop guard hit the tool-round "
+               "cap. Latency is replies only. Rows from before trace logging (O1) count as calls only.")
 
 
 _budget()

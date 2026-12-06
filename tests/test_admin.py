@@ -125,13 +125,24 @@ def test_audit_page_reliability_counts_errors_and_retries(monkeypatch, sign_in):
     base = {"conversation_id": None, "message_id": None, "provider": "anthropic", "model": "claude-haiku-5-5",
             "purpose": "reply", "input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 300,
             "cache_write_tokens": 0, "cost_usd": 0.001, "estimated": False}
-    db.record_usage([base | {"status": "ok", "attempt_no": 1, "ttft_ms": 300, "total_ms": 900},
-                     base | {"status": "error", "attempt_no": 2, "ttft_ms": 500, "total_ms": 1100}])
+    zero = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}
+    db.record_usage([  # one turn: screen, failed reply, retried reply, then a later tool round (not a retry)
+        base | zero | {"purpose": "screen", "turn_id": "t1", "status": "ok", "attempt_no": 1, "total_ms": 50},
+        base | {"turn_id": "t1", "status": "error", "attempt_no": 2, "ttft_ms": 300, "total_ms": 900},
+        base | {"turn_id": "t1", "status": "ok", "attempt_no": 3, "ttft_ms": 500, "total_ms": 1100,
+                "cache_write_tokens": 400},
+        base | zero | {"model": "claude-sonnet-5-5", "turn_id": "t1", "status": "cancelled", "attempt_no": 4,
+                       "escalated_from": "claude-haiku-5-5"},
+        base | zero | {"model": "claude-sonnet-5-5", "turn_id": "t1", "status": "ok", "attempt_no": 5,
+                       "escalated_from": "claude-haiku-5-5"}])
     at = _logged_in(sign_in, AUDIT)
     assert not at.exception
-    row = next(d.value for d in at.dataframe if "Retries" in d.value.columns).iloc[0]
-    assert (row["Calls"], row["Errors"], row["Retries"], row["Median TTFT ms"]) == (2, 1, 1, 400)
-    assert row["Cache-read share"] == "75%"
+    table = next(d.value for d in at.dataframe if "Retries" in d.value.columns).set_index("Model")
+    haiku, sonnet = table.loc["claude-haiku-5-5"], table.loc["claude-sonnet-5-5"]
+    assert (haiku["Calls"], haiku["Errors"], haiku["Retries"], haiku["Escalated turns"]) == (3, 1, 1, 0)
+    assert (haiku["Median TTFT ms"], haiku["p95 total ms"]) == (400, 1090)  # screen excluded, inclusive p95
+    assert haiku["Cache-read share"] == "50%"  # 600 read of 100+100+600+400 prompt tokens
+    assert (sonnet["Errors"], sonnet["Cancelled"], sonnet["Retries"], sonnet["Escalated turns"]) == (0, 1, 1, 1)
 
 
 def test_upload_box_is_on_the_content_tab(monkeypatch, sign_in):  # AppTest cannot drive file_uploader

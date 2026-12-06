@@ -3,13 +3,15 @@
 Lessons reach every new conversation's prompt, so an editor only proposes one here, in their own words; it then
 needs a regression case, a second editor's approval and activation (pages/lessons.py, V3).
 """
+import sqlite3
+
 import streamlit as st
 
 import config
 import db
 import lessons
 from guardrails import ECHOED, safe_markdown
-from staff import reply_details, require_staff, staff_email, staff_nav
+from staff import friendly_error, reply_details, require_staff, staff_email, staff_nav
 
 st.title("Feedback review")
 EDITOR = require_staff() == "editor"  # approving a lesson changes Eva's prompt: editors only
@@ -21,7 +23,8 @@ stats = db.accuracy_stats()
 if not stats:
     st.caption("No reply ratings yet.")
 for col, row in zip(st.columns(max(len(stats), 1)), stats):
-    col.metric(row["model"], f"{row['accuracy']:.0%}", f"{row['ratings']} ratings", delta_color="off")
+    col.metric(row["model"], f"{row['accuracy']:.0%}", f"{row['ratings']} ratings", delta_color="off",
+               help="Share of this model's rated replies that customers marked helpful (thumbs-up).")
 outcomes = db.outcome_stats()
 st.caption("Conversations: " + ", ".join(f"{k} {v}" for k, v in sorted(outcomes.items())))
 
@@ -56,8 +59,8 @@ for item in queue:
                           disabled=not lesson.strip() or not acknowledged):
             try:
                 lessons.propose(lesson, staff_email(), feedback_id=item["id"])
-            except ValueError as exc:
-                st.error(str(exc))
+            except (ValueError, sqlite3.Error) as exc:
+                st.error(friendly_error(exc))
             else:
                 st.rerun()
         if dismiss.button("Dismiss", key=f"dismiss_{item['id']}"):
@@ -86,9 +89,8 @@ for item in flagged:
         reply = item["content"] if isinstance(item["content"], str) else "".join(
             b.get("text", "") for b in item["content"] if b.get("type") == "text")
         st.text(reply)  # plain text: model output is never rendered as markdown or HTML here
-        if EDITOR and st.button("Reviewed", key=f"grounding_{item['id']}"):
-            db.mark_grounding_reviewed(item["id"])
-            st.rerun()
+        if EDITOR:  # a callback, not st.rerun() mid-script: the row is gone on the very next run
+            st.button("Reviewed", key=f"grounding_{item['id']}", on_click=db.mark_grounding_reviewed, args=(item["id"],))
 
 st.subheader("Lessons")
 active, tokens = db.lesson_usage()

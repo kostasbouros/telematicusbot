@@ -1,22 +1,50 @@
-"""Sign-in gate shared by the staff pages (content admin, usage & audit, feedback)."""
+"""Sign-in gate shared by the staff pages (admin, usage & audit, feedback, weekly review, lessons)."""
+import hashlib
 import hmac
 import json
+import logging
+import os
 import re
+import sqlite3
 import time
 
 import streamlit as st
 from streamlit.errors import StreamlitAPIException
 
+import app_settings
 import config
 import db
 from guardrails import safe_markdown
 
 
+# Staff pages only (never customer or model text): readable disabled buttons and a visible keyboard focus.
+STAFF_CSS = """
+<style>
+[data-testid^="stBaseButton-"] {font-weight: 600;}
+[data-testid^="stBaseButton-"]:disabled {color: #5F5F5F !important; background: #EDEDED !important;
+                                          border-color: #C9C9C9 !important; opacity: 1 !important; cursor: not-allowed;}
+[data-testid^="stBaseButton-"]:focus-visible {outline: 3px solid #0088CB; outline-offset: 2px;}
+[data-testid="stExpander"] summary:hover {background: #F7F7F7;}
+</style>
+"""
+
+
+def _role(email):
+    if email in config.STAFF_EDITORS | config.STAFF_ADMINS:
+        return "editor"
+    return "viewer" if email in config.STAFF_VIEWERS else None
+
+
 def require_staff():
     """S4: 'editor' or 'viewer', or stop the page. Checked on every run, so removing someone from the allowlist or
     an idle timeout takes effect on their next click, not when Streamlit's 30-day login cookie expires."""
+    st.set_page_config(layout="wide")  # staff pages hold tables, charts and a 5-link menu: the centred column is too narrow
+    st.markdown(STAFF_CSS, unsafe_allow_html=True)
+    db.init_db()  # the first page opened after a restart may meet an empty database
+    app_settings.refresh()  # admin settings changed in another session apply on this run
     if config.STAFF_AUTH == "password":
-        return _password_gate()
+        st.session_state.staff_role = _password_gate()
+        return st.session_state.staff_role
     if not st.user.get("is_logged_in"):  # Community Cloud without [auth]: st.user has no such key, so fail closed
         st.info("Staff pages need a company sign-in.")
         if st.button("Sign in", type="primary"):
@@ -26,46 +54,116 @@ def require_staff():
                 st.error("Staff sign-in is not configured. See README, section “Staff sign-in”.")
         st.stop()
     email = (st.user.get("email") or "").lower()
-    role = "editor" if email in config.STAFF_EDITORS else "viewer" if email in config.STAFF_VIEWERS else None
+    role = _role(email)
     if role is None:
         st.error("This account is not allowed to open the staff pages.")
         st.button("Sign out", on_click=st.logout)
         st.stop()
-    db.init_db()  # the first page opened after a restart may meet an empty database
     if not db.staff_seen(email, config.STAFF_IDLE_MINUTES):
         st.logout()
         st.stop()
+    st.session_state.staff_role = role
     return role
 
 
 def staff_email():
-    """The signed-in staff member's email (the actor recorded on content revisions), or None in password mode."""
-    return _dev_editor() if config.STAFF_AUTH == "password" else (st.user.get("email") or "").lower() or None
+    """The signed-in staff member's email: the actor recorded on every change."""
+    if config.STAFF_AUTH == "password":
+        return st.session_state.get("staff_user")
+    return (st.user.get("email") or "").lower() or None
 
 
-def _dev_editor():
-    """DEV_ONLINE: the single STAFF_EDITORS email that password mode acts as; None (read-only) otherwise."""
-    return next(iter(config.STAFF_EDITORS)) if config.DEV_ONLINE and len(config.STAFF_EDITORS) == 1 else None
+def is_admin():
+    """May change settings (STAFF_ADMINS)."""
+    return (staff_email() or "") in config.STAFF_ADMINS
+
+
+def friendly_error(exc):
+    """A message a staff member can act on, for an exception from a save. Never the raw SQL error."""
+    if isinstance(exc, (PermissionError, ValueError)) and not isinstance(exc, sqlite3.Error):
+        return str(exc)
+    text = str(exc)
+    if isinstance(exc, sqlite3.OperationalError) and "locked" in text:
+        return "The database is busy with another save. Wait a few seconds, then try again. Nothing was changed."
+    if isinstance(exc, sqlite3.IntegrityError) and ("append-only" in text or "never deleted" in text):
+        return "History cannot be edited or deleted. Nothing was changed: save a new version instead."
+    if isinstance(exc, sqlite3.IntegrityError):
+        return f"The database refused this change ({text}). Nothing was changed."
+    logging.warning("staff action failed: %s", type(exc).__name__)  # the type only: messages may hold data
+    return "Something went wrong and nothing was saved. Try again; if it keeps happening, tell engineering."
+
+
+_SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1, "dklen": 32}
+_DUMMY = "scrypt$" + "00" * 16 + "$" + "00" * 32  # checked for unknown usernames, so timing does not reveal them
+LOGIN_ATTEMPTS, LOGIN_WINDOW_S = 5, 900  # per username: 5 tries, refilled over 15 minutes
+
+
+def hash_password(password, salt=None):
+    """'scrypt$<salt hex>$<hash hex>' (stdlib scrypt). `python ops.py hash-password` prints one for .env."""
+    salt = salt or os.urandom(16)
+    return f"scrypt${salt.hex()}${hashlib.scrypt(password.encode(), salt=salt, **_SCRYPT).hex()}"
+
+
+def check_password(email, password):
+    """True when this email has a STAFF_PASSWORD_HASHES entry and the password matches it."""
+    stored = config.STAFF_PASSWORD_HASHES.get(email)
+    try:
+        _, salt, _ = (stored or _DUMMY).split("$")
+        candidate = hash_password(password, bytes.fromhex(salt))
+    except ValueError:  # a malformed entry in .env never signs anyone in
+        logging.warning("STAFF_PASSWORD_HASHES has a malformed entry")
+        return False
+    return hmac.compare_digest(candidate, stored or _DUMMY) and stored is not None
+
+
+def _sign_out():
+    if config.STAFF_AUTH == "password":
+        for key in ("staff_user", "staff_seen", "staff_role"):
+            st.session_state.pop(key, None)
+    else:
+        st.logout()
+
+
+def _login_form():
+    _, middle, _ = st.columns([1, 2, 1])
+    with middle, st.form("staff_login"):
+        st.markdown("**Staff sign-in**")
+        email = st.text_input("Username", placeholder="your work email", autocomplete="username")
+        password = st.text_input("Password", type="password", autocomplete="current-password")
+        if not st.form_submit_button("Sign in", type="primary", width="stretch"):
+            st.stop()
+    return email.strip().lower(), password
 
 
 def _password_gate():
-    """STAFF_AUTH=password: read-only and unattributed, or an editor acting as the one DEV_ONLINE editor."""
-    if not config.STAFF_PASSWORD:
-        st.info("Set STAFF_PASSWORD in .env to use the staff pages in password mode.")
+    """STAFF_AUTH=password: username (staff email) + that person's own password. Role from the allowlists."""
+    if not config.STAFF_PASSWORD_HASHES:
+        st.info("Password sign-in is on, but no staff passwords are set. Run `python ops.py hash-password` and add "
+                "the line it prints to STAFF_PASSWORD_HASHES in .env, then restart the app.")
         st.stop()
-    seen, now = st.session_state.get("staff_seen"), time.time()
-    if seen and now - seen > config.STAFF_IDLE_MINUTES * 60:
-        st.session_state.staff_seen = None
-        st.warning("Signed out after inactivity.")
-    if st.session_state.get("staff_seen"):
+    user, seen, now = st.session_state.get("staff_user"), st.session_state.get("staff_seen"), time.time()
+    if user and seen and now - seen > config.STAFF_IDLE_MINUTES * 60:
+        _sign_out()
+        st.warning("Signed out after inactivity. Sign in again to continue.")
+    elif user:
+        role = _role(user)
+        if role is None:  # removed from the allowlists since signing in
+            _sign_out()
+            st.error("This account no longer has access to the staff pages.")
+            st.stop()
         st.session_state.staff_seen = now
-        return "editor" if _dev_editor() else "viewer"
-    password = st.text_input("Staff password", type="password")
-    if password and hmac.compare_digest(password.encode(), config.STAFF_PASSWORD.encode()):
-        st.session_state.staff_seen = now
+        return role
+    email, password = _login_form()
+    if not email or not password:
+        st.error("Enter both your username (work email) and your password.")
+        st.stop()
+    if not db.take_token(f"login:{email}", LOGIN_ATTEMPTS, LOGIN_ATTEMPTS / LOGIN_WINDOW_S):
+        st.error("Too many sign-in attempts for this username. Wait 15 minutes, then try again.")
+        st.stop()
+    if check_password(email, password) and _role(email):
+        st.session_state.staff_user, st.session_state.staff_seen = email, now
         st.rerun()
-    if password:
-        st.error("Wrong password.")
+    st.error("Wrong username or password, or this account has no staff access. Check both and try again.")
     st.stop()
 
 
@@ -97,9 +195,15 @@ def reply_details(model, created_at, client_ip, user_agent, tokens, cost_usd, es
 
 
 def staff_nav():
-    """Links between the staff pages (the customer chat hides page navigation)."""
+    """Who is signed in, and links between the staff pages (the customer chat hides page navigation)."""
+    who, role = staff_email(), st.session_state.get("staff_role")
+    if who:
+        label = "administrator" if is_admin() else role
+        info, action = st.columns([6, 1], vertical_alignment="center")
+        info.caption(f":material/account_circle: Signed in as `{who}` · {label}")
+        action.button("Sign out", on_click=_sign_out, width="stretch")
     for col, (page, label, icon) in zip(st.columns(5), [
-        ("pages/admin.py", "Content admin", ":material/library_books:"),
+        ("pages/admin.py", "Admin", ":material/admin_panel_settings:"),
         ("pages/audit.py", "Usage & audit", ":material/query_stats:"),
         ("pages/feedback.py", "Feedback", ":material/thumbs_up_down:"),
         ("pages/review.py", "Weekly review", ":material/fact_check:"),

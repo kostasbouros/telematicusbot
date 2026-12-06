@@ -32,9 +32,11 @@ def _summary(start, end):
     tokens = sum(r["input_tokens"] + r["output_tokens"] + r["cache_read_tokens"] + r["cache_write_tokens"]
                  for r in by_model)
     cost_col, tokens_col, calls_col = st.columns(3)
-    cost_col.metric("Estimated cost", _money(cost))
-    tokens_col.metric("Tokens", f"{tokens:,}")
-    calls_col.metric("API calls", f"{sum(r['calls'] for r in by_model):,}")
+    cost_col.metric("Estimated cost", _money(cost), help="Sum of the cost frozen on every model call in the period, "
+                    "failed attempts included, at the prices in force when each call was made.")
+    tokens_col.metric("Tokens", f"{tokens:,}", help="Input, output and cache tokens of every call, added up.")
+    calls_col.metric("API calls", f"{sum(r['calls'] for r in by_model):,}",
+                     help="Every model API attempt: screens, replies, retries and failures.")
     if not by_model:
         st.caption("No model calls in this period.")
         return

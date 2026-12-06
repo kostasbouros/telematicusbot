@@ -22,30 +22,78 @@ def _category_id(name):
     return next(c["id"] for c in db.list_categories() if c["name"] == name)
 
 
-def test_password_mode_needs_the_password(monkeypatch):
-    monkeypatch.setattr(config, "STAFF_AUTH", "password")
-    monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
-    at = AppTest.from_file(PAGE).run(timeout=30)
-    at.text_input[0].set_value("wrong").run(timeout=30)
-    assert at.error and not at.tabs
+PASSWORD = "correct horse battery"
 
 
-@pytest.mark.parametrize("dev_online, editors, can_edit", [
-    (False, {"ana@example.com"}, False),
-    (True, {"ana@example.com"}, True),
-    (True, {"ana@example.com", "bob@example.com"}, False),  # no single person to attribute saves to
-])
-def test_password_mode_edits_only_with_dev_online_and_one_editor(monkeypatch, dev_online, editors, can_edit):
+def _password_mode(monkeypatch, **lists):
     import staff
     monkeypatch.setattr(config, "STAFF_AUTH", "password")
-    monkeypatch.setattr(config, "STAFF_PASSWORD", "s3cret")
-    monkeypatch.setattr(config, "DEV_ONLINE", dev_online)
-    monkeypatch.setattr(config, "STAFF_EDITORS", editors)
+    monkeypatch.setattr(config, "STAFF_PASSWORD_HASHES", {"ana@example.com": staff.hash_password(PASSWORD)})
+    for name, emails in lists.items():
+        monkeypatch.setattr(config, name, emails)
+
+
+def _sign_in_with(at, username, password):
+    at.text_input[0].set_value(username)
+    at.text_input[1].set_value(password)
+    next(b for b in at.button if b.label == "Sign in").click().run(timeout=30)
+    return at
+
+
+def test_password_mode_asks_for_username_and_password(monkeypatch):
+    _password_mode(monkeypatch, STAFF_EDITORS={"ana@example.com"})
     at = AppTest.from_file(PAGE).run(timeout=30)
-    at.text_input[0].set_value("s3cret").run(timeout=30)
+    assert [t.label for t in at.text_input] == ["Username", "Password"] and not at.tabs
+    _sign_in_with(at, "ana@example.com", "wrong password")
+    assert any("Wrong username or password" in e.value for e in at.error) and not at.tabs
+    _sign_in_with(at, "bob@example.com", PASSWORD)  # no hash for bob: same message, no hint which part was wrong
+    assert any("Wrong username or password" in e.value for e in at.error) and not at.tabs
+
+
+@pytest.mark.parametrize("lists, can_edit", [
+    ({"STAFF_EDITORS": {"ana@example.com"}}, True),
+    ({"STAFF_ADMINS": {"ana@example.com"}}, True),
+    ({"STAFF_VIEWERS": {"ana@example.com"}}, False),
+])
+def test_password_mode_role_comes_from_the_allowlists_and_changes_are_attributed(monkeypatch, lists, can_edit):
+    import staff
+    _password_mode(monkeypatch, **lists)
+    at = _sign_in_with(AppTest.from_file(PAGE).run(timeout=30), " Ana@Example.com ", PASSWORD)
     assert not at.exception and at.tabs
     assert any(b.label == "Add category" for b in at.button) == can_edit
-    assert staff.staff_email() == ("ana@example.com" if can_edit else None)
+    assert at.session_state.staff_user == "ana@example.com"
+    assert any("Signed in as" in c.value for c in at.caption)
+
+
+def test_password_mode_without_an_allowlist_entry_or_hashes_stays_closed(monkeypatch):
+    _password_mode(monkeypatch)  # a hash but in no allowlist
+    at = _sign_in_with(AppTest.from_file(PAGE).run(timeout=30), "ana@example.com", PASSWORD)
+    assert at.error and not at.tabs
+    monkeypatch.setattr(config, "STAFF_PASSWORD_HASHES", {})
+    assert "hash-password" in AppTest.from_file(PAGE).run(timeout=30).info[0].value
+
+
+def test_password_mode_limits_attempts_per_username(monkeypatch):
+    import staff
+    _password_mode(monkeypatch, STAFF_EDITORS={"ana@example.com"})
+    at = AppTest.from_file(PAGE).run(timeout=30)
+    for _ in range(staff.LOGIN_ATTEMPTS):
+        _sign_in_with(at, "ana@example.com", "wrong password")
+    _sign_in_with(at, "ana@example.com", PASSWORD)  # even the right password waits
+    assert any("Too many sign-in attempts" in e.value for e in at.error) and not at.tabs
+
+
+def test_password_hashes_never_match_a_malformed_or_missing_entry(monkeypatch):
+    import staff
+    digest = staff.hash_password(PASSWORD)
+    assert digest.startswith("scrypt$") and PASSWORD not in digest and digest != staff.hash_password(PASSWORD)
+    monkeypatch.setattr(config, "STAFF_PASSWORD_HASHES", {"ana@example.com": digest, "bob@example.com": "garbage"})
+    assert staff.check_password("ana@example.com", PASSWORD)
+    assert not staff.check_password("ana@example.com", "nope")
+    assert not staff.check_password("bob@example.com", PASSWORD)
+    assert not staff.check_password("eve@example.com", PASSWORD)
+    assert config._password_hashes("A@x.com=scrypt$aa$bb, b@x.com=scrypt$cc$dd") == {
+        "a@x.com": "scrypt$aa$bb", "b@x.com": "scrypt$cc$dd"}
 
 
 def test_add_category_and_item(monkeypatch, sign_in):

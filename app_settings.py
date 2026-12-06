@@ -1,0 +1,426 @@
+"""Admin settings: the .env parameters admins may change on the admin page, applied live without a restart.
+
+Overrides live in SQLite (db.settings_values, current value only; db.settings_revisions, append-only history with
+secrets masked). refresh() runs at the start of every app and staff-page run: when the settings version changed it
+puts the overrides into os.environ and reloads config, so every `config.X` read sees them. Locked settings (who may
+sign in, safeguards, values read once at startup) are shown but never changed here.
+"""
+import importlib
+import os
+import sqlite3
+import threading
+from dataclasses import dataclass
+
+import config
+import db
+
+RIGHTS = "Locked: decides who can sign in or change things. Set it in .env, so nobody can grant themselves rights."
+RESTART = "Read once when the app starts. Change it in .env and restart the app."
+GUARD = "Locked: a safeguard staff must not switch off for themselves. Change it in .env, with sign-off."
+
+
+@dataclass(frozen=True)
+class Setting:
+    name: str
+    group: str
+    kind: str  # int, float, usd, bool, choice, secret, text, url, list
+    default: str
+    help: str
+    lo: float = None
+    hi: float = None
+    choices: tuple = ()
+    lock: str = None
+    warn: str = None  # shown in the confirm step: what can go wrong
+
+
+def _s(name, group, kind, default, help, lo=None, hi=None, choices=(), lock=None, warn=None):
+    return Setting(name, group, kind, default, help, lo, hi, tuple(choices), lock, warn)
+
+
+_CLAUDE = tuple(config._CLAUDE_PRICES)
+_EFFORT = ("low", "medium", "high")
+SETTINGS = {s.name: s for s in [
+    # --- Models and replies
+    _s("MODEL", "Models & replies", "choice", "claude-sonnet-5-5",
+       "The main Claude model (tier 2). Answers complex turns and is the backup when another provider fails.",
+       choices=_CLAUDE, warn="Run the golden set (python evals/run_evals.py) before switching models."),
+    _s("FAST_MODEL", "Models & replies", "choice", "claude-haiku-5-5",
+       "The cheap Claude model (tier 1). Answers simple turns and screens every message.",
+       choices=("claude-haiku-5-5", "claude-haiku-4-5"),
+       warn="Run the golden set (python evals/run_evals.py) before switching models."),
+    _s("MAX_TOKENS", "Models & replies", "int", "2048",
+       "Longest reply, in tokens, for a model that has no tier limit below.", 256, 32000),
+    _s("MAX_TOKENS_TIER1", "Models & replies", "int", "1024", "Longest reply, in tokens, from a tier-1 (cheap) model.",
+       256, 32000),
+    _s("MAX_TOKENS_TIER2", "Models & replies", "int", "2048", "Longest reply, in tokens, from a tier-2 (main) model.",
+       256, 32000),
+    _s("EFFORT", "Models & replies", "choice", "",
+       "Thinking effort for every model. Empty = use the per-tier values below (recommended).", choices=("",) + _EFFORT),
+    _s("EFFORT_TIER1", "Models & replies", "choice", "low", "Thinking effort of tier-1 models. Lower is faster and cheaper.",
+       choices=_EFFORT),
+    _s("EFFORT_TIER2", "Models & replies", "choice", "medium",
+       "Thinking effort of tier-2 models. Higher can answer harder questions but costs more.", choices=_EFFORT),
+    _s("SCREEN_INPUTS", "Models & replies", "bool", "true",
+       "Let the cheap model screen each message first and send hard ones to the main model.",
+       warn="Off: every message goes to the cheapest model, harder questions included."),
+    _s("EXPECTED_OUTPUT_TOKENS", "Models & replies", "int", "500",
+       "Reply length assumed when comparing the cost of models. Only affects which model is picked.", 50, 8000),
+    _s("MAX_TOOL_ROUNDS", "Models & replies", "int", "5", "Tool calls (tickets, handoffs) the model may make per customer message.",
+       1, 20),
+    _s("LOOP_GUARD_REPEATS", "Models & replies", "int", "1",
+       "An identical tool call repeated this many times in one turn stops the turn.", 1, 10),
+    _s("MAX_HISTORY", "Models & replies", "int", "100",
+       "Messages sent to the model per turn. Keep it high: trimming drops replayed thinking.", 10, 1000),
+    _s("MAX_INPUT_CHARS", "Models & replies", "int", "2000", "Longest customer message accepted, in characters.",
+       100, 20000),
+    _s("COMPETITORS", "Models & replies", "list", "", "Competitor names hidden from replies, separated by commas."),
+    # --- Providers
+    _s("ANTHROPIC_API_KEY", "Providers", "secret", "",
+       "Claude API key from the Claude Console (starts with sk-ant-). Stored in the database, shown only masked.",
+       warn="A wrong key stops every Claude reply until it is fixed."),
+    _s("GEMINI_API_KEY", "Providers", "secret", "",
+       "Google Gemini API key. Gemini is used only when this is set AND paid terms are confirmed below."),
+    _s("GEMINI_PAID_TIER_CONFIRMED", "Providers", "bool", "false",
+       "Tick only once the Google account is on paid terms. Unpaid terms let Google use customer chats.",
+       warn="Customer conversations go to Google when this is on and a key is set."),
+    _s("GEMINI_MODEL", "Providers", "text", "gemini-3.5-flash-lite", "The Gemini model id."),
+    _s("GEMINI_PRICE_IN", "Providers", "float", "0.30", "Gemini input price, USD per million tokens (Google's pricing page).",
+       0, 100),
+    _s("GEMINI_PRICE_OUT", "Providers", "float", "2.50",
+       "Gemini output price, USD per million tokens, thinking included.", 0, 100),
+    _s("GEMINI_TIER", "Providers", "choice", "2", "1 = simple turns only; 2 = also faults, tickets and escalations.",
+       choices=("1", "2")),
+    _s("GEMINI_LONG_ABOVE", "Providers", "int", "",
+       "Optional long-prompt price step: prompt tokens above which the long prices apply. Set all three or none.",
+       1000, 10_000_000),
+    _s("GEMINI_PRICE_IN_LONG", "Providers", "float", "", "Input price above the long-prompt step (USD per million).",
+       0, 100),
+    _s("GEMINI_PRICE_OUT_LONG", "Providers", "float", "", "Output price above the long-prompt step (USD per million).",
+       0, 100),
+    _s("OLLAMA_HOST", "Providers", "url", "", "Address of a local Ollama server, e.g. http://localhost:11434. Empty = off."),
+    _s("OLLAMA_MODEL", "Providers", "text", "qwen3:8b", "Local model name. It must support tool calling."),
+    _s("OLLAMA_NUM_CTX", "Providers", "int", "32768", "The local model's context window, in tokens.", 2048, 1_000_000),
+    _s("OLLAMA_TIER", "Providers", "choice", "1", "1 = simple turns only; 2 = also harder turns.", choices=("1", "2")),
+    # --- Budget and limits
+    _s("DAILY_BUDGET_USD", "Budget & limits", "usd", "",
+       "Spend cap per UTC day. Above it Eva degrades. 0 or empty = no cap. Set it below the provider console limit."),
+    _s("MONTHLY_BUDGET_USD", "Budget & limits", "usd", "", "Spend cap per calendar month. 0 or empty = no cap."),
+    _s("BUDGET_ALERT_RATIO", "Budget & limits", "float", "0.8",
+       "Share of a cap at which one alert is raised, e.g. 0.8 = at 80%.", 0.1, 1),
+    _s("CONVERSATION_SOFT_CAP_USD", "Budget & limits", "usd", "0.25",
+       "Above this spend in one chat, only cheap models answer and a person is offered. 0 = off."),
+    _s("CONVERSATION_HARD_CAP_USD", "Budget & limits", "usd", "1.00",
+       "Above this spend in one chat, no model answers. 0 = off."),
+    _s("MAX_TICKETS_PER_CONVERSATION", "Budget & limits", "int", "3",
+       "Support requests the model may open in one chat (safety tickets are not limited).", 0, 20),
+    # --- Rate limits
+    _s("RATE_SESSION_BURST", "Rate limits", "float", "10", "Messages one browser session may send in a burst.", 1, 10000),
+    _s("RATE_SESSION_PER_MIN", "Rate limits", "float", "10", "Messages per minute one browser session gets back.", 1, 10000),
+    _s("RATE_IP_BURST", "Rate limits", "float", "30", "Messages one network address may send in a burst.", 1, 10000),
+    _s("RATE_IP_PER_MIN", "Rate limits", "float", "30", "Messages per minute one network address gets back.", 1, 10000),
+    _s("TRUSTED_PROXY_HOPS", "Rate limits", "int", "0",
+       "Reverse proxies in front of the app. 0 = ignore forwarded headers. Too high lets visitors fake their address.",
+       0, 5, warn="A value above the real number of proxies lets anyone dodge the address rate limit."),
+    # --- Reliability
+    _s("TURN_DEADLINE_S", "Reliability", "float", "25", "Seconds after which no new reply attempt starts.", 5, 120),
+    _s("MAX_ATTEMPTS_PER_MODEL", "Reliability", "int", "3", "First try plus retries per model.", 1, 10),
+    _s("BACKOFF_BASE_S", "Reliability", "float", "0.5", "Base wait between retries, in seconds.", 0, 10),
+    _s("BACKOFF_CAP_S", "Reliability", "float", "4", "Longest wait between retries, in seconds.", 0, 60),
+    _s("BREAKER_FAILURES", "Reliability", "int", "5", "Failures within the window that pause a model.", 1, 100),
+    _s("BREAKER_WINDOW_S", "Reliability", "float", "60", "Window for counting failures, in seconds.", 5, 3600),
+    _s("BREAKER_COOLDOWN_S", "Reliability", "float", "45", "Pause before a paused model is tried again, in seconds.",
+       5, 3600),
+    _s("PROVIDER_DISABLE_S", "Reliability", "float", "3600",
+       "Seconds a provider stays off after a spend-cap or billing error.", 60, 86400),
+    _s("SPEND_CAP_CODES", "Reliability", "list", "",
+       "Extra provider error codes that mean a billing stop, separated by commas."),
+    # --- Content, lessons, review
+    _s("CONTENT_EXPIRY_WARN_DAYS", "Content & lessons", "int", "14",
+       "The expiry queue lists versions expiring within this many days.", 1, 365),
+    _s("CONTENT_REVIEW_DAYS", "Content & lessons", "int", "180", "Default review-due date when approving content, in days.",
+       7, 1095),
+    _s("KNOWLEDGE_WARN_TOKENS", "Content & lessons", "int", "60000",
+       "Warn on the content page when the knowledge block exceeds this many tokens.", 1000, 900_000),
+    _s("LESSON_MAX_ACTIVE", "Content & lessons", "int", "5", "Most lessons active at once.", 0, 50),
+    _s("LESSON_MAX_TOKENS", "Content & lessons", "int", "400", "Most estimated tokens of all active lessons together.",
+       0, 10000),
+    _s("LESSON_REVIEW_DAYS", "Content & lessons", "int", "90", "Days after activation a lesson leaves new chats.", 1, 365),
+    _s("LESSON_MAX_CHARS", "Content & lessons", "int", "500", "Longest lesson text, in characters.", 50, 5000),
+    _s("LESSON_VERBATIM_WORDS", "Content & lessons", "int", "8",
+       "A lesson repeating this many consecutive customer words is refused.", 3, 50),
+    _s("REVIEW_RANDOM_SAMPLE", "Content & lessons", "int", "12", "Random chats added to each weekly review sample.", 0, 100),
+    _s("KPI_MIN_N", "Content & lessons", "int", "10", "Rates with fewer cases than this are greyed as low sample.", 1, 1000),
+    _s("ABANDON_AFTER_HOURS", "Content & lessons", "float", "24",
+       "A chat with no outcome, idle this long, counts as abandoned.", 1, 720),
+    _s("REPEAT_CONTACT_DAYS", "Content & lessons", "int", "7",
+       "A new chat from the same contact within this many days counts as a repeat contact.", 1, 90),
+    # --- Privacy and operations
+    _s("RETENTION_DAYS", "Privacy & operations", "int", "90",
+       "Chats older than this are deleted at the next app start.", 1, 3650,
+       warn="Lowering it deletes older conversations for good at the next app start."),
+    _s("BACKUP_RETENTION_DAYS", "Privacy & operations", "int", "30", "Dated backups older than this are deleted.", 1, 3650,
+       warn="Lowering it deletes older backups at the next backup run."),
+    _s("HEALTH_MIN_FREE_MB", "Privacy & operations", "int", "500", "Health check: least free disk at the database folder, MB.",
+       10, 1_000_000),
+    _s("HEALTH_STALE_HOURS", "Privacy & operations", "float", "24",
+       "Health check: a provider with no successful call for this long reads stale.", 1, 720),
+    _s("STAFF_IDLE_MINUTES", "Privacy & operations", "float", "30", "Staff are signed out after this long without a click.",
+       5, 480),
+    # --- Locked: shown, never changed here
+    _s("STAFF_ADMINS", "Locked", "list", "", "Emails that may change settings here.", lock=RIGHTS),
+    _s("STAFF_EDITORS", "Locked", "list", "", "Emails that may change content and lessons.", lock=RIGHTS),
+    _s("STAFF_VIEWERS", "Locked", "list", "", "Emails with read-only access to the staff pages.", lock=RIGHTS),
+    _s("STAFF_AUTH", "Locked", "text", "oidc", "oidc = company sign-in; password = local development only.", lock=RIGHTS),
+    _s("STAFF_PASSWORD_HASHES", "Locked", "secret", "", "Hashed staff passwords for password sign-in.", lock=RIGHTS),
+    _s("CONTENT_TWO_PERSON", "Locked", "bool", "false", "Content must be approved by someone other than its author.",
+       lock=GUARD),
+    _s("REDACT_STORED", "Locked", "bool", "true", "Redact personal data before messages are stored.", lock=GUARD),
+    _s("REPEAT_CONTACT_USE_IP", "Locked", "bool", "false", "Use the audit IP for repeat-contact counts (needs legal sign-off).",
+       lock=GUARD),
+    _s("DB_PATH", "Locked", "text", "data/eva.db", "Where the database file lives.", lock=RESTART),
+    _s("MAX_CONCURRENT_MODEL_CALLS", "Locked", "int", "6", "Model calls running at once in this process.", lock=RESTART),
+    _s("EVAL_JUDGE_MODEL", "Locked", "text", "claude-opus-5-5", "Model that grades the golden set.", lock=RESTART),
+    _s("EVAL_DB_PATH", "Locked", "text", "data/evals.db", "Database for eval runs.", lock=RESTART),
+    _s("EVAL_MAX_REPLY_CHARS", "Locked", "int", "1500", "Longest eval reply graded.", lock=RESTART),
+]}
+EDITABLE = [n for n, s in SETTINGS.items() if not s.lock]
+SECRETS = [n for n, s in SETTINGS.items() if s.kind == "secret" and not s.lock]
+GROUPS = list(dict.fromkeys(s.group for s in SETTINGS.values()))
+# config attributes a reload must not change (locked) plus the derived one that goes with EVAL_JUDGE_MODEL.
+_KEEP = [n for n, s in SETTINGS.items() if s.lock] + ["EVAL_JUDGE_PRICES"]
+
+
+# --- reading -----------------------------------------------------------------------------------------------------
+
+def _raw(name):
+    """The value config sees for this env name right now ('' = not set), parsed like config._env."""
+    return os.getenv(name, "").split("#")[0].strip()
+
+
+def current(name, overrides=None):
+    """(value, source): source is 'override', '.env' or 'default'. Locked values come from config itself."""
+    s = SETTINGS[name]
+    if s.lock:
+        value = getattr(config, name, None)
+        if isinstance(value, dict):  # password hashes: only which emails have one
+            value = ", ".join(sorted(value))
+        value = ", ".join(sorted(value)) if isinstance(value, set) else "" if value is None else str(value)
+        return (value.lower() if s.kind == "bool" else value), ".env"
+    overrides = db.settings_overrides() if overrides is None else overrides
+    if name in overrides:
+        return overrides[name], "override"
+    original = _ORIGINAL.get(name, os.environ.get(name)) if _ORIGINAL else os.environ.get(name)
+    value = (original or "").split("#")[0].strip()
+    return (value, ".env") if value else (s.default, "default")
+
+
+def display(name, value):
+    """What a person may see: secrets only as 'set, ends …ab12'."""
+    if SETTINGS[name].kind == "secret":
+        if SETTINGS[name].lock:  # staff password hashes: not even a hint
+            return "set" if value else "not set"
+        return f"set, ends …{value[-4:]}" if value else "not set"
+    return value if value != "" else "(empty)"
+
+
+# --- validation ----------------------------------------------------------------------------------------------------
+
+def _num(text):
+    return f"{text:g}" if isinstance(text, float) else str(text)
+
+
+def validate(name, raw):
+    """(normalised value, None) or (None, a message saying what is wrong and how to fix it)."""
+    s = SETTINGS[name]
+    text = "" if raw is None else str(raw).strip()
+    if s.kind == "bool":
+        return ("true" if text.lower() in ("1", "true", "yes", "on") else "false"), None
+    if s.kind == "choice":
+        if text in s.choices:
+            return text, None
+        return None, f"Pick one of: {', '.join(c or '(empty)' for c in s.choices)}."
+    if s.kind in ("int", "float"):
+        return _number(s, text)
+    if s.kind == "usd":
+        try:
+            value = float(text or 0)
+        except ValueError:
+            value = -1
+        if value < 0 or value > 100000:
+            return None, f"Needs an amount in USD such as 5 or 12.50 (0 switches it off); you typed “{text}”."
+        return f"{value:g}", None
+    if s.kind == "secret":
+        return _secret(name, text)
+    if s.kind == "url":
+        if text and not text.startswith(("http://", "https://")):
+            return None, f"Needs a full address starting with http:// or https://, e.g. http://localhost:11434; you typed “{text}”."
+        return text.rstrip("/"), None
+    if s.kind == "list":
+        return ",".join(p.strip() for p in text.split(",") if p.strip()), None
+    if not text or " " in text or len(text) > 100:
+        return None, "Needs a single name without spaces (at most 100 characters)."
+    return text, None
+
+
+def _number(s, text):
+    whole = s.kind == "int"
+    if text == "" and s.default == "":
+        return "", None  # optional (e.g. the Gemini long-price step): empty = not used
+    try:
+        value = int(text) if whole else float(text)
+    except ValueError:
+        value = None
+    if value is None or not s.lo <= value <= s.hi:
+        what = "a whole number" if whole else "a number (decimals allowed)"
+        return None, f"Needs {what} between {_num(s.lo)} and {_num(s.hi)}; you typed “{text}”."
+    return _num(value), None
+
+
+def _secret(name, text):
+    if not text:
+        return None, "Paste the key. To keep the current key, leave the field empty and do not save."
+    if any(c.isspace() for c in text) or len(text) < 20:
+        return None, "That does not look like a whole key: it is too short or has spaces. Copy it again from the provider."
+    if name == "ANTHROPIC_API_KEY" and not text.startswith("sk-ant-"):
+        return None, "Claude keys start with “sk-ant-”. Copy the whole key from the Claude Console (API keys)."
+    return text, None
+
+
+def _f(values, name):
+    try:
+        return float(values.get(name) or 0)
+    except ValueError:
+        return 0.0
+
+
+def cross_check(values):
+    """Problems between settings, given every effective value {name: value}. Returns a list of messages."""
+    problems = []
+    daily, monthly = _f(values, "DAILY_BUDGET_USD"), _f(values, "MONTHLY_BUDGET_USD")
+    if daily and monthly and daily > monthly:
+        problems.append(f"The daily budget (${daily:g}) is higher than the monthly budget (${monthly:g}). "
+                        "Lower the daily budget or raise the monthly one.")
+    soft, hard = _f(values, "CONVERSATION_SOFT_CAP_USD"), _f(values, "CONVERSATION_HARD_CAP_USD")
+    if soft and hard and soft > hard:
+        problems.append(f"The per-chat soft cap (${soft:g}) is higher than the hard cap (${hard:g}), so the "
+                        "cheaper-model step would never happen. Make the soft cap the smaller one.")
+    trio = [values.get(n, "") for n in ("GEMINI_LONG_ABOVE", "GEMINI_PRICE_IN_LONG", "GEMINI_PRICE_OUT_LONG")]
+    if any(trio) and not all(trio):
+        problems.append("The Gemini long-prompt step needs all three values (threshold, input and output price), "
+                        "or none of them.")
+    if _f(values, "BACKOFF_BASE_S") > _f(values, "BACKOFF_CAP_S"):
+        problems.append("The base retry wait is longer than the longest retry wait. Make the base the smaller one.")
+    if values.get("MODEL") == values.get("FAST_MODEL"):
+        problems.append("The main model and the fast model must be different models.")
+    if config.EVAL_JUDGE_MODEL in (values.get("MODEL"), values.get("FAST_MODEL")):
+        problems.append(f"The eval judge ({config.EVAL_JUDGE_MODEL}) must differ from both reply models, "
+                        "or the golden set cannot run. Pick another model.")
+    return problems
+
+
+def effective(overrides=None):
+    overrides = db.settings_overrides() if overrides is None else overrides
+    return {n: current(n, overrides)[0] for n in EDITABLE}
+
+
+# --- changing --------------------------------------------------------------------------------------------------------
+
+def _check_change(name, is_admin, reason):
+    if not is_admin:
+        raise PermissionError("Only administrators can change settings. Ask someone listed in STAFF_ADMINS.")
+    if name not in SETTINGS:
+        raise ValueError(f"{name} is not a setting this page manages.")
+    if SETTINGS[name].lock:
+        raise ValueError(f"{name}: {SETTINGS[name].lock}")
+    if not (reason or "").strip():
+        raise ValueError("Add a short reason, so the history explains why this changed.")
+
+
+def preview(name, raw):
+    """For the confirm step: (value, old display, new display) or raises ValueError with the friendly message."""
+    value, error = validate(name, raw)
+    if error:
+        raise ValueError(error)
+    overrides = db.settings_overrides()
+    values = effective(overrides) | {name: value}
+    problems = cross_check(values)
+    if problems:
+        raise ValueError(" ".join(problems))
+    old = current(name, overrides)[0]
+    return value, display(name, old), display(name, value)
+
+
+def save(name, raw, actor, reason, is_admin):
+    """Set an override. Returns False when the value is unchanged. Raises PermissionError / ValueError."""
+    _check_change(name, is_admin, reason)
+    value, old_display, new_display = preview(name, raw)
+    if value == current(name)[0] and name in db.settings_overrides():
+        return False
+    db.set_setting(name, value, old_display, new_display, actor, reason.strip())
+    refresh()
+    return True
+
+
+def reset(name, actor, reason, is_admin):
+    """Remove the override: back to the .env value (or the default)."""
+    _check_change(name, is_admin, reason)
+    overrides = db.settings_overrides()
+    if name not in overrides:
+        return False
+    rest = {k: v for k, v in overrides.items() if k != name}
+    problems = cross_check(effective(rest))
+    if problems:
+        raise ValueError(" ".join(problems))
+    old = display(name, overrides[name])
+    db.set_setting(name, None, old, display(name, current(name, rest)[0]) + " (from .env)", actor, reason.strip())
+    refresh()
+    return True
+
+
+# --- applying ----------------------------------------------------------------------------------------------------------
+
+_LOCK = threading.Lock()
+_ORIGINAL = {}  # env values before any override was applied in this process
+_STATE = {"key": None, "active": False}
+
+
+def _clear_clients():
+    import chatbot
+    import providers
+    chatbot._default_client.cache_clear()
+    providers._gemini.cache_clear()
+
+
+def refresh():
+    """Apply the database overrides to this process when they changed. True when config was reloaded.
+    shortcut: per process and not atomic for a reader mid-turn; fine for one Streamlit process, move to a config
+    object if the app ever runs several processes."""
+    try:
+        version = db.settings_version()
+    except sqlite3.OperationalError:  # database not migrated yet
+        return False
+    key = (config.DB_PATH, version)
+    if key == _STATE["key"] or (version == 0 and not _STATE["active"]):
+        _STATE["key"] = key
+        return False
+    with _LOCK:
+        if key == _STATE["key"]:
+            return False
+        overrides = {k: v for k, v in db.settings_overrides().items() if k in EDITABLE}
+        for name in EDITABLE:
+            _ORIGINAL.setdefault(name, os.environ.get(name))
+        secrets_before = {n: os.environ.get(n) for n in SECRETS}
+        for name in EDITABLE:
+            value = overrides.get(name, _ORIGINAL[name])
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        kept = {n: getattr(config, n) for n in _KEEP if hasattr(config, n)}
+        importlib.reload(config)
+        for n, v in kept.items():  # locked values (DB_PATH, allowlists, ...) never change while running
+            setattr(config, n, v)
+        if any(os.environ.get(n) != secrets_before[n] for n in SECRETS):
+            _clear_clients()
+        _STATE.update(key=key, active=bool(overrides))
+    return True

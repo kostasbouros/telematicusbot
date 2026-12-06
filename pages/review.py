@@ -5,13 +5,14 @@ table; a correction is a new row. Transcripts are shown as stored (display only)
 sampled ([COUNSEL] docs/OPEN_ITEMS.md: lawful basis for staff reading transcripts).
 """
 from datetime import datetime, timezone
+import sqlite3
 
 import streamlit as st
 
 import config
 import db
 import kpi
-from staff import require_staff, staff_email, staff_nav, transcript
+from staff import friendly_error, require_staff, staff_email, staff_nav, transcript
 
 st.title("Weekly review")
 EDITOR = require_staff() == "editor"  # findings are attributed to a person: editors with a company sign-in only
@@ -24,15 +25,33 @@ def _pct(metric):
     return "n/a" if metric["value"] is None else f"{metric['value']:.0%}"
 
 
+_HELP = {
+    "Confirmed resolved": "Chats where the customer answered “yes, solved” at End chat.",
+    "Assumed resolved": "Chats ended without the customer saying whether it was solved (or before that question "
+                        "existed).",
+    "Not solved": "Chats where the customer said the problem was not solved.",
+    "No outcome": "Chats the customer left by closing the tab, without ending them.",
+    "Handoff rate": "Chats handed to a person: button, request, escalation or ticket.",
+    "Missed handoffs": "Reviewed chats tagged as needing a person when none was offered.",
+    "Escalation precision": "Of the reviewed escalations, the share a reviewer agreed were needed.",
+    "Thumbs response rate": "Chats where the customer rated the chat or at least one reply.",
+    "Thumbs-down rate": "Rated chats with a thumbs-down on the chat or any reply.",
+    "Fallback rate": "Checked replies that were the static fallback instead of a real answer.",
+    "Repeat contact": "Chats followed by another chat from the same contact within the window.",
+    "Cost per confirmed": "Model cost of all chats in the week divided by the confirmed-resolved ones.",
+}
+
+
 def _tile(col, label, metric, fmt=_pct):
     """A rate with its denominator. Below config.KPI_MIN_N the value is greyed and marked low n."""
+    help_text = next((h for k, h in _HELP.items() if label.startswith(k)), None)
     value = fmt(metric)
     caption = f"{metric['num']:g} / {metric['den']}" if fmt is _pct else f"{metric['den']} confirmed"
     if metric["low_n"] and metric["value"] is not None:
-        col.markdown(f":gray[**{label}**]  \n:gray[{value}]")
+        col.markdown(f":gray[**{label}**]  \n:gray[{value}]", help=help_text)
         col.caption(f"{caption} · low n (< {config.KPI_MIN_N})")
     else:
-        col.metric(label, value)
+        col.metric(label, value, help=help_text)
         col.caption(caption)
 
 
@@ -72,8 +91,8 @@ def _finding_form(cid, week, reason, supersedes=None):
                            "disposition": disposition if failure else None, "intent": intent,
                            "linked_case_id": case_id, "linked_lesson_id": lesson_id,
                            "linked_revision_id": revision_id, "supersedes": supersedes})
-        except ValueError as exc:
-            st.error(str(exc))
+        except (ValueError, sqlite3.Error) as exc:
+            st.error(friendly_error(exc))
         else:
             st.rerun()
 

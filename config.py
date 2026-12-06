@@ -42,13 +42,19 @@ RETENTION_DAYS = int(_env("RETENTION_DAYS", "90"))
 BACKUP_RETENTION_DAYS = int(_env("BACKUP_RETENTION_DAYS", "30"))
 HEALTH_MIN_FREE_MB = int(_env("HEALTH_MIN_FREE_MB", "500"))  # accepted default 2026-12-06
 HEALTH_STALE_HOURS = float(_env("HEALTH_STALE_HOURS", "24"))  # accepted default 2026-12-06; a provider with no traffic also reads stale
-STAFF_PASSWORD = _env("STAFF_PASSWORD", "")  # used only when STAFF_AUTH=password (local development)
 # S4 staff sign-in: "oidc" (st.login against the company identity provider, configured in the [auth] section of
-# .streamlit/secrets.toml) or "password" (dev only: STAFF_PASSWORD, read-only, no actor recorded; see DEV_ONLINE).
+# .streamlit/secrets.toml) or "password" (username = staff email + that person's own password, see below).
 STAFF_AUTH = _env("STAFF_AUTH", "oidc").lower()
-# shortcut: with STAFF_AUTH=password, the password grants editor rights as the ONE email in STAFF_EDITORS (it is the
-# recorded actor). Anyone with the password acts as that person; switch to oidc before more people need access.
-DEV_ONLINE = _bool("DEV_ONLINE", False)
+
+
+def _password_hashes(raw):
+    """'email=scrypt$salt$hash,...' -> {email: hash}. Hashes come from `python ops.py hash-password`."""
+    pairs = (p.split("=", 1) for p in raw.split(",") if "=" in p)
+    return {email.strip().lower(): digest.strip() for email, digest in pairs if email.strip() and digest.strip()}
+
+
+# Password mode: one hashed password per staff email; the role still comes from the allowlists below.
+STAFF_PASSWORD_HASHES = _password_hashes(_env("STAFF_PASSWORD_HASHES", ""))
 STAFF_EDITORS = {e.strip().lower() for e in _env("STAFF_EDITORS", "").split(",") if e.strip()}
 STAFF_VIEWERS = {e.strip().lower() for e in _env("STAFF_VIEWERS", "").split(",") if e.strip()}
 # Admin settings page (app_settings.py): may change settings in the UI. Env-only and locked there, so nobody can

@@ -264,3 +264,30 @@ def test_purge_checkpoints_the_wal(monkeypatch):
     with db.connect(write=True) as conn:
         conn.execute("UPDATE conversations SET created_at = datetime('now', '-100 days') WHERE id = ?", (cid,))
     assert db.purge_older_than(90) == 1 and calls == [1]
+
+
+def test_migration_12_adds_trace_columns_once_and_leaves_old_usage_rows_unchanged(tmp_path, monkeypatch):
+    """O1: ALTER TABLE ADD COLUMN only; user_version goes up by exactly one; running init_db again is a no-op."""
+    import config
+    monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "v11.db"))
+    with db.connect() as conn:
+        for migration in db.MIGRATIONS[:11]:
+            conn.executescript(migration)
+    with db.connect(write=True) as conn:
+        conn.execute("INSERT INTO usage_log (provider, model, purpose, input_tokens, output_tokens, cache_read_tokens, "
+                     "cache_write_tokens, cost_usd, estimated, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     ("anthropic", "claude-haiku-5-5", "reply", 10, 2, 3, 4, 0.0012, 0, "old reason"))
+    with db.connect() as conn:
+        before = dict(conn.execute("SELECT * FROM usage_log").fetchone())
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 11
+    for _ in range(2):  # idempotent: the second run applies nothing and raises nothing
+        db.init_db()
+        with db.connect() as conn:
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == 12 == len(db.MIGRATIONS)
+            after = dict(conn.execute("SELECT * FROM usage_log").fetchone())
+        assert {k: after[k] for k in before} == before
+        assert set(after) - set(before) == set(db.USAGE_FIELDS[12:])
+        assert all(after[k] is None for k in db.USAGE_FIELDS[12:])
+    with db.connect(write=True) as conn, pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO usage_log (provider, model, purpose, status) VALUES (?, ?, ?, ?)",
+                     ("anthropic", "m", "reply", "weird"))

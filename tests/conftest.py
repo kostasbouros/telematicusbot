@@ -20,7 +20,8 @@ def fresh_db(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "STAFF_IDLE_MINUTES", 30.0)
     monkeypatch.setattr(config, "MAX_TICKETS_PER_CONVERSATION", 3)
     monkeypatch.setattr(config, "MODELS", config._with_lifecycle({
-        "claude-haiku-5-5": config._model("anthropic", 1, (0.10, 0.50, 0.01), 1_000_000),
+        "claude-haiku-5-5": config._model("anthropic", 1, (0.10, 0.50, 0.01), 1_000_000,
+                                          long=(100_000, 0.50, 2.50)),
         "claude-sonnet-5-5": config._model("anthropic", 2, (2.0, 10.0, 0.10), 1_000_000),
         "gemini-test": config._model("gemini", 2, (0.30, 2.50, 0.075), 1_000_000, enabled=False),
         "ollama-test": config._model("ollama", 1, (0.0, 0.0, 0.0), 32768, enabled=False),

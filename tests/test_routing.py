@@ -99,3 +99,41 @@ def test_every_model_has_a_replacement():
     known = list(config._CLAUDE_PRICES) + [config.GEMINI_MODEL, config.OLLAMA_MODEL]
     assert all(config._with_lifecycle({mid: {}})[mid]["replacement"] for mid in known)
     assert "claude-sonnet-4-5" not in config._CLAUDE_PRICES  # retired 2026-11-30
+
+
+def _anthropic_usage(input_tokens, output_tokens, read=0, w5m=0, w1h=0, thinking=0):
+    from types import SimpleNamespace
+    return routing.anthropic_usage(SimpleNamespace(
+        input_tokens=input_tokens, output_tokens=output_tokens, cache_read_input_tokens=read,
+        cache_creation_input_tokens=w5m + w1h,
+        cache_creation=SimpleNamespace(ephemeral_5m_input_tokens=w5m, ephemeral_1h_input_tokens=w1h),
+        output_tokens_details=SimpleNamespace(thinking_tokens=thinking)))
+
+
+def test_cost_per_category_with_cache_split_and_thinking_billed_once():
+    """O1: output_tokens already includes thinking; 5m writes 1.25x and 1h writes 2x the input price."""
+    usage = _anthropic_usage(1000, 2000, read=50_000, w5m=4000, w1h=2000, thinking=1500)
+    assert (usage["cache_write_tokens"], usage["cache_write_5m_tokens"], usage["cache_write_1h_tokens"]) == (
+        6000, 4000, 2000)
+    haiku = 1000 * 0.10 + 2000 * 0.50 + 50_000 * 0.01 + 4000 * 0.10 * 1.25 + 2000 * 0.10 * 2
+    sonnet = 1000 * 2.0 + 2000 * 10.0 + 50_000 * 0.10 + 4000 * 2.0 * 1.25 + 2000 * 2.0 * 2
+    assert routing.cost("claude-haiku-5-5", usage) == pytest.approx(haiku / 1e6)
+    assert routing.cost("claude-sonnet-5-5", usage) == pytest.approx(sonnet / 1e6)
+
+
+def test_haiku_prompt_over_100k_bills_every_category_at_the_long_tier():
+    assert routing.cost("claude-haiku-5-5", _anthropic_usage(120_000, 1000)) == pytest.approx(
+        (120_000 * 0.50 + 1000 * 2.50) / 1e6)
+    # Cache tokens count toward the threshold, and the read rate keeps its 0.1x ratio to the long input price.
+    assert routing.cost("claude-haiku-5-5", _anthropic_usage(20_000, 1000, read=100_000)) == pytest.approx(
+        (20_000 * 0.50 + 1000 * 2.50 + 100_000 * 0.05) / 1e6)
+    assert routing.cost("claude-haiku-5-5", _anthropic_usage(100_000, 0)) == pytest.approx(100_000 * 0.10 / 1e6)
+    assert routing.cost("claude-haiku-5-5", _anthropic_usage(100_001, 0)) == pytest.approx(100_001 * 0.50 / 1e6)
+    # Sonnet has no long step.
+    assert routing.cost("claude-sonnet-5-5", _anthropic_usage(120_000, 0)) == pytest.approx(120_000 * 2.0 / 1e6)
+
+
+def test_batch_modifier_halves_the_cost():
+    usage = _anthropic_usage(1000, 1000, read=1000, w5m=1000)
+    assert routing.cost("claude-sonnet-5-5", usage | {"batch": True}) == pytest.approx(
+        routing.cost("claude-sonnet-5-5", usage) * 0.5)

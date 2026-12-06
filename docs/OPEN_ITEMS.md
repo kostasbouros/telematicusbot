@@ -97,6 +97,17 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | Name and address coverage. These patterns are cue-based ("my name is", "με λένε", "οδός", "address:"), so a bare name or "Πατησίων 12" is missed. Needs a native Greek reviewer | guardrails.py `_NAME_CUE`, `_ADDRESS_CUE` | A native Greek speaker, plus support staff |
 | Erasure finds conversations by conversation number or by ticket phone, plate or name. It does not follow the other chats of the same browser session (`payload.session_conversation_ids`). Staff add those numbers by hand | db.py `find_conversations` shortcut | Support staff, if it is missed in practice |
 
+## usage_log trace and pricing (O1)
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| **[CONFIRM]** Haiku 5.5 long-prompt step: does the 100K threshold count cache reads and writes (code: yes), and do cache read and write rates scale with the long input price (code: yes, same ratios)? | config.py `_CLAUDE_LONG`, routing.py `cost` | Engineering, from Anthropic's pricing page |
+| **[CONFIRM]** The 1-hour cache write multiplier for the 5.5 family | routing.py `CACHE_WRITE_1H = 2.0` | Engineering, from Anthropic's pricing page |
+| **[CONFIRM]** The price table version and who bumps it when any price changes | config.py `PRICE_VERSION = "2026-12-06"` | Engineering |
+| **[CONFIRM]** The Anthropic SDK retries 429/5xx twice on its own (`max_retries=2`). Those retries get no usage_log row; only attempts ChatBot makes do (screen, each tool round, each fallback model). Decide in O2 whether to set `max_retries=0` and retry in ChatBot | chatbot.py `_default_client` shortcut | Engineering (O2) |
+| A failed or interrupted attempt is logged with 0 tokens and $0, even if the provider billed part of a stream | chatbot.py `_NO_USAGE` shortcut | Engineering, if partial-stream costs matter |
+| `variant_id` is always NULL until experiments exist (V4) | db.py migration 12 | Product |
+
 ## Legal (for counsel; not decided here)
 
 - The AI disclosure wording and placement (S1, Art. 50): see the table above.

@@ -1,6 +1,7 @@
 """PII redaction, competitor filtering and a cheap jailbreak screen."""
 import functools
 import re
+import time
 import unicodedata
 
 import config
@@ -261,7 +262,9 @@ SCREEN_PROMPT = (
 
 def screen_input(client, text):
     """Haiku screen -> (verdict, usage): 'block' (jailbreak), 'complex' (needs a tier-2 model) or 'simple'.
-    usage is the logged token dict, or None if the call failed."""
+    usage is the logged token dict plus trace fields (O1): a zero-token error row if the call failed, or None if
+    the provider reported no usage."""
+    started = time.monotonic()
     try:
         response = client.messages.create(
             model=config.FAST_MODEL,
@@ -270,10 +273,18 @@ def screen_input(client, text):
             messages=[{"role": "user", "content": SCREEN_PROMPT.format(message=text)}],
         )
         answer = "".join(b.text for b in response.content if b.type == "text").strip().upper()
-    except Exception:
+    except Exception as exc:
         # Fail open to the stronger model: the screen is a second line of defence, not the only one.
-        return "complex", None
+        return "complex", {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0,
+                           "estimated": False, "status": "error", "error_class": type(exc).__name__,
+                           "http_status": getattr(exc, "status_code", None),
+                           "total_ms": int((time.monotonic() - started) * 1000)}
     usage = routing.anthropic_usage(response.usage) if getattr(response, "usage", None) else None
+    if usage:
+        usage |= {"provider_request_id": getattr(response, "_request_id", None),
+                  "response_model": getattr(response, "model", None),
+                  "stop_reason": getattr(response, "stop_reason", None),
+                  "total_ms": int((time.monotonic() - started) * 1000)}
     return {"B": "block", "S": "simple"}.get(answer[:1], "complex"), usage
 
 

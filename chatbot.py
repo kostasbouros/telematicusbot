@@ -8,13 +8,17 @@ displayed.
 import functools
 import hashlib
 import json
+import logging
 import re
+import time
+import uuid
 
 import anthropic
 
 import config
 import db
 import escalation
+import logs
 import providers
 import routing
 import tools
@@ -63,8 +67,28 @@ CONFIRM_FIRST = ("Not submitted yet. Read back the request type, plate, short su
                  "customer and ask them to reply yes to submit. Call the tool again after they confirm.")
 
 
+log = logging.getLogger(__name__)
+# A failed attempt's row (O1). shortcut: a stream that failed after the provider billed some tokens is logged as 0
+# tokens; read the stream's partial usage snapshot if those costs ever matter.
+_NO_USAGE = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0,
+             "estimated": False}
+
+
+def _ms(started):
+    return int((time.monotonic() - started) * 1000)
+
+
+def _request_id(stream):
+    try:
+        return getattr(stream, "request_id", None)  # Anthropic streams only; provider streams have none
+    except Exception:  # the property reads the HTTP response, which may not exist after a failure
+        return None
+
+
 @functools.cache
 def _default_client():
+    # shortcut: the SDK retries 429/5xx twice on its own and those retries get no usage_log row; set max_retries=0
+    # and retry in ChatBot when O2 adds retry classification. [CONFIRM] docs/OPEN_ITEMS.md
     return anthropic.Anthropic()  # credentials from the environment; never passed in code
 
 
@@ -109,7 +133,9 @@ class ChatBot:
         self.last_model = None
         self.last_message_id = None
         self.fallbacks = []  # the rest of route()'s ranking, tried if the chosen model fails before replying
-        self._usage = []  # this turn's API calls, logged to usage_log once the turn is saved
+        self._usage = []  # this turn's API attempts, logged to usage_log once the turn is saved
+        self._turn_id = None  # O1: shared by this turn's usage rows and log lines (logs.request_id)
+        self._escalated_from = None  # the model that failed before the current fallback candidate
         self.reason = None  # why this turn's model was chosen (routing.explain), logged on reply rows
         self._title = ""
         self._tool_failed = False  # a tool raised during this turn (a C2 handoff trigger)
@@ -242,15 +268,24 @@ class ChatBot:
 
     # --- usage audit ------------------------------------------------------------------------
 
-    def _log_usage(self, model, purpose, usage):
-        self._usage.append({"provider": config.MODELS.get(model, {}).get("provider", "anthropic"), "model": model,
-                            "purpose": purpose, **usage, "cost_usd": routing.cost(model, usage),
-                            "reason": self.reason if purpose == "reply" else None})
+    def _log_usage(self, model, purpose, usage, **trace):
+        """One row per API attempt (O1). trace: status, error_class, timings, request id, stop reason, ...
+        Cost is computed here, once, from the frozen prices of config.PRICE_VERSION."""
+        if not self._usage:
+            self._turn_id = uuid.uuid4().hex
+            logs.request_id.set(self._turn_id)
+        row = {"provider": config.MODELS.get(model, {}).get("provider", "anthropic"), "model": model,
+               "purpose": purpose, "status": "ok", **usage, **trace, "cost_usd": routing.cost(model, usage),
+               "reason": self.reason if purpose == "reply" else None, "turn_id": self._turn_id,
+               "attempt_no": len(self._usage) + 1, "price_version": config.PRICE_VERSION,
+               "escalated_from": self._escalated_from if purpose == "reply" else None}
+        self._usage.append(row)
+        log.info("model_attempt", extra={k: row[k] for k in logs.FIELDS if k in row})
 
     def _flush_usage(self, conversation_id, message_id):
         if self._usage:
             db.record_usage([r | {"conversation_id": conversation_id, "message_id": message_id} for r in self._usage])
-        self._usage = []
+        self._usage, self._turn_id, self._escalated_from = [], None, None
 
     # --- model calls ----------------------------------------------------------------------
 
@@ -330,6 +365,7 @@ class ChatBot:
                         raise
                     self.reason += (f" {candidate} failed before replying ({type(exc).__name__}); "
                                     f"fell back to {candidates[number]}.")
+                    self._escalated_from = candidate
         except BaseException:
             del self.ss.messages[start:]
             self._flush_usage(self.ss.conversation_id, None)  # failed turns still cost tokens
@@ -404,10 +440,25 @@ class ChatBot:
         history = self._trimmed()
         for round_number in range(config.MAX_TOOL_ROUNDS + 1):
             messages = history + self.ss.messages[start + 1:]
-            with self._stream(messages, model) as stream:
-                yield from stream.text_stream
-                final = stream.get_final_message()
-            self._log_usage(model, "reply", self._usage_of(final, messages))
+            started, ttft, stream = time.monotonic(), None, None
+            try:
+                with self._stream(messages, model) as stream:
+                    for chunk in stream.text_stream:
+                        ttft = _ms(started) if ttft is None else ttft
+                        yield chunk
+                    final = stream.get_final_message()
+            except BaseException as exc:  # O1: a failed attempt still gets its row; only the type name, never str(exc)
+                status = ("cancelled" if isinstance(exc, (GeneratorExit, KeyboardInterrupt))
+                          else "partial" if ttft is not None else "error")
+                self._log_usage(model, "reply", _NO_USAGE, status=status, error_class=type(exc).__name__,
+                                http_status=getattr(exc, "status_code", None), ttft_ms=ttft, total_ms=_ms(started),
+                                provider_request_id=_request_id(stream))
+                raise
+            looped = final.stop_reason == "tool_use" and round_number >= config.MAX_TOOL_ROUNDS
+            self._log_usage(model, "reply", self._usage_of(final, messages), status="loop_guard" if looped else "ok",
+                            ttft_ms=ttft, total_ms=_ms(started), provider_request_id=_request_id(stream),
+                            response_model=getattr(final, "model", None), stop_reason=final.stop_reason,
+                            tool_calls_count=sum(b.type == "tool_use" for b in final.content))
             if final.stop_reason == "tool_use" and round_number < config.MAX_TOOL_ROUNDS:
                 self.ss.messages.append({"role": "assistant", "content": final.content})
                 self.ss.messages.append({"role": "user", "content": self._run_tools(final.content)})

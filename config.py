@@ -51,17 +51,24 @@ OLLAMA_MODEL = _env("OLLAMA_MODEL", "qwen3:8b")  # must support tool calling
 OLLAMA_NUM_CTX = int(_env("OLLAMA_NUM_CTX", "32768"))
 EXPECTED_OUTPUT_TOKENS = int(_env("EXPECTED_OUTPUT_TOKENS", "500"))  # reply length assumed when ranking models
 
-# (input, output, cache read). shortcut: Haiku 5.5 bills $0.50/$2.50 above a 100K-token prompt; add the step
-# if prompts get that big. A Claude id missing here is priced as Sonnet.
+# O1: frozen on every usage_log row. Bump it whenever any price below changes. [CONFIRM] docs/OPEN_ITEMS.md
+PRICE_VERSION = "2026-12-06"
+# (input, output, cache read). A Claude id missing here is priced as Sonnet.
 _CLAUDE_PRICES = {"claude-haiku-5-5": (0.10, 0.50, 0.01), "claude-sonnet-5-5": (2.0, 10.0, 0.10),
                   "claude-opus-5-5": (4.0, 20.0, 0.20), "claude-sonnet-5": (2.0, 10.0, 0.20),
                   "claude-sonnet-4-6": (3.0, 15.0, 0.30), "claude-haiku-4-5": (1.0, 5.0, 0.10)}
+# Long-prompt step: (prompt tokens above which every category is billed at the long rates, input, output).
+# [CONFIRM] docs/OPEN_ITEMS.md: whether cache tokens count toward the threshold and how cache rates scale.
+_CLAUDE_LONG = {"claude-haiku-5-5": (100_000, 0.50, 2.50)}
 
 
-def _model(provider, tier, prices, context, enabled=True):
+def _model(provider, tier, prices, context, enabled=True, long=None):
     price_in, price_out, price_cache_read = prices
-    return {"provider": provider, "tier": tier, "price_in": price_in, "price_out": price_out,
-            "price_cache_read": price_cache_read, "context": context, "enabled": enabled}
+    m = {"provider": provider, "tier": tier, "price_in": price_in, "price_out": price_out,
+         "price_cache_read": price_cache_read, "context": context, "enabled": enabled}
+    if long:
+        m["long_above"], m["price_in_long"], m["price_out_long"] = long
+    return m
 
 
 CONFIRM = "[CONFIRM]"  # unverified: listed in docs/OPEN_ITEMS.md
@@ -88,8 +95,10 @@ def _with_lifecycle(models):
 _gemini_in = float(_env("GEMINI_PRICE_IN", "0.30"))  # check Google's pricing page; these are defaults
 MODELS = _with_lifecycle({
     # Tier 1 answers simple turns; tier 2 also takes the turns the screen marks complex.
-    FAST_MODEL: _model("anthropic", 1, _CLAUDE_PRICES.get(FAST_MODEL, _CLAUDE_PRICES["claude-sonnet-5-5"]), 1_000_000),
-    MODEL: _model("anthropic", 2, _CLAUDE_PRICES.get(MODEL, _CLAUDE_PRICES["claude-sonnet-5-5"]), 1_000_000),
+    FAST_MODEL: _model("anthropic", 1, _CLAUDE_PRICES.get(FAST_MODEL, _CLAUDE_PRICES["claude-sonnet-5-5"]), 1_000_000,
+                       long=_CLAUDE_LONG.get(FAST_MODEL)),
+    MODEL: _model("anthropic", 2, _CLAUDE_PRICES.get(MODEL, _CLAUDE_PRICES["claude-sonnet-5-5"]), 1_000_000,
+                  long=_CLAUDE_LONG.get(MODEL)),
     GEMINI_MODEL: _model("gemini", int(_env("GEMINI_TIER", "2")),
                          (_gemini_in, float(_env("GEMINI_PRICE_OUT", "2.50")), _gemini_in / 4), 1_000_000,
                          enabled=bool(os.getenv("GEMINI_API_KEY"))),  # presence only; the SDK reads the key

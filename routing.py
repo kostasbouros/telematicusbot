@@ -89,18 +89,40 @@ def explain(verdict, tier, seed_tokens, tail_tokens, last_model, ranked):
 
 
 def anthropic_usage(usage):
-    """Anthropic SDK usage -> the usage dict we log (input_tokens excludes cache reads and writes)."""
+    """Anthropic SDK usage -> the usage dict we log (input_tokens excludes cache reads and writes).
+    output_tokens already includes thinking tokens, which are billed as output."""
+    writes = getattr(usage, "cache_creation_input_tokens", 0) or 0
+    split = getattr(usage, "cache_creation", None)
+    w1h = (getattr(split, "ephemeral_1h_input_tokens", 0) or 0) if split else 0
+    w5m = (getattr(split, "ephemeral_5m_input_tokens", 0) or 0) if split else writes  # no split: all 5-minute
     return {"input_tokens": usage.input_tokens or 0, "output_tokens": usage.output_tokens or 0,
             "cache_read_tokens": getattr(usage, "cache_read_input_tokens", 0) or 0,
-            "cache_write_tokens": getattr(usage, "cache_creation_input_tokens", 0) or 0, "estimated": False}
+            "cache_write_tokens": w5m + w1h, "cache_write_5m_tokens": w5m, "cache_write_1h_tokens": w1h,
+            "estimated": False}
+
+
+CACHE_WRITE_1H = 2.0  # [CONFIRM] docs/OPEN_ITEMS.md: Anthropic's 1-hour cache write multiplier for the 5.5 family
+MODIFIERS = {"batch": 0.5}  # multiplies the whole call when usage[name] is true; nothing batches today
 
 
 def cost(model_id, usage):
-    """USD for one call, at today's prices (frozen into usage_log when logged)."""
+    """USD for one call from per-category tokens and today's unit prices (frozen into usage_log when logged).
+    A prompt (input + cache reads + cache writes) above the model's long_above bills every category at the
+    long rates; cache rates keep their ratio to the input price."""
     m = config.MODELS.get(model_id) or _fallback_prices()
-    return (usage["input_tokens"] * m["price_in"] + usage["output_tokens"] * m["price_out"]
-            + usage["cache_read_tokens"] * m["price_cache_read"]
-            + usage["cache_write_tokens"] * m["price_in"] * CACHE_WRITE) / 1e6
+    w1h = usage.get("cache_write_1h_tokens") or 0
+    w5m = usage.get("cache_write_5m_tokens", usage["cache_write_tokens"] - w1h) or 0
+    prompt = usage["input_tokens"] + usage["cache_read_tokens"] + w5m + w1h
+    price_in, price_out = m["price_in"], m["price_out"]
+    if m.get("long_above") is not None and prompt > m["long_above"]:
+        price_in, price_out = m["price_in_long"], m["price_out_long"]
+    read = m["price_cache_read"] * price_in / m["price_in"] if m["price_in"] else m["price_cache_read"]
+    total = (usage["input_tokens"] * price_in + usage["output_tokens"] * price_out + usage["cache_read_tokens"] * read
+             + w5m * price_in * CACHE_WRITE + w1h * price_in * CACHE_WRITE_1H) / 1e6
+    for name, factor in MODIFIERS.items():
+        if usage.get(name):
+            total *= factor
+    return total
 
 
 def _fallback_prices():

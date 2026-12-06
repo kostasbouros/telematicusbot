@@ -239,6 +239,33 @@ MIGRATIONS = [
     PRAGMA user_version = 11;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- O1: one usage_log row per API attempt. Nullable, no defaults: NULL on older rows means "before O1".
+    -- Ids, enums, numbers and exception type names only: never customer or model text.
+    ALTER TABLE usage_log ADD COLUMN turn_id TEXT;
+    ALTER TABLE usage_log ADD COLUMN attempt_no INTEGER;
+    ALTER TABLE usage_log ADD COLUMN provider_request_id TEXT;
+    ALTER TABLE usage_log ADD COLUMN escalated_from TEXT;
+    ALTER TABLE usage_log ADD COLUMN status TEXT
+        CHECK (status IN ('ok', 'error', 'partial', 'cancelled', 'loop_guard'));
+    ALTER TABLE usage_log ADD COLUMN error_class TEXT;
+    ALTER TABLE usage_log ADD COLUMN http_status INTEGER;
+    ALTER TABLE usage_log ADD COLUMN ttft_ms INTEGER;
+    ALTER TABLE usage_log ADD COLUMN total_ms INTEGER;
+    -- cache_write_tokens (migration 5) stays the sum of these two.
+    ALTER TABLE usage_log ADD COLUMN cache_write_5m_tokens INTEGER;
+    ALTER TABLE usage_log ADD COLUMN cache_write_1h_tokens INTEGER;
+    ALTER TABLE usage_log ADD COLUMN stop_reason TEXT;
+    ALTER TABLE usage_log ADD COLUMN tool_calls_count INTEGER;
+    ALTER TABLE usage_log ADD COLUMN price_version TEXT;
+    ALTER TABLE usage_log ADD COLUMN variant_id TEXT;
+    -- The model id the provider says answered (may differ from the requested `model`).
+    ALTER TABLE usage_log ADD COLUMN response_model TEXT;
+    CREATE INDEX IF NOT EXISTS idx_usage_turn ON usage_log(turn_id);
+    PRAGMA user_version = 12;
+    COMMIT;
+    """,
 ]
 TICKET_FIELDS = ("reason", "summary", "urgency", "request_type", "plate", "contact_name", "contact_phone",
                  "preferred_contact_time", "language", "payload")
@@ -813,17 +840,26 @@ def import_content(categories):
 # --- usage audit (pages/audit.py) ---------------------------------------------------------
 # Date filters take 'YYYY-MM-DD' strings (UTC) and include the whole end day.
 USAGE_FIELDS = ("conversation_id", "message_id", "provider", "model", "purpose", "input_tokens", "output_tokens",
-                "cache_read_tokens", "cache_write_tokens", "cost_usd", "estimated", "reason")
+                "cache_read_tokens", "cache_write_tokens", "cost_usd", "estimated", "reason",
+                # O1 trace fields (migration 12); all optional
+                "turn_id", "attempt_no", "provider_request_id", "escalated_from", "status", "error_class",
+                "http_status", "ttft_ms", "total_ms", "cache_write_5m_tokens", "cache_write_1h_tokens", "stop_reason",
+                "tool_calls_count", "price_version", "variant_id", "response_model")
+_USAGE_INSERT = (  # same order as USAGE_FIELDS
+    "INSERT INTO usage_log (conversation_id, message_id, provider, model, purpose, input_tokens, output_tokens, "
+    "cache_read_tokens, cache_write_tokens, cost_usd, estimated, reason, turn_id, attempt_no, provider_request_id, "
+    "escalated_from, status, error_class, http_status, ttft_ms, total_ms, cache_write_5m_tokens, "
+    "cache_write_1h_tokens, stop_reason, tool_calls_count, price_version, variant_id, response_model) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 
 
 def record_usage(rows):
-    """rows: dicts with USAGE_FIELDS (reason optional). One row per model API call; never updated or deleted."""
+    """rows: dicts with USAGE_FIELDS (reason and trace fields optional). One row per model API attempt;
+    never updated or deleted."""
     with connect(write=True) as conn:
         conn.executemany(
-            "INSERT INTO usage_log (conversation_id, message_id, provider, model, purpose, input_tokens, "
-            "output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, estimated, reason) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [tuple(int(r[k]) if k == "estimated" else r.get(k) for k in USAGE_FIELDS) for r in rows],
+            _USAGE_INSERT,
+            [tuple(int(r.get(k, 0)) if k == "estimated" else r.get(k) for k in USAGE_FIELDS) for r in rows],
         )
 
 

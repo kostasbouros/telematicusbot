@@ -13,7 +13,8 @@
   cheapest enabled model by tier, context and estimated cost; models and prices are in config.MODELS.
 - History is stored as Anthropic content blocks for every provider; providers.to_gemini / to_ollama convert it on
   the way out. Never store provider-specific shapes.
-- Every model API call is logged to usage_log (db.record_usage) with its cost frozen at call time. Append-only.
+- Every model API attempt (failed ones too) is one usage_log row (db.record_usage) with turn_id, attempt_no, status
+  and its cost frozen at call time (routing.cost, config.PRICE_VERSION). Append-only. No text in it, not even str(exc).
 - A customer's delete is a soft delete (conversations.deleted_at); only purge_older_than hard-deletes.
 - conversations.client_ip / user_agent (set in app.py from st.context) are for staff audit only: never send them
   to a model. Reply rows in usage_log carry the routing reason (routing.explain).

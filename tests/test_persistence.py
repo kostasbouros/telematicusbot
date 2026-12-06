@@ -166,7 +166,12 @@ def test_usage_log_holds_counts_and_cost_never_text(monkeypatch):
     rows = db.usage_rows("2000-01-01", "2999-12-31")
     assert rows and set(rows[0]) == {"id", "created_at", "conversation_id", "message_id", "provider", "model",
                                      "purpose", "input_tokens", "output_tokens", "cache_read_tokens",
-                                     "cache_write_tokens", "cost_usd", "estimated", "reason"}
+                                     "cache_write_tokens", "cost_usd", "estimated", "reason",
+                                     # O1 trace (migration 12): ids, enums, numbers, type names
+                                     "turn_id", "attempt_no", "provider_request_id", "escalated_from", "status",
+                                     "error_class", "http_status", "ttft_ms", "total_ms", "cache_write_5m_tokens",
+                                     "cache_write_1h_tokens", "stop_reason", "tool_calls_count", "price_version",
+                                     "variant_id", "response_model"}
     dumped = json.dumps(rows, ensure_ascii=False)
     for value in [*ss.pii.values(), *ss.pii, "nikos@", "38.0123", "Baker"]:
         assert value not in dumped

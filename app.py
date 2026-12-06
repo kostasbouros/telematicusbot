@@ -8,6 +8,7 @@ import streamlit as st
 
 import config
 import db
+import logs
 import routing
 from chatbot import UNRESOLVED_LIMIT, ChatBot
 from guardrails import redact_pii, safe_markdown
@@ -74,6 +75,7 @@ WIDGET_CSS = """
 
 @st.cache_resource
 def _init_db():
+    logs.setup()
     db.init_db()
     ensure_default_content()
     db.purge_older_than(config.RETENTION_DAYS)

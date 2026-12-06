@@ -20,6 +20,7 @@ _REPLY_IN = {"el": "Always reply in Greek only, whatever language the customer w
              "en": "Always reply in English only, whatever language the customer writes in."}
 
 BUSINESS_HOURS = "Business hours"  # the item the handoff banner reads (business_hours_line)
+SAFETY_KEYWORDS = "Safety keywords"  # C1 pre-check list: read by code, never rendered into the seed
 # (category, [(item title, default file)]): the first-run content, in prompt order.
 DEFAULT_CONTENT = [
     ("General", [("Company & greetings", "greetings_general.md")]),
@@ -27,7 +28,8 @@ DEFAULT_CONTENT = [
     ("Manuals", [("Platform user manual (3Dtracking, used with permission)", "platform_manual.md")]),
     ("Products", []),
     ("Examples", [("Example interactions", "examples.md")]),
-    ("Guardrails", [("Guardrails", "guardrails.md"), ("AI identity", "ai_identity.md")]),
+    ("Guardrails", [("Guardrails", "guardrails.md"), ("AI identity", "ai_identity.md"),
+                    (SAFETY_KEYWORDS, "safety_keywords.md")]),
     ("Escalation policy", [("Tools & escalation", "tools_and_escalation.md"),
                            (BUSINESS_HOURS, "business_hours.md")]),
 ]
@@ -68,11 +70,18 @@ def business_hours_line(lang):
     return line if line and "[CONFIRM" not in line else None
 
 
+def safety_keywords():
+    """The staff-managed C1 keyword list, or the default file while the item is missing or archived (never empty)."""
+    item = next((c for c in db.current_content() if c["title"] == SAFETY_KEYWORDS), None)
+    return item["body"] if item else _default_body("safety_keywords.md")
+
+
 def task_instructions(content):
-    """content: [{category, title, body}] in order -> the knowledge part of the first user turn."""
+    """content: [{category, title, body}] in order -> the knowledge part of the first user turn. The safety keyword
+    list is skipped: code reads it before any model call (C1). Older seeds never held it, so they stay identical."""
     return "\n".join(
         f'<knowledge category="{escape(c["category"])}" title="{escape(c["title"])}">\n{c["body"].strip()}\n</knowledge>'
-        for c in content
+        for c in content if c["title"] != SAFETY_KEYWORDS
     )
 
 

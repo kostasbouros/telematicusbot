@@ -173,6 +173,13 @@ MIGRATIONS = [
     PRAGMA user_version = 7;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- C1: the safety category of a canned pre-check reply (no model call). NULL = model output or a user row.
+    ALTER TABLE messages ADD COLUMN safety_category TEXT;
+    PRAGMA user_version = 8;
+    COMMIT;
+    """,
 ]
 TICKET_FIELDS = ("reason", "summary", "urgency", "request_type", "plate", "contact_name", "contact_phone",
                  "preferred_contact_time", "language", "payload")
@@ -266,16 +273,18 @@ def delete_conversation(conversation_id):
                      (conversation_id,))
 
 
-def append_messages(conversation_id, messages, hidden=False, model=None):
+def append_messages(conversation_id, messages, hidden=False, model=None, safety_category=None):
     """Store one turn atomically; returns the id of the last message. `messages` are API-shaped dicts.
-    `model` is recorded on assistant rows."""
+    `model` and `safety_category` (a canned C1 reply) are recorded on assistant rows."""
     last_id = None
     with connect(write=True) as conn:
         for m in messages:
+            assistant = m["role"] == "assistant"
             last_id = conn.execute(
-                "INSERT INTO messages (conversation_id, role, content_json, hidden, model) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO messages (conversation_id, role, content_json, hidden, model, safety_category) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
                 (conversation_id, m["role"], json.dumps(m["content"]), int(hidden),
-                 model if m["role"] == "assistant" else None),
+                 model if assistant else None, safety_category if assistant else None),
             ).lastrowid
     return last_id
 
@@ -283,11 +292,12 @@ def append_messages(conversation_id, messages, hidden=False, model=None):
 def load_messages(conversation_id):
     with connect() as conn:
         rows = conn.execute(
-            "SELECT id, role, content_json, hidden, model FROM messages WHERE conversation_id = ? ORDER BY id",
-            (conversation_id,),
+            "SELECT id, role, content_json, hidden, model, safety_category FROM messages "
+            "WHERE conversation_id = ? ORDER BY id", (conversation_id,),
         ).fetchall()
     return [{"id": r["id"], "role": r["role"], "content": json.loads(r["content_json"]),
-             "hidden": bool(r["hidden"]), "model": r["model"]} for r in rows]
+             "hidden": bool(r["hidden"]), "model": r["model"], "safety_category": r["safety_category"]}
+            for r in rows]
 
 
 def end_conversation(conversation_id, outcome):

@@ -17,10 +17,10 @@ import escalation
 import providers
 import routing
 import tools
-from guardrails import (filter_competitors, handoff_category, is_unresolved, known_tokens, redact_pii, screen_input,
-                        strip_confirm, strip_confirm_stream, unmask)
+from guardrails import (filter_competitors, handoff_category, is_unresolved, known_tokens, parse_safety_keywords,
+                        redact_pii, safety_category, screen_input, strip_confirm, strip_confirm_stream, unmask)
 from i18n import TEXT
-from prompts import LANGUAGES, identity, seed_messages
+from prompts import LANGUAGES, identity, safety_keywords, seed_messages
 
 # Lets the API drop (not reject) a replayed thinking block whose history changed, e.g. after a
 # knowledge edit or MAX_HISTORY trimming; the turn then runs without that reasoning.
@@ -39,6 +39,12 @@ TOOL_LIMIT_REPLY = {
 # C2: after this many unresolved turns in a row a ticket is created; one turn earlier the UI offers a person.
 UNRESOLVED_LIMIT = 3
 _REQUEST_TYPE = {"billing_dispute": "billing", "cancellation_refund": "cancellation_or_transfer"}
+# C1: the canned reply (i18n key) and ticket urgency per safety category; any other category gets the police-first reply.
+_SAFETY_REPLY = {"self_harm": "self_harm_reply", "abuse": "abuse_reply"}
+_SAFETY_URGENCY = {"abuse": "high"}
+# Abusive messages in a chat before the boundary reply replaces the model ([CONFIRM] docs/OPEN_ITEMS.md).
+# shortcut: counted in session state, so reopening a chat restarts the count; store it if that matters.
+ABUSE_LIMIT = 2
 
 
 # A token whose real value this session does not know (typed before a restart, or a generic token).
@@ -117,8 +123,10 @@ class ChatBot:
         self.ss.display = []
         self.ss.conversation_id = None
         self.ss.handoff_ticket = None
+        self.ss.handoff_urgency = None
         # shortcut: kept in session state only, so reopening a chat restarts the count; store it if that matters.
         self.ss.unresolved_turns = 0
+        self.ss.abuse_turns = 0
         self.ss.last_model = None  # for routing: a warm Claude cache makes staying on that model cheaper
         # token -> real phone or plate, for this browser session only: never stored, never sent to the model.
         self.ss.pii = {}
@@ -150,7 +158,9 @@ class ChatBot:
         self.ss.lang = conversation["language"] if conversation["language"] in LANGUAGES else LANGUAGES[0]
         tickets = db.list_tickets(conversation_id)
         self.ss.handoff_ticket = tickets[0]["id"] if tickets else None
+        self.ss.handoff_urgency = tickets[0]["urgency"] if tickets else None
         self.ss.unresolved_turns = 0
+        self.ss.abuse_turns = 0
         self.ss.last_model = next((r["model"] for r in reversed(rows) if r["model"]), None)
 
     def _conversation_id(self, title):
@@ -171,14 +181,35 @@ class ChatBot:
         """What the customer sees: competitor names and [CONFIRM] markers removed, their own details shown."""
         return unmask(strip_confirm(filter_competitors(text)), self.ss.pii)
 
-    def _save(self, title, messages, hidden=False, model=None):
-        self.last_message_id = db.append_messages(self._conversation_id(title), messages, hidden=hidden, model=model)
+    def _save(self, title, messages, hidden=False, model=None, safety_category=None):
+        self.last_message_id = db.append_messages(self._conversation_id(title), messages, hidden=hidden, model=model,
+                                                  safety_category=safety_category)
 
     def save_hidden_turn(self, user_input, reply):
         """Record a screened-out exchange. It is stored but never sent to the model."""
         text = self._prepare(user_input)
         self._save(text, [{"role": "user", "content": text}, {"role": "assistant", "content": reply}], hidden=True)
         self._flush_usage(self.ss.conversation_id, self.last_message_id)
+
+    def safety_turn(self, user_input):
+        """C1 pre-check, before any model call (the Haiku screen included). On a theft, danger or abuse keyword:
+        store the turn as ordinary history with a fixed reply, open an escalation ticket, and return the reply.
+        Returns None when nothing matched. The raw text is checked locally; only redacted text is stored."""
+        category = safety_category(user_input[: config.MAX_INPUT_CHARS], parse_safety_keywords(safety_keywords()))
+        if category == "abuse":  # S5: the first insult still gets an answer; frustration often hides a real problem
+            self.ss.abuse_turns = getattr(self.ss, "abuse_turns", 0) + 1
+            if self.ss.abuse_turns < ABUSE_LIMIT:
+                return None
+        if category is None:
+            return None
+        text = self._prepare(user_input)
+        reply = TEXT[self.ss.lang][_SAFETY_REPLY.get(category, "safety_reply")]
+        turn = [{"role": "user", "content": text}, {"role": "assistant", "content": [{"type": "text", "text": reply}]}]
+        self.ss.messages.extend(turn)
+        self._save(text, turn, safety_category=category)
+        self.last_reply, self.last_model = reply, None
+        self.request_human(category, category=category, urgency=_SAFETY_URGENCY.get(category, "urgent"))
+        return reply
 
     # --- usage audit ------------------------------------------------------------------------
 
@@ -296,15 +327,16 @@ class ChatBot:
         if trigger:
             self.request_human(trigger)
 
-    def request_human(self, trigger):
-        """Open an escalation ticket for a person, without any model call: the "Talk to a person" button and the
-        code triggers both end here. Returns the ticket id (the existing one if this chat already has a ticket)."""
-        if self.ss.handoff_ticket:
+    def request_human(self, trigger, category=None, urgency="high"):
+        """Open an escalation ticket for a person, without any model call: the "Talk to a person" button, the
+        code triggers and the C1 safety pre-check all end here. Returns the ticket id (the existing one if this
+        chat already has a ticket, unless this one is urgent and the existing one is not)."""
+        if self.ss.handoff_ticket and (urgency != "urgent" or getattr(self.ss, "handoff_urgency", None) == "urgent"):
             return self.ss.handoff_ticket
         history = self.ss.messages[2:]  # stored history: customer text is already redacted
         words = [_text_of(m["content"]) for m in history if _is_plain_user(m) and _text_of(m["content"])]
         blocks = [(m["role"], b) for m in history if isinstance(m["content"], list) for b in m["content"]]
-        category = handoff_category(words[-1]) if words else None
+        category = category or (handoff_category(words[-1]) if words else None)
         cid = self._conversation_id(words[-1] if words else TEXT[self.ss.lang]["talk_to_person"])
         payload = {
             "trigger": trigger, "category": category or "general", "language": self.ss.lang,
@@ -314,12 +346,12 @@ class ChatBot:
             "bot_tried": [b["name"] for role, b in blocks if b.get("type") == "tool_use"],
             "tool_errors": [b["content"] for role, b in blocks if b.get("type") == "tool_result" and b.get("is_error")],
         }
-        fields = {"reason": trigger, "summary": (words[-1] if words else trigger)[:300], "urgency": "high",
+        fields = {"reason": trigger, "summary": (words[-1] if words else trigger)[:300], "urgency": urgency,
                   "request_type": _REQUEST_TYPE.get(category, "other"), "language": self.ss.lang,
                   "payload": json.dumps(payload, ensure_ascii=False)}
         ticket = escalation.create_handoff(cid, "escalation", fields, self._session_contact())
         db.set_handoff_reason(cid, trigger)
-        self.ss.handoff_ticket = ticket
+        self.ss.handoff_ticket, self.ss.handoff_urgency = ticket, urgency
         return ticket
 
     def _session_contact(self):
@@ -391,6 +423,8 @@ class ChatBot:
 
     def process_user_input(self, user_input, model=None):
         """Non-UI callers: run a turn and return the full reply text."""
+        if self.safety_turn(user_input):
+            return self.last_reply
         for _ in self.stream_reply(user_input, model):
             pass
         return self.last_reply
@@ -414,6 +448,6 @@ class ChatBot:
         # tickets on one conversation; dedupe here if that becomes a problem.
         ticket = escalation.create_handoff(cid, kind, params, contact)
         db.set_handoff_reason(cid, f"model_{kind}")
-        self.ss.handoff_ticket = ticket
+        self.ss.handoff_ticket, self.ss.handoff_urgency = ticket, params.get("urgency")
         return {"request_number": f"REQ-{ticket}",
                 "message": "Give the customer this request number. A person will follow up."}

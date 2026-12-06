@@ -88,6 +88,27 @@ def is_unresolved(reply):
     return bool(_UNRESOLVED.search(_norm(reply)))
 
 
+def parse_safety_keywords(body):
+    """Staff-managed list ("category: term, term*" per line, # comments) -> [(category, compiled pattern)] in
+    file order. A trailing * makes a term a word prefix; otherwise it must be a whole word or phrase."""
+    rules = []
+    for line in body.splitlines():
+        category, sep, terms = line.partition(":")
+        if line.lstrip().startswith("#") or not sep or not category.strip():
+            continue
+        parts = [_norm(t.strip()) for t in terms.split(",") if t.strip().rstrip("*")]
+        alternatives = [re.escape(t[:-1]) if t.endswith("*") else re.escape(t) + r"(?!\w)" for t in parts]
+        if alternatives:
+            rules.append((category.strip(), re.compile(r"(?<!\w)(?:" + "|".join(alternatives) + ")")))
+    return rules
+
+
+def safety_category(text, rules):
+    """C1: the first safety category whose keywords appear in the customer's raw text, or None. Local only."""
+    normalized = _norm(text)
+    return next((category for category, pattern in rules if pattern.search(normalized)), None)
+
+
 def known_tokens(text):
     """Numbered tokens already in a text (used to keep numbering unique when a conversation is resumed)."""
     return _TOKEN.findall(text)

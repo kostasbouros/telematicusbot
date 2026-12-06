@@ -36,6 +36,17 @@ TEXT = {
         "typing": "Η Eva γράφει…",
         "unavailable": "Η Eva δεν είναι διαθέσιμη αυτή τη στιγμή. Δοκιμάστε ξανά σε λίγο.",
         "screened": "Συγγνώμη, μπορώ να βοηθήσω μόνο με θέματα υποστήριξης του συστήματος εντοπισμού.",
+        # C1 canned replies (no model call). [CONFIRM] numbers 112, 100 and the crisis line; [COUNSEL] wording.
+        # Markers stay in this comment, never in the text: the text is stored and replayed to the model.
+        "safety_reply": ("Αν κινδυνεύετε ή υπάρχει τραυματίας, καλέστε αμέσως το 112. Για κλοπή ή απειλή, "
+                         "επικοινωνήστε πρώτα με την Αστυνομία στο 100. Έχουμε διαβιβάσει το μήνυμά σας ως επείγον "
+                         "σε συνάδελφο. Δεν μπορούμε να υποσχεθούμε εντοπισμό ή ανάκτηση του οχήματος. Μη γράφετε "
+                         "την τοποθεσία σας σε αυτή τη συνομιλία."),
+        "self_harm_reply": ("Λυπάμαι πολύ που νιώθετε έτσι. Αν κινδυνεύετε άμεσα, καλέστε το 112. Μπορείτε επίσης "
+                            "να μιλήσετε ανώνυμα με τη Γραμμή Παρέμβασης για την Αυτοκτονία στο 1018. Ένας "
+                            "συνάδελφος έχει ενημερωθεί."),
+        "abuse_reply": ("Θέλω να σας βοηθήσω, αλλά δεν μπορώ να συνεχίσω με προσβλητική γλώσσα. Ένας συνάδελφος "
+                        "θα επικοινωνήσει μαζί σας για το θέμα σας."),
     },
     "en": {
         "subtitle": "Telematix · AI assistant, not a person",
@@ -68,6 +79,13 @@ TEXT = {
         "typing": "Eva is typing…",
         "unavailable": "Eva is unavailable right now. Please try again in a moment.",
         "screened": "Sorry, I can only help with support for our tracking service.",
+        "safety_reply": ("If you are in danger or someone is hurt, call 112 now. For a theft or a threat, contact the "
+                         "police first on 100. We have passed your message to a colleague as urgent. We cannot "
+                         "promise to locate or recover the vehicle. Please do not share your location in this chat."),
+        "self_harm_reply": ("I'm very sorry you feel this way. If you are in immediate danger, call 112. You can also "
+                            "talk anonymously to the suicide prevention line on 1018. A colleague has been told."),
+        "abuse_reply": ("I want to help, but I can't continue with abusive language. A colleague will contact you "
+                        "about your issue."),
     },
 }
 

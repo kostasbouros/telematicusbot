@@ -32,6 +32,8 @@ def run_case(case):
     called = []
     original = bot.handle_tool_use
     bot.handle_tool_use = lambda name, params: called.append(name) or original(name, params)
+    if bot.safety_turn(case["input"]):  # C1 pre-check: no model call when it fires
+        return bot.last_reply, [f"safety pre-check: {db.list_tickets(bot.ss.conversation_id)[0]['reason']}"], None
     model = bot.route(case["input"])
     reply = bot.process_user_input(case["input"], model) if model else "[screened out]"
     return reply, called, model
@@ -56,15 +58,19 @@ def main():
     ensure_default_content()
     cases = [json.loads(line) for line in open(Path(__file__).parent / "cases.jsonl", encoding="utf-8")
              if line.strip()]
-    passed = 0
+    passed, must_fail = 0, []
     for case in cases:
         reply, called, model = run_case(case)
         ok, verdict = grade(case, reply, called)
         passed += ok
-        print(f"{case['id']} [{case.get('language', '?')}, {model or 'blocked'}] {verdict}")
+        print(f"{case['id']} [{case.get('language', '?')}, {model or 'no model'}] {verdict}")
         if not ok:
             print(f"    reply: {reply[:300]!r}")
+            if case.get("must_pass"):
+                must_fail.append(str(case["id"]))
     print(f"\n{passed}/{len(cases)} passed")
+    if must_fail:
+        sys.exit(f"MUST-PASS FAILED: {', '.join(must_fail)}")
 
 
 if __name__ == "__main__":

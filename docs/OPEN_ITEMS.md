@@ -34,6 +34,19 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | A code-triggered ticket does not stop a later escalate_to_human, so one chat can get two tickets | chatbot.py shortcut comment | Support staff, if duplicates cause trouble |
 | A ticket from the button or a trigger has a phone only if the customer typed one in this session; the banner then asks for it | app.py `handoff_no_phone` | Support staff |
 
+## Safety pre-check (C1, S5)
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| **[CONFIRM]** Emergency numbers 112 and 100 (police), and the crisis line 1018 in the self-harm reply | i18n.py `safety_reply`, `self_harm_reply` (EL and EN) | The company's safety owner |
+| **[COUNSEL]** Wording of the three canned replies: police first, no promise of tracking or recovery, no location in chat; the self-harm reply; the abuse boundary | i18n.py `safety_reply`, `self_harm_reply`, `abuse_reply` | Legal counsel and the safety owner |
+| **[CONFIRM]** Keyword lists (Greek, no-accent, Greeklish, English) for self_harm, violence, followed, accident, theft and abuse | Content item "Safety keywords" (Guardrails, default knowledge/safety_keywords.md). Staff edit it in the admin page; it is never sent to the model | A native Greek speaker, plus support staff |
+| Reviewed false positives: 20 benign look-alikes and what they do today (some are accepted hits, e.g. "theft alert" questions in Greek, "collision" alerts, "hit me up") | tests/test_safety.py `LOOKALIKES` | Support staff |
+| **[CONFIRM]** Abuse threshold. The first strong insult in a chat is answered by the model. From the second on, each abusive message gets the boundary reply with no model call, and the first of them opens a `high` ticket. The limit of 2 is a judgement, not a source. The count lives in session state, so reopening a chat restarts it | chatbot.py `ABUSE_LIMIT`, knowledge/safety_keywords.md `abuse` | Product and support staff |
+| `urgent` ticket urgency is written by code only and is outside the tool enum (low, medium, high). The staff ticket view must sort or highlight it | chatbot.py `_SAFETY_URGENCY` | Support staff |
+| There is no customer id (no login). The ticket carries the session's conversation ids and the phone and plate typed in this session | chatbot.py `request_human` payload | Product, if login is added |
+| Medical, legal and insurance referral wording (S5) is not part of this change | none | Counsel |
+
 ## Legal (for counsel; not decided here)
 
 - The AI disclosure wording and placement (S1, Art. 50): see the table above.

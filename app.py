@@ -248,6 +248,11 @@ if prompt:
     with st.chat_message("assistant", avatar=AVATARS["assistant"]):
         placeholder = st.empty()
         try:
+            safety = bot.safety_turn(prompt)  # C1: before route(), whose Haiku screen is itself a model call
+            if safety:
+                placeholder.markdown(safety)
+                ss.display.append({"role": "assistant", "content": safety})
+                st.rerun()  # the handoff banner shows the request number
             with st.spinner(t["typing"]):
                 model = bot.route(prompt)
             if model:

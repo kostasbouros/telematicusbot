@@ -525,6 +525,30 @@ MIGRATIONS = [
     PRAGMA user_version = 22;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- A07: the judge model's verdict on a closed conversation (evals/score_conversations.py). Kept apart from the
+    -- human `reviews`, which it never touches. Append-only; verdict only, no free text, so no customer words are
+    -- copied here. SET NULL keeps the counts after a purge or erasure, as for reviews.
+    CREATE TABLE IF NOT EXISTS conversation_scores (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+        conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+        verdict TEXT NOT NULL CHECK (verdict IN ('pass', 'fail', 'unknown')),
+        judge_model TEXT NOT NULL,
+        rubric_hash TEXT NOT NULL,
+        cost_usd REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_scores_conversation ON conversation_scores(conversation_id);
+    CREATE INDEX IF NOT EXISTS idx_scores_created ON conversation_scores(created_at);
+    -- conversation_id is left out on purpose: the SET NULL of a purge or erasure must still work.
+    CREATE TRIGGER IF NOT EXISTS scores_no_update BEFORE UPDATE OF id, created_at, verdict, judge_model, rubric_hash,
+        cost_usd ON conversation_scores BEGIN SELECT RAISE(ABORT, 'scores are append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS scores_no_delete BEFORE DELETE ON conversation_scores
+        BEGIN SELECT RAISE(ABORT, 'scores are append-only'); END;
+    PRAGMA user_version = 23;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
@@ -1686,6 +1710,42 @@ def review_history(conversation_id):
             "FROM reviews r WHERE r.conversation_id = ? ORDER BY r.id",
             (conversation_id,)).fetchall()
     return [dict(r) | {"current": bool(r["current"])} for r in rows]
+
+
+# --- A07 judge scores (evals/score_conversations.py) -----------------------------------------
+
+def unscored_closed_conversations(rubric_hash):
+    """Ended, not customer-deleted conversations with no score under this rubric, oldest first."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT c.id, c.language FROM conversations c WHERE c.ended_at IS NOT NULL AND c.deleted_at IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM conversation_scores s WHERE s.conversation_id = c.id "
+            "AND s.rubric_hash = ?) ORDER BY c.id", (rubric_hash,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def add_score(conversation_id, verdict, judge_model, rubric_hash, cost_usd):
+    with connect(write=True) as conn:
+        return conn.execute(
+            "INSERT INTO conversation_scores (conversation_id, verdict, judge_model, rubric_hash, cost_usd) "
+            "VALUES (?, ?, ?, ?, ?)", (conversation_id, verdict, judge_model, rubric_hash, cost_usd)).lastrowid
+
+
+def score_spend_since(start):
+    """USD the judge spent on scores created at or after `start` ('YYYY-MM-DD', UTC)."""
+    with connect() as conn:
+        return conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM conversation_scores WHERE created_at >= ?",
+                            (start,)).fetchone()[0]
+
+
+def latest_scores():
+    """The newest score per conversation (any rubric), oldest conversation first."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT s.conversation_id, s.verdict, s.judge_model, s.rubric_hash, s.created_at FROM conversation_scores s "
+            "WHERE s.conversation_id IS NOT NULL AND s.id = (SELECT MAX(t.id) FROM conversation_scores t "
+            "WHERE t.conversation_id = s.conversation_id) ORDER BY s.conversation_id").fetchall()
+    return [dict(r) for r in rows]
 
 
 def conversation_facts(start, end):

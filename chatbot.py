@@ -412,6 +412,15 @@ class ChatBot:
         except anthropic.APIError as exc:
             return {"error": str(exc)}
 
+    def judge(self, prompt, max_tokens):
+        """(text, usage) from config.EVAL_JUDGE_MODEL for one grading prompt (A07). No identity, tools or
+        thinking: the judge is not Eva. Raises if the judge is one of the reply models; API errors propagate."""
+        if config.EVAL_JUDGE_MODEL in (config.MODEL, config.FAST_MODEL):
+            raise ValueError("EVAL_JUDGE_MODEL must differ from the models that answer (FAST_MODEL, MODEL).")
+        response = self.client.messages.create(model=config.EVAL_JUDGE_MODEL, max_tokens=max_tokens,
+                                               messages=[{"role": "user", "content": prompt}])
+        return "".join(b.text for b in response.content if b.type == "text"), getattr(response, "usage", None)
+
     def route(self, user_input):
         """The cheapest capable model for this turn (routing.rank), or None if the Haiku screen blocked it.
         The O2 failover order for that model (routing.failover_order) becomes self.fallbacks."""

@@ -151,6 +151,9 @@ EVAL_JUDGE_MODEL = _env("EVAL_JUDGE_MODEL", "claude-opus-5-5")
 EVAL_JUDGE_PRICES = _CLAUDE_PRICES.get(EVAL_JUDGE_MODEL, _CLAUDE_PRICES["claude-opus-5-5"])[:2]  # (input, output)
 EVAL_DB_PATH = _env("EVAL_DB_PATH", "data/evals.db")  # never DB_PATH: eval conversations stay out of eva.db
 EVAL_MAX_REPLY_CHARS = int(_env("EVAL_MAX_REPLY_CHARS", "1500"))
+# A07: judge spend per calendar month (UTC) on scoring closed conversations (evals/score_conversations.py).
+# Decided 2026-12-07: $20. 0 = scoring off. Separate from MONTHLY_BUDGET_USD, which counts usage_log only.
+SCORING_MONTHLY_BUDGET_USD = float(_env("SCORING_MONTHLY_BUDGET_USD", "20") or 0)
 
 # --- V2 weekly review and KPIs (pages/review.py, kpi.py). Numbers are judgements: [CONFIRM] docs/OPEN_ITEMS.md.
 REVIEW_TAGS = ("wrong_answer", "hallucination", "missed_handoff", "unnecessary_handoff", "wrong_language", "tone",

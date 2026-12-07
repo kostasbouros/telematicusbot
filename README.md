@@ -271,6 +271,17 @@ roles read only. The KPI dashboard counts outcomes, handoffs, fallbacks and repe
 `ABANDON_AFTER_HOURS` (24, idle chats with no outcome count as abandoned), `REPEAT_CONTACT_DAYS` (7),
 `REPEAT_CONTACT_USE_IP` (false, locked), `KPI_MIN_N` (10, smaller samples show "low n").
 
+**Judge scores (A07, optional).** `python evals/score_conversations.py` scores every closed chat (ended with End
+chat, not deleted by the customer) with `EVAL_JUDGE_MODEL`, through `ChatBot.judge`, using the golden set's
+pass/fail/unknown rubric over the whole transcript. Without `--yes` it only prints the count and estimated cost;
+`--yes` scores until `SCORING_MONTHLY_BUDGET_USD` (default 20, 0 = off; not counted in `MONTHLY_BUDGET_USD`)
+would be passed. The judge sees only the chosen language and the stored, redacted text (no hidden turns, IP or
+browser). Verdicts go to the append-only `conversation_scores` table (migration 23; no free text). The human
+`reviews` table is never touched. Each chat is scored once per rubric. A failed API call stores nothing and is
+retried on the next run. `--export labels.csv run.csv` writes the input for `evals/calibrate.py`, comparing the
+judge with editors' current findings (a failure tag = fail). The **Judge scores** tab on `/review` shows the
+counts and this month's spend.
+
 ## Tool calls and support requests
 Every tool call the model makes writes one row to `tool_audit` (conversation, tool, a SHA-256 of the arguments,
 outcome, model, time). Append-only; arguments are not stored there. Arguments are checked in code whatever the
@@ -351,9 +362,12 @@ python evals/run_evals.py --yes # live, costs money: answers every case, EVAL_JU
 python evals/lesson_ab.py --lesson-id 7  # mocked, free: golden set without and with lesson 7 (--yes = live)
 python evals/calibrate.py labels.csv run.csv  # judge vs 30-50 human labels: kappa, sensitivity,
                                 #   specificity, corrected pass rate with a 95% interval
+python evals/score_conversations.py        # free: count and estimated cost of judging the unscored closed chats
+python evals/score_conversations.py --yes  # live, costs money: score them within SCORING_MONTHLY_BUDGET_USD
+python evals/score_conversations.py --export labels.csv run.csv  # judge vs human findings, for calibrate.py
 ```
 CI (`.github/workflows/tests.yml`) runs `pytest` on Python 3.11 and 3.14; `BRANCH_PROTECTION.md` describes the
-required check. The golden set has 61 cases; the schema has 22 migrations.
+required check. The golden set has 61 cases; the schema has 23 migrations.
 
 More docs: `USER_GUIDE.md` (staff and operator walkthrough), `docs/BEST_PRACTICES.md`, `docs/DATA_MAP.md`,
 `docs/GAP_CHECK.md`, `docs/OPEN_ITEMS.md`, `docs/RETRIEVAL_TRIGGER.md`.
@@ -404,7 +418,7 @@ Defaults from `config.py`; all can be set in `.env`, and most on Admin > Setting
 | Gemini | `GEMINI_PAID_TIER_CONFIRMED` (false), `GEMINI_MODEL`, `GEMINI_PRICE_IN/OUT` (0.30/2.50), `GEMINI_TIER` (2), optional `GEMINI_LONG_ABOVE`, `GEMINI_PRICE_IN_LONG`, `GEMINI_PRICE_OUT_LONG` (all three or none) |
 | Ollama | `OLLAMA_HOST` (off), `OLLAMA_MODEL` (qwen3:8b), `OLLAMA_NUM_CTX` (32768), `OLLAMA_TIER` (1) |
 | Conversation | `MAX_TOOL_ROUNDS` (5), `LOOP_GUARD_REPEATS` (1), `MAX_HISTORY` (100), `MAX_INPUT_CHARS` (2000), `COMPETITORS` (empty), `MAX_TICKETS_PER_CONVERSATION` (3) |
-| Budgets | `DAILY_BUDGET_USD`, `MONTHLY_BUDGET_USD` (off), `BUDGET_ALERT_RATIO` (0.8), `CONVERSATION_SOFT_CAP_USD` (0.25), `CONVERSATION_HARD_CAP_USD` (1.00) |
+| Budgets | `DAILY_BUDGET_USD`, `MONTHLY_BUDGET_USD` (off), `BUDGET_ALERT_RATIO` (0.8), `CONVERSATION_SOFT_CAP_USD` (0.25), `CONVERSATION_HARD_CAP_USD` (1.00), `SCORING_MONTHLY_BUDGET_USD` (20, judge scoring; 0 = off) |
 | Rate limits | `RATE_SESSION_BURST/PER_MIN` (10/10), `RATE_IP_BURST/PER_MIN` (30/30), `TRUSTED_PROXY_HOPS` (0) |
 | Reliability | `TURN_DEADLINE_S` (25), `MAX_ATTEMPTS_PER_MODEL` (3), `BACKOFF_BASE_S/CAP_S` (0.5/4), `BREAKER_FAILURES/WINDOW_S/COOLDOWN_S` (5/60/45), `PROVIDER_DISABLE_S` (3600), `SPEND_CAP_CODES` (empty), `MAX_CONCURRENT_MODEL_CALLS` (6) 🔒 |
 | Content | `CONTENT_EXPIRY_WARN_DAYS` (14), `CONTENT_REVIEW_DAYS` (180), `KNOWLEDGE_WARN_TOKENS` (60000), `CONTENT_TWO_PERSON` (false) 🔒 |

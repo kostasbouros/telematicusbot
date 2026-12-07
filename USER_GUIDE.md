@@ -473,6 +473,12 @@ chat becomes a request.
 4. On the **KPIs** tab, read the week's numbers. Hover each tile for its meaning. Confirmed and assumed
    resolutions are never added together, and a rate with too few chats is greyed as "low n". A warning appears
    when a gain in handoff rate or cost comes with something getting worse.
+5. On the **Judge scores** tab (optional feature), see how an AI judge rated every closed chat: pass, fail or
+   unknown, plus this month's judge spend against its budget (Admin > Settings > `SCORING_MONTHLY_BUDGET_USD`,
+   default $20, 0 = off). An operator runs the scoring with `python evals/score_conversations.py` (it shows the
+   cost first). The judge never changes your findings. Your findings are what check the judge: the operator
+   compares the two with `evals/calibrate.py`. Treat the judge's pass rate as a rough signal until that check
+   passes.
 
 ### Every week: look at the trends (Admin > Analytics)
 Choose **Analytics** in the admin page. Pick a period (last 7, 30 or 90 days, or your own dates).

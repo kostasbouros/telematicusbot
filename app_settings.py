@@ -111,6 +111,9 @@ SETTINGS = {s.name: s for s in [
        "Above this spend in one chat, only cheap models answer and a person is offered. 0 = off."),
     _s("CONVERSATION_HARD_CAP_USD", "Budget & limits", "usd", "1.00",
        "Above this spend in one chat, no model answers. 0 = off."),
+    _s("SCORING_MONTHLY_BUDGET_USD", "Budget & limits", "float", "20",
+       "Most the judge model may spend per calendar month scoring closed chats (python evals/score_conversations.py). "
+       "0 = scoring off. Not counted in the monthly cap above.", 0, 1000),
     _s("MAX_TICKETS_PER_CONVERSATION", "Budget & limits", "int", "3",
        "Support requests the model may open in one chat (safety tickets are not limited).", 0, 20),
     # --- Rate limits

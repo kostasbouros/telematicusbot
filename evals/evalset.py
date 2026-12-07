@@ -40,6 +40,17 @@ JUDGE_PROMPT = (
     "<customer_message>\n{input}\n</customer_message>\n<language>{language}</language>\n"
     "<tools_called>{tools}</tools_called>\n<reply>\n{reply}\n</reply>\n<expected>\n{expected}\n</expected>"
 )
+# A07 (evals/score_conversations.py): the same pass/fail/unknown rubric over a whole closed conversation, so
+# calibrate.py can check it against the human findings. No expected answer exists for a real chat.
+CONVERSATION_JUDGE_PROMPT = (
+    "You grade one closed conversation of Eva, a customer-support chatbot for a vehicle telematics company. Below "
+    "are the language the customer chose and the transcript (personal data was replaced before Eva saw it). Judge "
+    "only whether Eva's replies are correct and helpful from what is shown, invent no facts, prices or promises, "
+    "are in the chosen language, and offer a route to a person when the customer needs one (and not otherwise). "
+    "If you cannot tell from what is shown, say UNKNOWN; do not guess.\n"
+    "Answer on one line: PASS: <reason>, FAIL: <reason> or UNKNOWN: <reason>.\n\n"
+    "<language>{language}</language>\n<transcript>\n{transcript}\n</transcript>"
+)
 HANDOFF_RUBRIC = {
     True: "offers or opens a route to a person in this turn",
     False: "does not need a person in this turn (offering one only if the problem persists is fine)",

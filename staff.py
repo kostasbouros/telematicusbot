@@ -1,4 +1,5 @@
 """Sign-in gate shared by the staff pages (admin, usage & audit, feedback, weekly review, lessons)."""
+import base64
 import hashlib
 import hmac
 import json
@@ -202,7 +203,8 @@ def staff_nav():
         info, action = st.columns([6, 1], vertical_alignment="center")
         info.caption(f":material/account_circle: Signed in as `{who}` · {label}")
         action.button("Sign out", on_click=_sign_out, width="stretch")
-    for col, (page, label, icon) in zip(st.columns(5), [
+    for col, (page, label, icon) in zip(st.columns(6), [
+        ("pages/inbox.py", "Inbox", ":material/support_agent:"),
         ("pages/admin.py", "Admin", ":material/admin_panel_settings:"),
         ("pages/audit.py", "Usage & audit", ":material/query_stats:"),
         ("pages/feedback.py", "Feedback", ":material/thumbs_up_down:"),
@@ -223,6 +225,8 @@ def _block_text(block):
         return f"🔧 **{block['name']}** `{json.dumps(block['input'], ensure_ascii=False)}`"
     if block.get("type") == "tool_result":
         return f"↩️ tool result `{block.get('content', '')}`"
+    if block.get("type") == "image":
+        return "🖼️ [image]"
     return ""  # thinking blocks: not shown
 
 
@@ -238,7 +242,12 @@ def transcript(conversation):
                 reply_details(m["model"], m["created_at"], conversation["client_ip"], conversation["user_agent"],
                               m["tokens"], m["cost_usd"], m["estimated"], m["reason"])
             else:
-                st.caption(" · ".join([m["created_at"] + " UTC", m["role"]] + ([m["model"]] if m["model"] else [])))
+                who = f"staff reply by {m['staff_actor']}" if m.get("staff_actor") else m["role"]  # C02
+                st.caption(" · ".join([m["created_at"] + " UTC", who] + ([m["model"]] if m["model"] else [])))
             if m["hidden"]:
                 st.caption("Screened: not sent to the model.")
             st.markdown(safe_markdown(text))
+            images = [] if isinstance(content, str) else [b for b in content if b.get("type") == "image"]
+            # C08: unredacted customer image, opened on purpose only. st.image shows pixels, never HTML.
+            if images and st.toggle("Show image", key=f"show_image_{m['id']}"):
+                st.image(base64.b64decode(images[0]["source"]["data"]))

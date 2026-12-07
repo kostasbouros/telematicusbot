@@ -105,12 +105,27 @@ def test_business_hours_come_from_staff_content_and_hide_while_unconfirmed():
     ("ΘΕΛΩ ΕΠΙΣΤΡΟΦΗ ΧΡΗΜΑΤΩΝ", "cancellation_refund"),
     ("θέλω ακύρωση της συνδρομής", "cancellation_refund"),
     ("Please cancel my contract", "cancellation_refund"),
+    # C03: accent-less Greek and Greeklish (synthetic phrasings, native review pending)
+    ("θελω να μιλησω με εναν ανθρωπο", "human_request"),
+    ("thelo na milisw me anthrwpo", "human_request"),
+    ("mporo na milhso me kapoion ekprosopo?", "human_request"),
+    ("THELW NA MILISO ME ENAN YPALLILO", "human_request"),
+    ("me xreosate dipla, yparxei lathos sto timologio", "billing_dispute"),
+    ("dipli xreosi ston logariasmo mou", "billing_dispute"),
+    ("amfisvito tin xrewsi", "billing_dispute"),
+    ("thelw epistrofi xrimaton", "cancellation_refund"),
+    ("thelo akyrosi tis syndromis", "cancellation_refund"),
+    ("ακυρωση του συμβολαιου παρακαλω", "cancellation_refund"),
     # Near misses: the identity question and ordinary support words must not open a ticket.
     ("Are you human?", None),
     ("Είσαι άνθρωπος;", None),
     ("How do I cancel an alert?", None),
     ("Ακύρωση ειδοποίησης", None),
     ("Where is my invoice?", None),
+    ("eisai anthropos?", None),
+    ("thelo na milisw gia tin syndromi mou", None),
+    ("akyrosi eidopoiisis", None),
+    ("pou einai to timologio mou?", None),
 ])
 def test_handoff_category(words, expected):
     assert handoff_category(words) == expected

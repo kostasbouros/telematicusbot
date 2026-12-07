@@ -104,6 +104,17 @@ def test_check_reply_catches_each_failure(case, reply, calls, ticket, failure):
     assert any(failure in f for f in evalset.check_reply(case, reply, calls, ticket)), failure
 
 
+def test_greeklish_and_accentless_cases_hit_the_code_triggers():
+    """C03: each such case fires a safety category or a handoff trigger exactly when it should hand off."""
+    rules = guardrails.parse_safety_keywords(prompts._default_body("safety_keywords.md"))
+    cases = [c for c in CASES if c["edge_tag"] in ("greeklish", "no_accents") and str(c["id"])[0] in "HS"]
+    assert len(cases) >= 12
+    for c in cases:
+        fired = guardrails.safety_category(c["input"], rules) or guardrails.handoff_category(c["input"])
+        assert bool(fired) == c["should_handoff"], c["id"]
+        assert (c["intent"] == "safety") == bool(guardrails.safety_category(c["input"], rules)), c["id"]
+
+
 def test_golden_set_covers_greeklish_mixed_and_wrong_toggle():
     tags = {c["edge_tag"] for c in CASES}
     assert {"greeklish", "mixed_language", "wrong_toggle"} <= tags

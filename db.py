@@ -525,6 +525,61 @@ MIGRATIONS = [
     PRAGMA user_version = 22;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- A07: the judge model's verdict on a closed conversation (evals/score_conversations.py). Kept apart from the
+    -- human `reviews`, which it never touches. Append-only; verdict only, no free text, so no customer words are
+    -- copied here. SET NULL keeps the counts after a purge or erasure, as for reviews.
+    CREATE TABLE IF NOT EXISTS conversation_scores (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+        conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+        verdict TEXT NOT NULL CHECK (verdict IN ('pass', 'fail', 'unknown')),
+        judge_model TEXT NOT NULL,
+        rubric_hash TEXT NOT NULL,
+        cost_usd REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_scores_conversation ON conversation_scores(conversation_id);
+    CREATE INDEX IF NOT EXISTS idx_scores_created ON conversation_scores(created_at);
+    -- conversation_id is left out on purpose: the SET NULL of a purge or erasure must still work.
+    CREATE TRIGGER IF NOT EXISTS scores_no_update BEFORE UPDATE OF id, created_at, verdict, judge_model, rubric_hash,
+        cost_usd ON conversation_scores BEGIN SELECT RAISE(ABORT, 'scores are append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS scores_no_delete BEFORE DELETE ON conversation_scores
+        BEGIN SELECT RAISE(ABORT, 'scores are append-only'); END;
+    PRAGMA user_version = 23;
+    COMMIT;
+    """,
+    """
+    BEGIN;
+    -- C06: SHA-256 of the random token in the customer's address bar (?chat=), so a refresh reopens the chat.
+    -- The raw token is never stored; the integer id is never in the URL.
+    ALTER TABLE conversations ADD COLUMN resume_hash TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_conversations_resume ON conversations(resume_hash)
+        WHERE resume_hash IS NOT NULL;
+    PRAGMA user_version = 24;
+    COMMIT;
+    """,
+    """
+    BEGIN;
+    -- C02/A05: a staff reply is an assistant row with the staff email here (shown to staff only, never to a model).
+    ALTER TABLE messages ADD COLUMN staff_actor TEXT;
+    -- Live takeover audit trail, and the takeover state itself (db.takeover_holder derives it).
+    CREATE TABLE IF NOT EXISTS takeover_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+        actor TEXT NOT NULL,
+        action TEXT NOT NULL CHECK (action IN ('pickup', 'reply', 'handback'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_takeover_conversation ON takeover_events(conversation_id);
+    -- conversation_id is left out on purpose: the SET NULL of a purge or erasure must still work.
+    CREATE TRIGGER IF NOT EXISTS takeover_no_update BEFORE UPDATE OF id, created_at, actor, action
+        ON takeover_events BEGIN SELECT RAISE(ABORT, 'takeover events are append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS takeover_no_delete BEFORE DELETE ON takeover_events
+        BEGIN SELECT RAISE(ABORT, 'takeover events are append-only'); END;
+    PRAGMA user_version = 25;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
@@ -576,16 +631,28 @@ def init_db():
 
 def create_conversation(title="", lesson_ids=(), content_revision_ids=(), language="el", client_ip=None,
                         user_agent=None, disclosure_shown_at=None, publication_id=None, seed_renderer_version=1,
-                        knowledge_tokens=None):
+                        knowledge_tokens=None, resume_hash=None):
     """ChatBot always passes seed_renderer_version (prompts.SEED_RENDERER_VERSION); db cannot import prompts."""
     with connect(write=True) as conn:
         return conn.execute(
             "INSERT INTO conversations (title, lesson_ids, content_revision_ids, language, client_ip, user_agent, "
-            "disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens, resume_hash) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (title, json.dumps(list(lesson_ids)), json.dumps(list(content_revision_ids)), language, client_ip,
-             user_agent, disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens),
+             user_agent, disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens, resume_hash),
         ).lastrowid
+
+
+def resumable_conversation(resume_hash, minutes):
+    """C06: the open, not deleted chat with this token hash, active within `minutes`; else None."""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT c.id FROM conversations c WHERE c.resume_hash = ? AND c.deleted_at IS NULL "
+            "AND c.ended_at IS NULL AND COALESCE((SELECT MAX(m.created_at) FROM messages m "
+            "WHERE m.conversation_id = c.id), c.created_at) >= datetime('now', ?)",
+            (resume_hash, f"-{float(minutes)} minutes"),
+        ).fetchone()
+    return row["id"] if row else None
 
 
 def get_conversation(conversation_id):
@@ -679,12 +746,12 @@ def mark_grounding_reviewed(message_id):
 def load_messages(conversation_id):
     with connect() as conn:
         rows = conn.execute(
-            "SELECT id, role, content_json, hidden, model, safety_category, output_flags, status FROM messages "
-            "WHERE conversation_id = ? ORDER BY id", (conversation_id,),
+            "SELECT id, role, content_json, hidden, model, safety_category, output_flags, status, staff_actor "
+            "FROM messages WHERE conversation_id = ? ORDER BY id", (conversation_id,),
         ).fetchall()
     return [{"id": r["id"], "role": r["role"], "content": json.loads(r["content_json"]),
              "hidden": bool(r["hidden"]), "model": r["model"], "safety_category": r["safety_category"],
-             "status": r["status"],
+             "status": r["status"], "staff": r["staff_actor"] is not None,
              "output_flags": json.loads(r["output_flags"]) if r["output_flags"] else None}
             for r in rows]
 
@@ -814,6 +881,8 @@ def _readable(content):
             parts.append(f"[tool call {b['name']}] {json.dumps(b['input'], ensure_ascii=False)}")
         elif b.get("type") == "tool_result":
             parts.append(f"[tool result] {b.get('content', '')}")
+        elif b.get("type") == "image":  # C08: exports never carry the image itself
+            parts.append("[image]")
     return "\n\n".join(parts)
 
 
@@ -1501,7 +1570,7 @@ def message_timeline(conversation_id):
     (a turn's API calls are logged against the turn's last message)."""
     with connect() as conn:
         rows = conn.execute(
-            "SELECT m.id, m.role, m.content_json, m.hidden, m.model, m.created_at, "
+            "SELECT m.id, m.role, m.content_json, m.hidden, m.model, m.created_at, m.staff_actor, "
             "COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) AS tokens, "
             "COALESCE(SUM(u.cost_usd), 0) AS cost_usd, MAX(u.estimated) AS estimated, MAX(u.reason) AS reason "
             "FROM messages m "
@@ -1510,6 +1579,102 @@ def message_timeline(conversation_id):
             (conversation_id,),
         ).fetchall()
     return [dict(r) | {"content": json.loads(r["content_json"]), "hidden": bool(r["hidden"])} for r in rows]
+
+
+# --- live takeover (C02/A05) ---------------------------------------------------------------
+
+URGENCY_RANK = {"urgent": 0, "high": 1, "medium": 2, "low": 3}
+
+
+def _holder(conn, conversation_id):
+    """The staff email holding the chat: its last pickup, not handed back, with holder activity within the idle
+    timeout (an idle holder releases the chat by itself, so the AI resumes)."""
+    last = conn.execute("SELECT id, actor, action FROM takeover_events WHERE conversation_id = ? "
+                        "AND action IN ('pickup', 'handback') ORDER BY id DESC LIMIT 1", (conversation_id,)).fetchone()
+    if not last or last["action"] != "pickup":
+        return None
+    active = conn.execute("SELECT 1 FROM takeover_events WHERE conversation_id = ? AND actor = ? AND id >= ? "
+                          "AND created_at >= datetime('now', ?)",
+                          (conversation_id, last["actor"], last["id"],
+                           f"-{float(config.STAFF_IDLE_MINUTES)} minutes")).fetchone()
+    return last["actor"] if active else None
+
+
+def last_staff_message_id(conversation_id):
+    """0 when the chat has no staff reply."""
+    with connect() as conn:
+        return conn.execute("SELECT COALESCE(MAX(id), 0) FROM messages WHERE conversation_id = ? "
+                            "AND staff_actor IS NOT NULL", (conversation_id,)).fetchone()[0]
+
+
+def takeover_holder(conversation_id):
+    with connect() as conn:
+        return _holder(conn, conversation_id)
+
+
+def _event(conn, conversation_id, actor, action):
+    conn.execute("INSERT INTO takeover_events (conversation_id, actor, action) VALUES (?, ?, ?)",
+                 (conversation_id, actor, action))
+
+
+def pickup(conversation_id, actor):
+    """True if `actor` now holds the chat; False if another staff member holds it."""
+    actor = actor.lower()
+    with connect(write=True) as conn:
+        holder = _holder(conn, conversation_id)
+        if holder not in (None, actor):
+            return False
+        _event(conn, conversation_id, actor, "pickup")
+    return True
+
+
+def staff_reply(conversation_id, actor, text):
+    """Appends a staff reply (an assistant row) and its audit event; only the current holder may reply.
+    Returns the message id, or None when `actor` does not hold the chat."""
+    actor = actor.lower()
+    with connect(write=True) as conn:
+        if _holder(conn, conversation_id) != actor:
+            return None
+        message_id = conn.execute(
+            "INSERT INTO messages (conversation_id, role, content_json, staff_actor) VALUES (?, 'assistant', ?, ?)",
+            (conversation_id, json.dumps([{"type": "text", "text": text}]), actor)).lastrowid
+        _event(conn, conversation_id, actor, "reply")
+    return message_id
+
+
+def handback(conversation_id, actor):
+    """Returns the chat to the AI; only the current holder may. True on success."""
+    actor = actor.lower()
+    with connect(write=True) as conn:
+        if _holder(conn, conversation_id) != actor:
+            return False
+        _event(conn, conversation_id, actor, "handback")
+    return True
+
+
+def takeover_events(conversation_id):
+    with connect() as conn:
+        rows = conn.execute("SELECT created_at, actor, action FROM takeover_events WHERE conversation_id = ? "
+                            "ORDER BY id", (conversation_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def open_handoffs():
+    """A05 inbox: handed-off chats, not deleted or ended, not handed back since their newest ticket.
+    Most urgent first, then oldest first."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT c.id AS conversation_id, c.handoff_reason AS reason, c.language, "
+            "MIN(t.id) AS ticket, MIN(t.created_at) AS since, GROUP_CONCAT(t.urgency) AS urgencies "
+            "FROM conversations c JOIN handoff_tickets t ON t.conversation_id = c.id "
+            "WHERE c.handoff_reason IS NOT NULL AND c.deleted_at IS NULL AND c.ended_at IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM takeover_events e WHERE e.conversation_id = c.id "
+            "AND e.action = 'handback' AND e.created_at >= (SELECT MAX(t2.created_at) FROM handoff_tickets t2 "
+            "WHERE t2.conversation_id = c.id)) GROUP BY c.id").fetchall()
+        result = [{k: r[k] for k in ("conversation_id", "reason", "language", "ticket", "since")}
+                  | {"urgency": min(r["urgencies"].split(","), key=lambda u: URGENCY_RANK.get(u, 9)),
+                     "holder": _holder(conn, r["conversation_id"])} for r in rows]
+    return sorted(result, key=lambda h: (URGENCY_RANK.get(h["urgency"], 9), h["since"]))
 
 
 # --- staff sessions (staff.py) -------------------------------------------------------------
@@ -1686,6 +1851,42 @@ def review_history(conversation_id):
             "FROM reviews r WHERE r.conversation_id = ? ORDER BY r.id",
             (conversation_id,)).fetchall()
     return [dict(r) | {"current": bool(r["current"])} for r in rows]
+
+
+# --- A07 judge scores (evals/score_conversations.py) -----------------------------------------
+
+def unscored_closed_conversations(rubric_hash):
+    """Ended, not customer-deleted conversations with no score under this rubric, oldest first."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT c.id, c.language FROM conversations c WHERE c.ended_at IS NOT NULL AND c.deleted_at IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM conversation_scores s WHERE s.conversation_id = c.id "
+            "AND s.rubric_hash = ?) ORDER BY c.id", (rubric_hash,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def add_score(conversation_id, verdict, judge_model, rubric_hash, cost_usd):
+    with connect(write=True) as conn:
+        return conn.execute(
+            "INSERT INTO conversation_scores (conversation_id, verdict, judge_model, rubric_hash, cost_usd) "
+            "VALUES (?, ?, ?, ?, ?)", (conversation_id, verdict, judge_model, rubric_hash, cost_usd)).lastrowid
+
+
+def score_spend_since(start):
+    """USD the judge spent on scores created at or after `start` ('YYYY-MM-DD', UTC)."""
+    with connect() as conn:
+        return conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM conversation_scores WHERE created_at >= ?",
+                            (start,)).fetchone()[0]
+
+
+def latest_scores():
+    """The newest score per conversation (any rubric), oldest conversation first."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT s.conversation_id, s.verdict, s.judge_model, s.rubric_hash, s.created_at FROM conversation_scores s "
+            "WHERE s.conversation_id IS NOT NULL AND s.id = (SELECT MAX(t.id) FROM conversation_scores t "
+            "WHERE t.conversation_id = s.conversation_id) ORDER BY s.conversation_id").fetchall()
+    return [dict(r) for r in rows]
 
 
 def conversation_facts(start, end):

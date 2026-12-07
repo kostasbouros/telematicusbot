@@ -1,4 +1,5 @@
 """Streamlit UI. Generation goes through chatbot.ChatBot only."""
+import json
 import logging
 import re
 from datetime import datetime, timezone
@@ -6,6 +7,7 @@ from html import escape
 from itertools import chain
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 import app_settings
 import config
@@ -14,12 +16,14 @@ import limits
 import logs
 import routing
 from chatbot import UNRESOLVED_LIMIT, ChatBot, PartialReply, ReplyFailed
-from guardrails import redact_pii, safe_markdown
+from guardrails import clean_image, redact_pii, safe_markdown
 from i18n import LANGUAGE_LABELS, SUGGESTIONS, TEXT
 from prompts import LANGUAGES, business_hours_line, ensure_default_content
 
 TITLE = "Eva, virtual support assistant"
 AVATARS = {"assistant": ":material/smart_toy:", "user": ":material/person:"}  # S1: no human-like avatar for Eva
+STAFF_AVATAR = ":material/support_agent:"  # C02: a staff reply is a person, labelled as one
+LIVE_POLL_S = 5  # shortcut: fixed 5 s poll, make it a setting if load matters
 
 CSS = """
 <style>
@@ -65,6 +69,15 @@ h1 {font-size: 1.5rem !important; font-weight: 700 !important; letter-spacing: -
     [data-testid="stChatMessage"]:has([aria-label="Chat message from assistant"]) {margin-right: 0;}
 }
 @media (prefers-reduced-motion: reduce) {* {transition: none !important;}}
+/* A4: form fields need a 3:1 boundary (#8A8A8A is 3.45:1 on white); the light card borders stay as they are. */
+[data-testid="stTextInputRootElement"], [data-testid="stTextAreaRootElement"], [data-testid="stChatInput"] > div {
+    border-color: #8A8A8A !important;}
+[data-testid="stTextInputRootElement"]:focus-within, [data-testid="stTextAreaRootElement"]:focus-within,
+[data-testid="stChatInput"] > div:focus-within {border-color: #D7141C !important;}  /* keep the focus state */
+/* A2: the delete button's text label is read by screen readers but hidden on screen (icon-only look). */
+[class*="st-key-delete_"] button p {position: absolute; width: 1px; height: 1px; overflow: hidden;
+                                    clip: rect(0 0 0 0); white-space: nowrap;}
+.st-key-a11y {position: absolute; height: 0; overflow: hidden;}  /* the zero-height script frame, _page_a11y */
 </style>
 """
 # Inside the website chat panel (static/eva-widget.js): the panel header already shows Eva's name and status.
@@ -155,6 +168,30 @@ def _change_language():
             db.set_conversation_language(ss.conversation_id, ss.lang)
 
 
+def _page_a11y(lang, message, nonce):
+    """A3: set the page's lang (Streamlit always serves lang="en"). A1: say `message` (fixed i18n text, never model
+    text) through a role="status" region kept in the page body, outside Streamlit's React tree. The component frame is
+    same-origin; `nonce` changes the frame so the script runs again for each new reply."""
+    script = """<script>/* %s */
+try {
+  const doc = window.parent.document;
+  doc.documentElement.lang = %s;
+  let live = doc.getElementById("eva-live");
+  if (!live) {
+    live = doc.createElement("div");
+    live.id = "eva-live";
+    live.setAttribute("role", "status");
+    live.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap";
+    doc.body.appendChild(live);
+  }
+  const say = %s;
+  if (say) { live.textContent = ""; setTimeout(() => { live.textContent = say; }, 150); }
+} catch (e) { /* not same-origin: nothing to do */ }
+</script>""" % (nonce, json.dumps(lang), json.dumps(message))
+    with st.container(key="a11y"):
+        components.html(script, height=0)
+
+
 def _with_typing_indicator(chunks, label):
     """Show 'typing' until the first words arrive (screening and thinking take a few seconds)."""
     with st.spinner(label):
@@ -182,7 +219,17 @@ if "client_ip" not in ss:  # staff audit and the O3 per-IP rate limit; never sen
                         "one IP bucket. Set TRUSTED_PROXY_HOPS to the number of proxies in front of Streamlit.")
     ss.user_agent = (headers.get("User-Agent") or "")[:300] or None
 bot = ChatBot(ss)  # seeds ss.messages with seed_messages() on first run; they are never displayed
+if "restore_checked" not in ss:  # C06: a refresh is a new session; the ?chat= token reopens the visitor's chat
+    ss.restore_checked = True
+    bot.restore(st.query_params.get("chat"))
+# Every state change ends in a rerun or an on_click callback, so syncing here keeps the URL on the current chat.
+resume_token = ss.resume_tokens.get(ss.conversation_id) if config.RESUME_MINUTES else None
+if resume_token:
+    st.query_params["chat"] = resume_token
+elif "chat" in st.query_params:
+    del st.query_params["chat"]
 t = TEXT[ss.lang]
+_page_a11y(ss.lang, t["replied"] if ss.pop("announce_reply", False) else "", len(ss.display))
 
 ss.lang_picker = ss.lang  # follows ss.lang when a reopened conversation restores its language
 if WIDGET:
@@ -233,7 +280,7 @@ with st.sidebar:
             if cid in mine:
                 bot.load_conversation(cid)
             st.rerun()
-        if delete_col.button("", icon=":material/delete:", key=f"delete_{cid}", type="tertiary",
+        if delete_col.button(t["delete"], icon=":material/delete:", key=f"delete_{cid}", type="tertiary",
                              help=t["delete_help"]):
             if cid in mine:
                 db.delete_conversation(cid)
@@ -263,10 +310,25 @@ with st.sidebar:
             ss.ending = ss.conversation_id
             st.rerun()
 
-prompt = st.chat_input(t["input"], max_chars=config.MAX_INPUT_CHARS)
-prompt = prompt or ss.pop("pending_prompt", None)
+image = None  # C08: guardrails.clean_image's (media_type, base64) for this message's one attachment
+if config.IMAGE_UPLOADS:
+    st.caption(t["image_notice"])  # no redaction of images: the customer is asked not to send faces or plates
+    exts = config.IMAGE_TYPES + (["jpg"] if "jpeg" in config.IMAGE_TYPES else [])
+    sent = st.chat_input(t["input"], max_chars=config.MAX_INPUT_CHARS, accept_file=True, file_type=exts)
+    prompt = sent and sent.text
+    if sent and sent.files:
+        try:
+            image = clean_image(sent.files[0].getvalue())
+        except ValueError:
+            st.error(t["image_rejected"].format(types=", ".join(config.IMAGE_TYPES).upper(),
+                                                mb=f"{config.IMAGE_MAX_BYTES / 1e6:g}"))
+            prompt = None  # nothing from this message is sent or stored; the customer sends it again
+else:
+    prompt = st.chat_input(t["input"], max_chars=config.MAX_INPUT_CHARS)
+prompt = prompt or ("" if image else ss.pop("pending_prompt", None))
+shown = " ".join(filter(None, [prompt, image and t["image_attached"]]))  # the image itself is never echoed
 
-if not ss.display and not prompt:
+if not ss.display and not shown:
     st.markdown(f'<div class="eva-hero"><h2>{t["hero_title"]}</h2><p>{t["hero_body"]}</p></div>',
                 unsafe_allow_html=True)
     st.markdown(f'<div class="eva-hint">{t["try"]}</div>', unsafe_allow_html=True)
@@ -279,6 +341,8 @@ if not ss.display and not prompt:
                 col.button(question, icon=icon, key=f"suggest_{offset + i}", use_container_width=True,
                            on_click=lambda text=question: ss.update(pending_prompt=text))
 
+held = bool(ss.conversation_id and db.takeover_holder(ss.conversation_id))  # C02: a person holds the chat
+live = held or bool(ss.handoff_ticket and app_settings.live_hours_open())
 if ss.handoff_ticket:
     ticket = db.list_tickets(ss.conversation_id)[0]
     details = " · ".join(filter(None, [
@@ -288,10 +352,27 @@ if ss.handoff_ticket:
     hours = business_hours_line(ss.lang)  # staff-managed content only; hidden while unconfirmed
     st.info(f"{t['request_number']}: **REQ-{ss.handoff_ticket}**  \n" + (details + "  \n" if details else "")
             + t["colleague"] + (f"  \n{hours}" if hours else "")
-            + ("" if ticket["contact_phone"] else f"  \n{t['handoff_no_phone']}"), icon=":material/confirmation_number:")
+            + ("" if ticket["contact_phone"] else f"  \n{t['handoff_no_phone']}")
+            + (f"  \n{t['live_held' if held else 'live_open']}" if live else ""), icon=":material/confirmation_number:")
+
+
+@st.fragment(run_every=LIVE_POLL_S)
+def _live_poll(was_held):
+    """C02: while a person holds the chat, or may join it, rerun when a staff reply, pickup or hand-back arrives."""
+    cid = ss.conversation_id
+    if db.last_staff_message_id(cid) > ss.get("staff_seen", 0) or bool(db.takeover_holder(cid)) != was_held:
+        st.rerun()
+
+
+if ss.handoff_ticket or held:  # outside hours too: a reply sent just before a hand-back still shows
+    bot.sync_staff_replies()
+if live:
+    _live_poll(held)
 
 for i, entry in enumerate(ss.display):
-    with st.chat_message(entry["role"], avatar=AVATARS[entry["role"]]):
+    with st.chat_message(entry["role"], avatar=STAFF_AVATAR if entry.get("staff") else AVATARS[entry["role"]]):
+        if entry.get("staff"):
+            st.caption(t["staff_label"])
         st.markdown(safe_markdown(entry["content"]))  # S3: no links, images or auto-links from customer or model
         if entry.get("partial"):  # O2: words that arrived before the reply broke off
             st.caption(t["partial_note"])
@@ -308,8 +389,8 @@ if ss.get("unresolved_turns", 0) >= UNRESOLVED_LIMIT - 1 and not ss.handoff_tick
 elif ss.get("soft_capped") and not ss.handoff_ticket:
     st.info(t["soft_cap_offer"], icon=":material/person:")  # O3 conversation soft cap: display-only
 
-retry = not prompt and ss.pop("retry_requested", False) and ss.get("retry_pending")
-if ss.get("retry_pending") and not prompt and not retry:
+retry = not shown and not held and ss.pop("retry_requested", False) and ss.get("retry_pending")
+if ss.get("retry_pending") and not shown and not retry and not held:
     # O2/O5: the last turn got no full reply. The message is stored; the customer chooses to retry (never automatic).
     if not ss.handoff_ticket:  # with a ticket open, the degraded text and the banner already say it
         st.warning(t["unavailable_saved"], icon=":material/cloud_off:")
@@ -326,11 +407,17 @@ def _stream_into(placeholder, chunks):
                        "message_id": bot.last_message_id, "model": bot.last_model})
 
 
-if prompt or retry:
-    if prompt:
+if shown and held:  # C02: the AI does not answer; the colleague reads it in the staff inbox
+    if prompt:  # shortcut: an attached image is dropped while held, add it if staff need photos live
         ss.display.append({"role": "user", "content": prompt})
+        bot.save_held_turn(prompt)
+    st.rerun()
+if shown or retry:
+    ss.announce_reply = True  # A1: the run after this turn's rerun tells screen readers a reply arrived
+    if shown:
+        ss.display.append({"role": "user", "content": shown})
         with st.chat_message("user", avatar=AVATARS["user"]):
-            st.markdown(safe_markdown(prompt))
+            st.markdown(safe_markdown(shown))
     with st.chat_message("assistant", avatar=AVATARS["assistant"]):
         placeholder = st.empty()
         bot.on_queued = lambda: placeholder.caption(t["queued"])  # O5: every model slot is taken; waiting
@@ -349,9 +436,9 @@ if prompt or retry:
                     ss.display.append({"role": "assistant", "content": bot.last_reply})
                     st.rerun()
                 with st.spinner(t["typing"]):
-                    model = bot.route(prompt)
+                    model = bot.route(prompt, image)
                 if model:
-                    _stream_into(placeholder, bot.stream_reply(prompt, model))
+                    _stream_into(placeholder, bot.stream_reply(prompt, model, image))
                 else:
                     reply = t["screened"]
                     bot.save_hidden_turn(prompt, reply)
@@ -365,8 +452,9 @@ if prompt or retry:
                                    "partial": isinstance(exc, PartialReply), "model": bot.last_model})
         except Exception:
             # Failed before the message was stored (e.g. the database): undo the displayed user turn.
-            if prompt:
+            if shown:
                 ss.display.pop()
+            ss.pop("announce_reply", None)  # no reply to announce; the error box is shown instead
             placeholder.error(t["unavailable"])
             st.stop()
     st.rerun()  # refresh the sidebar list, the handoff banner, the feedback widgets and the retry offer

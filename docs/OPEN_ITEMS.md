@@ -27,12 +27,28 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | **[COUNSEL]** AI disclosure wording and placement: the notice above every chat, the header subtitle and the screen-reader label | i18n.py `disclosure`, `subtitle`, `disclosure_label` (EL and EN) | Legal counsel |
 | **[COUNSEL]** The honesty rule Eva follows when asked "are you a person or a bot?" | Content item "AI identity" (Guardrails, knowledge/ai_identity.md) | Legal counsel, then staff edit it in the admin page |
 | **[CONFIRM]** Support hours and response time shown under the request number | Content item "Business hours" (Escalation policy). Its `EL:` and `EN:` lines are hidden while they contain [CONFIRM] | Operations, in the admin page |
-| Handoff keyword lists (human request, billing dispute, cancellation or refund). Greeklish is not covered. | guardrails.py `_HANDOFF` | A native Greek speaker, plus support staff, for misses and false positives |
+| Handoff keyword lists (human request, billing dispute, cancellation or refund). Greeklish added 2026-12-07 (C03, synthetic phrasings); review sheet docs/greek-review.md | guardrails.py `_HANDOFF` | A native Greek speaker, plus support staff, for misses and false positives |
 | What counts as an "unresolved" turn, and the limit of 3 in a row (the offer appears after 2). Decided 2026-12-06: keep 2/3; revisit after the first weekly reviews | guardrails.py `_UNRESOLVED`, chatbot.py `UNRESOLVED_LIMIT` | Decided |
 | The website widget's own text (panel status "Virtual assistant · Online", footer) is in static/eva-widget.js, not i18n.py | unchanged | Product and counsel, with the disclosure wording |
-| Labelling human-agent messages after handoff: staff cannot reply inside a chat yet, so there is nothing to label | none | Product, if a staff-reply channel is built |
+| Labelling human-agent messages after handoff. Built 2026-12-07 (C02/A05, migration 25): a colleague's reply shows a person icon and "Support colleague" | i18n.py `staff_label`, app.py `STAFF_AVATAR` | Counsel, with the disclosure wording; Greek in docs/greek-review.md |
 | A code-triggered ticket does not stop a later escalate_to_human, so one chat can get two tickets | chatbot.py shortcut comment | Support staff, if duplicates cause trouble |
 | A ticket from the button or a trigger has a phone only if the customer typed one in this session; the banner then asks for it | app.py `handoff_no_phone` | Support staff |
+
+## Live takeover and staff inbox (C02, A05)
+
+Built 2026-12-07 without A01 (ticket status and assignee), as decided. Decided 2026-12-07: staff hours are a
+setting, the customer's chat polls, and staff replies are redacted and kept with the chat.
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| **[CONFIRM]** Live-chat hours. Empty by default, which turns live chat off | `LIVE_CHAT_HOURS` (Admin > Settings) | Support lead / Operations |
+| Hours are read in the server's local time. A host not on Greek time needs a timezone setting | app_settings.py `live_hours_open` shortcut | IT / hosting |
+| No notification of a new handoff: staff must watch the Inbox page, which refreshes only when they click | pages/inbox.py | Support lead, if a notification is needed (email needs SMTP settings) |
+| Staff text is redacted without the customer's placeholder list: a phone number a colleague types reaches the customer as `[PHONE]` | pages/inbox.py `redact_pii` | Support lead |
+| An image the customer sends while a colleague holds the chat is dropped; only the text is stored | app.py shortcut comment | Support lead, if photos are needed live |
+| Fixed 5-second poll in the customer's chat; not yet checked in a real browser (it could clear a half-typed message) | app.py `LIVE_POLL_S` | Engineering, before go-live |
+| A staff reply can appear in a later urgent ticket's "what Eva said" list (only after a hand-back) | chatbot.py `request_human` | Engineering, if it confuses staff |
+| **[COUNSEL]** Staff emails in `takeover_events` are kept after the chat is purged | db.py migration 25 | Legal counsel |
 
 ## Safety pre-check (C1, S5)
 
@@ -40,7 +56,7 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 |---|---|---|
 | **[CONFIRM]** Emergency numbers 112 and 100 (police), and the crisis line 1018 in the self-harm reply | i18n.py `safety_reply`, `self_harm_reply` (EL and EN) | The company's safety owner |
 | **[COUNSEL]** Wording of the three canned replies: police first, no promise of tracking or recovery, no location in chat; the self-harm reply; the abuse boundary | i18n.py `safety_reply`, `self_harm_reply`, `abuse_reply` | Legal counsel and the safety owner |
-| **[CONFIRM]** Keyword lists (Greek, no-accent, Greeklish, English) for self_harm, violence, followed, accident, theft and abuse | Content item "Safety keywords" (Guardrails, default knowledge/safety_keywords.md). Staff edit it in the admin page; it is never sent to the model | A native Greek speaker, plus support staff |
+| **[CONFIRM]** Keyword lists (Greek, no-accent, Greeklish, English) for self_harm, violence, followed, accident, theft and abuse. More Greeklish spellings added 2026-12-07 (C03); an existing database needs them pasted in Admin; review sheet docs/greek-review.md | Content item "Safety keywords" (Guardrails, default knowledge/safety_keywords.md). Staff edit it in the admin page; it is never sent to the model | A native Greek speaker, plus support staff |
 | Reviewed false positives: 20 benign look-alikes and what they do today (some are accepted hits, e.g. "theft alert" questions in Greek, "collision" alerts, "hit me up") | tests/test_safety.py `LOOKALIKES` | Support staff |
 | Abuse threshold. Decided 2026-12-06: keep 2. The first strong insult in a chat is answered by the model; from the second on, each abusive message gets the boundary reply with no model call, and the first of them opens a `high` ticket. The count lives in session state, so reopening a chat restarts it | chatbot.py `ABUSE_LIMIT`, knowledge/safety_keywords.md `abuse` | Decided |
 | `urgent` ticket urgency is written by code only and is outside the tool enum (low, medium, high). The staff ticket view must sort or highlight it | chatbot.py `_SAFETY_URGENCY` | Support staff |
@@ -95,6 +111,7 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | A theft report's location (coordinates, address) is redacted before it reaches the model and the ticket. Staff learn it by phone | guardrails.py `_PII` | Operations |
 | The telematics device serial format. Today a serial is caught only after a cue word ("device id", "serial", "συσκευή") | guardrails.py `[DEVICE_ID]` pattern | Engineering, from the device vendor |
 | Name and address coverage. These patterns are cue-based ("my name is", "με λένε", "οδός", "address:"), so a bare name or "Πατησίων 12" is missed. Needs a native Greek reviewer | guardrails.py `_NAME_CUE`, `_ADDRESS_CUE` | A native Greek speaker, plus support staff |
+| **[COUNSEL]** Customer images (C08, off by default) reach the model and the database unredacted: nothing detects faces or plates. The customer notice asks for error screenshots only. Images are kept with the chat until the retention purge or erasure | config.py `IMAGE_UPLOADS`, i18n.py `image_notice` (EL and EN, Greek [CONFIRM]) | Legal counsel before switching it on; a native Greek speaker for the wording |
 | Erasure finds conversations by conversation number or by ticket phone, plate or name. It does not follow the other chats of the same browser session (`payload.session_conversation_ids`). Staff add those numbers by hand | db.py `find_conversations` shortcut | Support staff, if it is missed in practice |
 
 ## usage_log trace and pricing (O1)
@@ -122,7 +139,7 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | The deadline stops new attempts. It does not cut a reply that is already streaming. Anthropic calls get a per-read timeout of the time left (at least 5 s); Gemini and Ollama calls have no per-call timeout | chatbot.py `_stream` | Engineering |
 | The customer's message is stored **after** the Haiku screen, not before it. A blocked message is stored as hidden, and stored rows are never edited. The message is lost only if the process dies during the roughly one-second screen call; a screen error already lets the message through | chatbot.py `route` / `stream_reply` | Decided 2026-12-06 |
 | A partial reply is stored with `status='partial'`, shown with "The reply was interrupted", and never replayed to a model. A retry reruns the same stored customer message | chatbot.py `_replayed` | Decided 2026-12-06 |
-| A browser refresh still starts a new chat: restore works by conversation id within the session only. Surviving a refresh would need a resume token in the URL, which can leak through browser history; that needs counsel | none | Product and counsel, if wanted |
+| Built 2026-12-07 (C06, migration 24): a refresh reopens the chat from a random `?chat=` token (only its SHA-256 stored; deleted or ended chats never) if active within `RESUME_MINUTES` (120, decided 2026-12-07). Still open: the token can leak through browser history or a shared address until it expires, so counsel should confirm the window and the privacy-notice wording. Reloading the widget's host page still starts a new chat (would need JS) | chatbot.py `restore`, db.py `resumable_conversation` | Counsel (window, notice); Product (widget) |
 | A retry after a tool chain stays on that chain's model. If that model's breaker stays open, the retry fails until it closes ("Talk to a person" still works) | chatbot.py `retry_turn` | Product |
 | If the customer types a new message instead of retrying, the history holds two customer turns in a row. The Anthropic API merges them, and Gemini and Ollama accept them | chatbot.py `stream_reply` | Engineering, if replies suffer |
 | Provider request ids are logged for Anthropic only. Gemini and Ollama calls have none | chatbot.py `_request_id` | Engineering |
@@ -289,7 +306,8 @@ After the product and engineering pass on 2026-12-06, most open rows wait on som
 
 - **Legal counsel:** every **[COUNSEL]** row: disclosure wording, retention, lawful basis, erasure identity checks,
   the Google and Anthropic DPAs, backup expiry.
-- **A native Greek speaker:** keyword lists (safety, handoff, yes words, instruction patterns, `theft_except`),
+- **A native Greek speaker:** start from docs/greek-review.md (every Greek `[CONFIRM]` string and the keyword
+  lists, one table). Also: keyword lists (safety, handoff, yes words, instruction patterns, `theft_except`),
   glossary terms, Greek UI strings and examples, name and address cues.
 - **Operations:** "Business hours" content (hours, response time, phone, email), the device serial format, where
   budget and health alerts go, the off-host backup destination.

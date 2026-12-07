@@ -11,6 +11,7 @@ import json
 import logging
 import random
 import re
+import secrets
 import threading
 import time
 import uuid
@@ -147,6 +148,19 @@ def _is_plain_user(message):
     return isinstance(content, str) or not any(b.get("type") == "tool_result" for b in content)
 
 
+def _has_image(content):
+    return not isinstance(content, str) and any(b.get("type") == "image" for b in content)
+
+
+def _user_content(text, image):
+    """C08: a plain string as before, or [image block, text block] (the image first; no empty text block, which the
+    API refuses). `image` is guardrails.clean_image's (media_type, base64)."""
+    if not image:
+        return text
+    block = {"type": "image", "source": {"type": "base64", "media_type": image[0], "data": image[1]}}
+    return [block] + ([{"type": "text", "text": text}] if text else [])
+
+
 def _text_of(content):
     if isinstance(content, str):
         return content
@@ -158,6 +172,10 @@ class _TextBlock:
 
     def __init__(self, text):
         self.text = text
+
+
+def _resume_hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 class ChatBot:
@@ -186,6 +204,8 @@ class ChatBot:
             self.ss.lang = LANGUAGES[0]
         if not hasattr(self.ss, "session_conversation_ids"):  # the sidebar history: this session's chats only
             self.ss.session_conversation_ids = []
+        if not hasattr(self.ss, "resume_tokens"):  # C06: cid -> the raw ?chat= token, this browser session only
+            self.ss.resume_tokens = {}
         if not hasattr(self.ss, "messages"):
             self.new_conversation()
         if not hasattr(self.ss, "pii"):  # sessions started before phones and plates were numbered
@@ -236,6 +256,8 @@ class ChatBot:
         self.ss.display = []
         for r in rows:
             text = _text_of(r["content"])
+            if r["role"] == "user" and _has_image(r["content"]):  # C08: a marker, never the image itself
+                text = " ".join(filter(None, [text, TEXT.get(conversation["language"], TEXT["el"])["image_attached"]]))
             if r["role"] == "user" and _is_plain_user(r) and text:
                 self.ss.display.append({"role": "user", "content": text})
             elif r["role"] == "assistant" and text:
@@ -244,8 +266,10 @@ class ChatBot:
                     else self._display(text)
                 partial = r["status"] == "partial"  # O2: shown with a "reply interrupted" note, no feedback widget
                 self.ss.display.append({"role": "assistant", "content": shown,
-                                        "message_id": None if r["hidden"] or partial else r["id"],
-                                        "model": r["model"]} | ({"partial": True} if partial else {}))
+                                        "message_id": None if r["hidden"] or partial or r["staff"] else r["id"],
+                                        "model": r["model"]} | ({"partial": True} if partial else {})
+                                       | ({"staff": True} if r["staff"] else {}))
+        self.ss.staff_seen = max((r["id"] for r in rows if r["staff"]), default=0)
         self.ss.conversation_id = conversation_id
         self.ss.lang = conversation["language"] if conversation["language"] in LANGUAGES else LANGUAGES[0]
         tickets = db.list_tickets(conversation_id)
@@ -270,15 +294,30 @@ class ChatBot:
 
     def _conversation_id(self, title):
         if self.ss.conversation_id is None:
+            token = secrets.token_urlsafe(16)
             self.ss.conversation_id = db.create_conversation(  # IP and browser: staff audit only, never sent
                 title[:60], self.ss.lesson_ids, self.ss.content_revision_ids, self.ss.lang,
                 getattr(self.ss, "client_ip", None), getattr(self.ss, "user_agent", None),
                 getattr(self.ss, "disclosure_shown_at", None),  # set by app.py when the AI notice renders
                 getattr(self.ss, "publication_id", None), getattr(self.ss, "seed_renderer_version", 1),
-                getattr(self.ss, "knowledge_tokens", None))
+                getattr(self.ss, "knowledge_tokens", None), _resume_hash(token))
+            self.ss.resume_tokens[self.ss.conversation_id] = token
             log.info("knowledge block", extra={"knowledge_tokens": getattr(self.ss, "knowledge_tokens", None)})
             self.ss.session_conversation_ids.append(self.ss.conversation_id)
         return self.ss.conversation_id
+
+    def restore(self, token):
+        """C06: reopen the chat whose token this browser presented after a refresh. False if none qualifies."""
+        if not config.RESUME_MINUTES or not isinstance(token, str) or not 0 < len(token) <= 64:
+            return False
+        cid = db.resumable_conversation(_resume_hash(token), config.RESUME_MINUTES)
+        if cid is None:
+            return False
+        self.load_conversation(cid)
+        self.ss.resume_tokens[cid] = token
+        if cid not in self.ss.session_conversation_ids:
+            self.ss.session_conversation_ids.append(cid)
+        return True
 
     def _prepare(self, user_input):
         """What the model (and the database) gets: capped and, with REDACT_STORED, PII-redacted."""
@@ -315,6 +354,27 @@ class ChatBot:
         self._save(text, [{"role": "user", "content": text}, {"role": "assistant", "content": reply}], hidden=True)
         self._flush_usage(self.ss.conversation_id, self.last_message_id)
         return text
+
+    def save_held_turn(self, user_input):
+        """C02: while a person holds the chat the AI does not answer. The (redacted) customer text is stored as
+        ordinary history, so the model sees it after hand-back. No model call. Returns the stored text."""
+        text = self._prepare(user_input)
+        self._save(text, [{"role": "user", "content": text}])
+        self.ss.messages.append({"role": "user", "content": text})
+        return text
+
+    def sync_staff_replies(self):
+        """C02: show staff replies that arrived since this session last looked; True if any. ss.messages is rebuilt
+        from the stored rows (seed kept), so it stays in stored order; ss.pii is kept, unlike load_conversation."""
+        rows = db.load_messages(self.ss.conversation_id)
+        new = [r for r in rows if r["staff"] and r["id"] > getattr(self.ss, "staff_seen", 0)]
+        if not new:
+            return False
+        self.ss.messages = self.ss.messages[:2] + _replayed(rows)
+        self.ss.display += [{"role": "assistant", "content": self._display(_text_of(r["content"])), "staff": True}
+                            for r in new]
+        self.ss.staff_seen = new[-1]["id"]
+        return True
 
     def safety_turn(self, user_input):
         """C1 pre-check, before any model call (the Haiku screen included). On a theft, danger or abuse keyword:
@@ -412,9 +472,19 @@ class ChatBot:
         except anthropic.APIError as exc:
             return {"error": str(exc)}
 
-    def route(self, user_input):
+    def judge(self, prompt, max_tokens):
+        """(text, usage) from config.EVAL_JUDGE_MODEL for one grading prompt (A07). No identity, tools or
+        thinking: the judge is not Eva. Raises if the judge is one of the reply models; API errors propagate."""
+        if config.EVAL_JUDGE_MODEL in (config.MODEL, config.FAST_MODEL):
+            raise ValueError("EVAL_JUDGE_MODEL must differ from the models that answer (FAST_MODEL, MODEL).")
+        response = self.client.messages.create(model=config.EVAL_JUDGE_MODEL, max_tokens=max_tokens,
+                                               messages=[{"role": "user", "content": prompt}])
+        return "".join(b.text for b in response.content if b.type == "text"), getattr(response, "usage", None)
+
+    def route(self, user_input, image=None):
         """The cheapest capable model for this turn (routing.rank), or None if the Haiku screen blocked it.
-        The O2 failover order for that model (routing.failover_order) becomes self.fallbacks."""
+        The O2 failover order for that model (routing.failover_order) becomes self.fallbacks. C08: with an image
+        only vision models qualify; the screen still sees the text only."""
         self._turn_started = self.clock()
         tier, verdict = 1, "screen off"
         if config.SCREEN_INPUTS:
@@ -431,19 +501,20 @@ class ChatBot:
                 return None
             tier = 1 if verdict == "simple" else 2
         history = self._trimmed()
-        new = [{"role": "user", "content": self._prepare(user_input)}]
+        new = [{"role": "user", "content": _user_content(self._prepare(user_input), image)}]
         seed_tokens, tail_tokens = routing.estimate_tokens(history[:2]), routing.estimate_tokens(history[2:] + new)
         last_model = getattr(self.ss, "last_model", None)
         # O3 conversation soft cap: only tier-1 models answer from here on (the UI also offers a person).
         self.ss.soft_capped = limits.conversation_level(self.ss.conversation_id) == "soft"
-        cap = {"max_tier": 1 if self.ss.soft_capped else None, "new_tokens": routing.estimate_tokens(new)}
+        cap = {"max_tier": 1 if self.ss.soft_capped else None, "new_tokens": routing.estimate_tokens(new),
+               "vision": bool(image)}
         ranked = routing.rank(tier, seed_tokens, tail_tokens, last_model, **cap)
         self.reason = routing.explain(verdict, tier, seed_tokens, tail_tokens, last_model, ranked, **cap)
         self.fallbacks = routing.failover_order(ranked[0], tier, seed_tokens, tail_tokens, last_model, **cap)
         self._tier = min(tier, cap["max_tier"] or tier)
         return ranked[0]
 
-    def stream_reply(self, user_input, model=None):
+    def stream_reply(self, user_input, model=None, image=None):
         """Yield reply text as it streams, running tools between rounds.
         O5: the customer's (redacted) message is stored before any reply attempt, so no failure loses it.
         O2: see _attempts. On failure raises ReplyFailed (PartialReply if words were already shown); the message,
@@ -456,7 +527,7 @@ class ChatBot:
         self._title = text
         self.ss.retry_pending = None  # typing a new message instead of retrying drops the offer
         start = len(self.ss.messages)
-        self.ss.messages.append({"role": "user", "content": text})
+        self.ss.messages.append({"role": "user", "content": _user_content(text, image)})
         self._save(text, [self.ss.messages[start]])
         yield from self._answer(start, candidates)
 
@@ -479,11 +550,13 @@ class ChatBot:
             seed_tokens, tail_tokens = routing.estimate_tokens(history[:2]), routing.estimate_tokens(history[2:])
             last = getattr(self.ss, "last_model", None)
             max_tier = 1 if limits.conversation_level(self.ss.conversation_id) == "soft" else None
-            ranked = routing.rank(tier, seed_tokens, tail_tokens, last, max_tier=max_tier)
+            vision = _has_image(self.ss.messages[start]["content"])
+            ranked = routing.rank(tier, seed_tokens, tail_tokens, last, max_tier=max_tier, vision=vision)
             candidates = [model or ranked[0]] + routing.failover_order(model or ranked[0], tier, seed_tokens,
-                                                                       tail_tokens, last, max_tier=max_tier)
+                                                                       tail_tokens, last, max_tier=max_tier,
+                                                                       vision=vision)
             self.reason = "Manual retry. " + routing.explain("retry", tier, seed_tokens, tail_tokens, last, ranked,
-                                                             max_tier=max_tier)
+                                                             max_tier=max_tier, vision=vision)
         yield from self._answer(start, candidates)
 
     def _answer(self, start, candidates):

@@ -18,6 +18,7 @@ def fresh_db(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "STAFF_EDITORS", set())
     monkeypatch.setattr(config, "STAFF_VIEWERS", set())
     monkeypatch.setattr(config, "STAFF_IDLE_MINUTES", 30.0)
+    monkeypatch.setattr(config, "LIVE_CHAT_HOURS", "")  # C02: live chat off unless a test sets hours
     monkeypatch.setattr(config, "MAX_TICKETS_PER_CONVERSATION", 3)
     monkeypatch.setattr(config, "CONTENT_TWO_PERSON", False)  # K1: tests that need the rule switch it on
     monkeypatch.setattr(config, "CONTENT_EXPIRY_WARN_DAYS", 14)
@@ -44,7 +45,7 @@ def fresh_db(tmp_path, monkeypatch):
                                           long=(100_000, 0.50, 2.50)),
         "claude-sonnet-5-5": config._model("anthropic", 2, (2.0, 10.0, 0.10), 1_000_000),
         "gemini-test": config._model("gemini", 2, (0.30, 2.50, 0.075), 1_000_000, enabled=False),
-        "ollama-test": config._model("ollama", 1, (0.0, 0.0, 0.0), 32768, enabled=False),
+        "ollama-test": config._model("ollama", 1, (0.0, 0.0, 0.0), 32768, enabled=False, vision=False),
     }))
     db.init_db()
     ensure_default_content()

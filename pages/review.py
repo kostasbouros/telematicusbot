@@ -180,9 +180,30 @@ def _dashboard(week):
         st.caption("No reviewed conversations with an intent yet.")
 
 
+def _scores():
+    """A07: judge verdicts on closed chats. Read-only; human findings above are never changed by them."""
+    scores = db.latest_scores()
+    spent = db.score_spend_since(datetime.now(timezone.utc).strftime("%Y-%m-01"))
+    cap = config.SCORING_MONTHLY_BUDGET_USD
+    st.caption(f"Judge ({config.EVAL_JUDGE_MODEL}) spend this month: ${spent:,.2f} of ${cap:,.2f}"
+               + (" (0 = scoring off)." if not cap else ".")
+               + " Scores are run by an operator with python evals/score_conversations.py and checked against "
+                 "your findings with evals/calibrate.py. Trust the pass rate only after calibration.")
+    if not scores:
+        st.caption("No conversations scored yet.")
+        return
+    cols = st.columns(3)
+    for col, verdict in zip(cols, ("pass", "fail", "unknown")):
+        col.metric(verdict.capitalize(), sum(s["verdict"] == verdict for s in scores))
+    st.dataframe([{"#": s["conversation_id"], "verdict": s["verdict"], "judge": s["judge_model"],
+                   "at (UTC)": s["created_at"]} for s in reversed(scores)], hide_index=True)
+
+
 WEEK = _week_picker()
-sample_tab, kpi_tab = st.tabs(["Weekly sample", "KPIs"])
+sample_tab, kpi_tab, score_tab = st.tabs(["Weekly sample", "KPIs", "Judge scores"])
 with sample_tab:
     _sample(WEEK)
 with kpi_tab:
     _dashboard(WEEK)
+with score_tab:
+    _scores()

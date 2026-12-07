@@ -7,6 +7,7 @@ move between providers. Only chatbot.ChatBot calls this module. The SDKs are imp
 O2: classify() sorts any provider's exception into retryable / non_retryable / provider_disabled, and BREAKER
 holds the per-(provider, model) circuit breakers and the disabled providers. ChatBot decides what to do with them.
 """
+import base64
 import functools
 import json
 import random
@@ -69,6 +70,8 @@ def to_ollama(messages, system):
                 texts.append(_get(b, "text"))
             elif kind == "tool_use":
                 calls.append({"function": {"name": _get(b, "name"), "arguments": _get(b, "input")}})
+            elif kind == "image":  # C08: the local model reads no images; the turn with one went to a vision model
+                texts.append("[image]")
             elif kind == "tool_result":
                 out.append({"role": "tool", "tool_name": names.get(_get(b, "tool_use_id"), ""),
                             "content": _get(b, "content")})
@@ -89,6 +92,9 @@ def to_gemini(messages):
                 parts.append(b.gemini_part)
             elif kind == "text" and _get(b, "text"):
                 parts.append(types.Part(text=_get(b, "text")))
+            elif kind == "image":
+                source = _get(b, "source")
+                parts.append(types.Part.from_bytes(data=base64.b64decode(source["data"]), mime_type=source["media_type"]))
             elif kind == "tool_use":
                 parts.append(types.Part(function_call=types.FunctionCall(name=_get(b, "name"), args=_get(b, "input"))))
             elif kind == "tool_result":

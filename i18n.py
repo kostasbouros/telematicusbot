@@ -13,7 +13,7 @@ TEXT = {
         # Support form + feedback form. [CONFIRM] Greek wording, docs/OPEN_ITEMS.md
         "form_title": "Αίτημα επικοινωνίας με συνάδελφο",
         "form_name": "Ονοματεπώνυμο (προαιρετικό)",
-        "form_phone": "Τηλέφωνο",
+        "form_phone": "Τηλέφωνο (υποχρεωτικό)",
         "form_plate": "Πινακίδα (προαιρετικό)",
         "form_time": "Ώρα επικοινωνίας (προαιρετικό)",
         "form_message": "Πώς μπορούμε να βοηθήσουμε; (προαιρετικό)",
@@ -42,6 +42,12 @@ TEXT = {
         "solved_no": "Όχι",
         "solved_skip": "Παράλειψη",
         "input": "Γράψτε το μήνυμά σας",
+        # C08 image uploads. [CONFIRM] Greek wording; [COUNSEL] the notice: docs/OPEN_ITEMS.md
+        "image_notice": "Μπορείτε να επισυνάψετε ένα στιγμιότυπο οθόνης με το σφάλμα. Μη στέλνετε φωτογραφίες "
+                        "με πρόσωπα, πινακίδες ή έγγραφα.",
+        "image_rejected": "Δεν μπορέσαμε να δεχτούμε αυτή την εικόνα. Στείλτε ένα στιγμιότυπο οθόνης ({types}) "
+                          "έως {mb} MB.",
+        "image_attached": "📎 (εικόνα)",
         "hero_title": "Γεια σας, είμαι η Eva 👋",
         "hero_body": "Ρωτήστε με για τη συσκευή, την πλατφόρμα, τις ειδοποιήσεις ή τον λογαριασμό σας.",
         "try": "Δοκιμάστε:",
@@ -49,8 +55,14 @@ TEXT = {
         "plate": "Πινακίδα",
         "phone": "Τηλέφωνο",
         "colleague": "Ένας συνάδελφος θα επικοινωνήσει μαζί σας.",
+        # C02 live takeover. [CONFIRM] Greek wording: docs/greek-review.md
+        "live_open": "Ένας συνάδελφος μπορεί επίσης να συμμετάσχει εδώ, σε αυτή τη συνομιλία.",
+        "live_held": "Ένας συνάδελφος βρίσκεται τώρα σε αυτή τη συνομιλία. Η Eva δεν απαντά μέχρι να ολοκληρώσει.",
+        "staff_label": "Συνάδελφος υποστήριξης",
         "reply_feedback": "Τι ήταν σωστό ή λάθος; (προαιρετικό)",
         "typing": "Η Eva γράφει…",
+        "replied": "Η Eva απάντησε.",  # A1: screen-reader announcement only, never shown
+        "delete": "Αφαίρεση",  # A2: the delete button's name for screen readers (hidden visually)
         "unavailable": "Η Eva δεν είναι διαθέσιμη αυτή τη στιγμή. Δοκιμάστε ξανά σε λίγο.",
         # O2/O5. [CONFIRM] Greek wording: docs/OPEN_ITEMS.md
         "unavailable_saved": "Η Eva δεν μπόρεσε να απαντήσει αυτή τη στιγμή. Το μήνυμά σας έχει αποθηκευτεί: "
@@ -86,7 +98,7 @@ TEXT = {
         # Support form + feedback form. [CONFIRM] wording, docs/OPEN_ITEMS.md
         "form_title": "Request a call from a colleague",
         "form_name": "Full name (optional)",
-        "form_phone": "Phone",
+        "form_phone": "Phone (required)",
         "form_plate": "Plate (optional)",
         "form_time": "Best time to call (optional)",
         "form_message": "How can we help? (optional)",
@@ -113,6 +125,10 @@ TEXT = {
         "solved_no": "No",
         "solved_skip": "Skip",
         "input": "Type your message",
+        "image_notice": "You can attach one screenshot of the error. Please don't send photos showing faces, "
+                        "number plates or documents.",
+        "image_rejected": "We couldn't accept that image. Please send a screenshot ({types}) up to {mb} MB.",
+        "image_attached": "📎 (image)",
         "hero_title": "Hi, I'm Eva 👋",
         "hero_body": "Ask me about your tracker, the platform, alerts or your account.",
         "try": "Try:",
@@ -120,8 +136,14 @@ TEXT = {
         "plate": "Plate",
         "phone": "Phone",
         "colleague": "A colleague will contact you.",
+        # C02 live takeover.
+        "live_open": "A colleague may also join you here, in this chat.",
+        "live_held": "A colleague is now in this chat. Eva will not answer until they are done.",
+        "staff_label": "Support colleague",
         "reply_feedback": "What was right or wrong? (optional)",
         "typing": "Eva is typing…",
+        "replied": "Eva replied.",  # A1: screen-reader announcement only, never shown
+        "delete": "Remove",  # A2: the delete button's name for screen readers (hidden visually)
         "unavailable": "Eva is unavailable right now. Please try again in a moment.",
         "unavailable_saved": "Eva couldn't answer right now. Your message is saved: try again, or ask to talk "
                              "to a person.",

@@ -34,10 +34,18 @@ LOOP_GUARD_REPEATS = int(_env("LOOP_GUARD_REPEATS", "1"))
 MAX_HISTORY = int(_env("MAX_HISTORY", "100"))
 MAX_INPUT_CHARS = int(_env("MAX_INPUT_CHARS", "2000"))
 SCREEN_INPUTS = _bool("SCREEN_INPUTS", True)
+# C08: one image per customer message. Sent unredacted ([COUNSEL] docs/OPEN_ITEMS.md); stored in the message, purged with it.
+IMAGE_UPLOADS = _bool("IMAGE_UPLOADS", False)
+IMAGE_TYPES = [t.strip().lower() for t in _env("IMAGE_TYPES", "png,jpeg").split(",") if t.strip()]
+IMAGE_MAX_BYTES = int(_env("IMAGE_MAX_BYTES", "2000000"))
 COMPETITORS = [c.strip() for c in _env("COMPETITORS", "").split(",") if c.strip()]
 DB_PATH = _env("DB_PATH", "data/eva.db")
 REDACT_STORED = _bool("REDACT_STORED", True)
 RETENTION_DAYS = int(_env("RETENTION_DAYS", "90"))
+# C06: a refresh reopens the chat (token in ?chat=) if it was active within this many minutes; 0 = off. Decided 2026-12-07.
+RESUME_MINUTES = float(_env("RESUME_MINUTES", "120"))
+# C02/A05: weekdays and times staff can join a chat live, e.g. "1-5 09:00-17:00"; empty = off (app_settings.live_hours_open).
+LIVE_CHAT_HOURS = _env("LIVE_CHAT_HOURS", "")
 # O5 (ops.py). Decided 2026-12-06, [COUNSEL] to confirm: daily backups kept this many days, no monthly/yearly copies.
 BACKUP_RETENTION_DAYS = int(_env("BACKUP_RETENTION_DAYS", "30"))
 HEALTH_MIN_FREE_MB = int(_env("HEALTH_MIN_FREE_MB", "500"))  # accepted default 2026-12-06
@@ -151,6 +159,9 @@ EVAL_JUDGE_MODEL = _env("EVAL_JUDGE_MODEL", "claude-opus-5-5")
 EVAL_JUDGE_PRICES = _CLAUDE_PRICES.get(EVAL_JUDGE_MODEL, _CLAUDE_PRICES["claude-opus-5-5"])[:2]  # (input, output)
 EVAL_DB_PATH = _env("EVAL_DB_PATH", "data/evals.db")  # never DB_PATH: eval conversations stay out of eva.db
 EVAL_MAX_REPLY_CHARS = int(_env("EVAL_MAX_REPLY_CHARS", "1500"))
+# A07: judge spend per calendar month (UTC) on scoring closed conversations (evals/score_conversations.py).
+# Decided 2026-12-07: $20. 0 = scoring off. Separate from MONTHLY_BUDGET_USD, which counts usage_log only.
+SCORING_MONTHLY_BUDGET_USD = float(_env("SCORING_MONTHLY_BUDGET_USD", "20") or 0)
 
 # --- V2 weekly review and KPIs (pages/review.py, kpi.py). Numbers are judgements: [CONFIRM] docs/OPEN_ITEMS.md.
 REVIEW_TAGS = ("wrong_answer", "hallucination", "missed_handoff", "unnecessary_handoff", "wrong_language", "tone",
@@ -182,10 +193,10 @@ REPEAT_CONTACT_USE_IP = _bool("REPEAT_CONTACT_USE_IP", False)
 _CLAUDE_LONG = {"claude-haiku-5-5": (100_000, 0.50, 2.50)}
 
 
-def _model(provider, tier, prices, context, enabled=True, long=None):
+def _model(provider, tier, prices, context, enabled=True, long=None, vision=True):
     price_in, price_out, price_cache_read = prices
     m = {"provider": provider, "tier": tier, "price_in": price_in, "price_out": price_out,
-         "price_cache_read": price_cache_read, "context": context, "enabled": enabled}
+         "price_cache_read": price_cache_read, "context": context, "enabled": enabled, "vision": vision}
     if long:
         m["long_above"], m["price_in_long"], m["price_out_long"] = long
     return m
@@ -234,7 +245,7 @@ MODELS = _with_lifecycle({
                          enabled=bool(os.getenv("GEMINI_API_KEY")),  # presence only; the SDK reads the key
                          long=_gemini_long),
     OLLAMA_MODEL: _model("ollama", int(_env("OLLAMA_TIER", "1")), (0.0, 0.0, 0.0), OLLAMA_NUM_CTX,
-                         enabled=bool(OLLAMA_HOST)),
+                         enabled=bool(OLLAMA_HOST), vision=False),  # qwen3:8b reads no images
 })
 
 

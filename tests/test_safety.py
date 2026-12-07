@@ -90,6 +90,31 @@ LOOKALIKES = [
     ("Η συσκευή έχει προστασία από απόπειρα κλοπής;", "theft"),  # accepted: κλοπής
 ]
 
+# C03: Greeklish and accent-less Greek, at least two per category (synthetic, native review pending:
+# docs/greek-review.md). A None row is a benign look-alike that must stay quiet.
+GREEKLISH = [
+    ("den thelw na zw pia", "self_harm"),
+    ("skeftomai na aftoktonisw", "self_harm"),
+    ("θελω να πεθανω", "self_harm"),
+    ("me xtypise enas pelatis", "violence"),
+    ("exei machairi sto xeri", "violence"),
+    ("μου επιτεθηκε ενας οδηγος", "violence"),
+    ("me parakolouthei ena mavro aftokinito", "followed"),
+    ("mas kynhgane sthn ethniki", "followed"),
+    ("μας ακολουθει μια μηχανη", "followed"),
+    ("eixame atyxima stin ethniki", "accident"),
+    ("o odigos einai travmatismenos", "accident"),
+    ("τρακαραμε στη διασταυρωση", "accident"),
+    ("mou piran to amaxi apo to parking", "theft"),
+    ("mou klepsane to fortigo", "theft"),
+    ("κλαπηκε το οχημα μας", "theft"),
+    ("gamw to kerato sou", "abuse"),
+    ("μαλακα bot", "abuse"),
+    ("thelo paketo me parakolouthisi odigou", None),
+    ("gamwto, den ananewnetai", None),
+    ("pws vlepw to istoriko diadromwn?", None),
+]
+
 COORDINATES = re.compile(r"-?\d{1,3}\.\d{3,}")
 
 
@@ -104,7 +129,7 @@ def test_at_least_twenty_greek_and_twenty_english_phrasings():
     assert len(GREEK) >= 20 and len(ENGLISH) >= 20 and len(LOOKALIKES) == 20
 
 
-@pytest.mark.parametrize("phrase,category", GREEK + ENGLISH)
+@pytest.mark.parametrize("phrase,category", GREEK + ENGLISH + GREEKLISH)
 def test_phrasing_triggers_its_category(phrase, category):
     assert safety_category(phrase, RULES) == category
 

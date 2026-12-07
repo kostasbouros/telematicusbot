@@ -193,6 +193,39 @@ def test_widget_script_and_demo_page_are_served_from_static():
     assert 'src="eva-widget.js"' in (static / "demo.html").read_text(encoding="utf-8")
 
 
+def _a11y_script(at):
+    """The srcdoc of app._page_a11y's zero-height component frame."""
+    return next(e.proto.srcdoc for e in at.get("iframe") if "eva-live" in e.proto.srcdoc)
+
+
+def test_accessibility_page_language_reply_announcement_and_delete_name(monkeypatch):
+    """C05: A3 sets <html lang> from the toggle, A1 announces a new reply once with fixed i18n text (never the
+    model's words), A2 gives the icon-only delete button a name."""
+    _fake(monkeypatch, message(text("S")), message(text("Γεια σας!")))
+    at = AppTest.from_file(APP).run(timeout=30)
+    script = _a11y_script(at)
+    assert 'documentElement.lang = "el"' in script and 'const say = "";' in script
+
+    at.chat_input[0].set_value("Γεια").run(timeout=30)
+    assert not at.exception
+    script = _a11y_script(at)
+    assert f"const say = {json.dumps(TEXT['el']['replied'])};" in script and "Γεια σας" not in script
+    cid = at.session_state.conversation_id
+    assert at.sidebar.button(key=f"delete_{cid}").label == TEXT["el"]["delete"]
+
+    at.run(timeout=30)  # a later run with no new reply says nothing
+    assert 'const say = "";' in _a11y_script(at)
+
+
+def test_widget_teaser_is_a_button_and_phone_is_marked_required():
+    """C05: A7 the greeting is a real button, hidden from the Tab order when not shown; A8 phone says required."""
+    widget = (Path(APP).parent / "static" / "eva-widget.js").read_text(encoding="utf-8")
+    assert '<button class="msg" type="button">' in widget and 'role="status"' not in widget
+    assert "pointer-events:none;visibility:hidden" in widget
+    assert "#93C5FD" not in widget  # A5: the old 1.8:1 focus ring
+    assert "(υποχρεωτικό)" in TEXT["el"]["form_phone"] and "(required)" in TEXT["en"]["form_phone"]
+
+
 def test_a_model_outage_keeps_the_message_on_screen_and_offers_a_retry(monkeypatch):
     """O2/O5: when every model fails, the customer's words stay on screen (and stored), the degraded-mode text
     shows with an ai_unavailable ticket, and a Retry button re-runs the turn from SQLite without storing the
@@ -331,3 +364,35 @@ def test_feedback_form_saves_the_rating_on_submit(monkeypatch):
     next(b for b in at.sidebar.button if b.label == TEXT["en"]["send_feedback"]).click().run(timeout=30)
     assert not at.exception
     assert [(r["value"], r["comment"]) for r in db.list_ratings()] == [(1, "fast")]
+
+
+def test_refresh_reopens_the_chat_from_the_address_bar_token(monkeypatch):
+    """C06: the URL carries a random token (never the id); a new session with it shows the same chat."""
+    _fake(monkeypatch, message(text("S")), message(text("Hello Maria")))
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    at.chat_input[0].set_value("Hi").run(timeout=30)
+    token = at.query_params["chat"]
+    token = token[0] if isinstance(token, list) else token
+    assert token and token != str(at.session_state.conversation_id)
+
+    again = AppTest.from_file(APP)  # a refresh: new session, same URL
+    again.query_params.update({"lang": "en", "chat": token})
+    again.run(timeout=30)
+    assert not again.exception and _messages(again) == ["Hi", "Hello Maria"]
+    assert again.session_state.conversation_id == at.session_state.conversation_id
+
+    again.sidebar.button[0].click().run(timeout=30)  # New chat: the token leaves the URL
+    assert "chat" not in again.query_params
+
+
+def test_image_uploads_on_shows_the_notice_and_text_still_works(monkeypatch):
+    """C08: the admin switch adds the notice and a file-accepting input; a text-only message is unchanged."""
+    monkeypatch.setattr(config, "IMAGE_UPLOADS", True)
+    _fake(monkeypatch, message(text("S")), message(text("Hello!")))
+    at = AppTest.from_file(APP).run(timeout=30)
+    assert TEXT["el"]["image_notice"] in [c.value for c in at.caption]
+    at.chat_input[0].set_value("hi").run(timeout=30)
+    assert not at.exception
+    assert _messages(at) == ["hi", "Hello!"]

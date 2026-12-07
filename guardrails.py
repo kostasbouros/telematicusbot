@@ -1,5 +1,7 @@
 """PII redaction, competitor filtering and a cheap jailbreak screen."""
+import base64
 import functools
+import io
 import re
 import time
 import unicodedata
@@ -101,21 +103,30 @@ def _norm(text):
     return "".join(c for c in decomposed if not unicodedata.combining(c)).replace("ς", "σ").replace("’", "'")
 
 
-# Handoff triggers (C2). Patterns match _norm() text. shortcut: short keyword lists, Greek not yet reviewed by a
-# native speaker (docs/OPEN_ITEMS.md); upgrade to staff-managed lists if false positives or misses show up.
+# Handoff triggers (C2). Patterns match _norm() text. shortcut: short keyword lists; Greek and the Greeklish
+# spellings (C03: i/h/y, o/w, x/ch/h, v/b) not yet reviewed by a native speaker (docs/greek-review.md); upgrade to
+# staff-managed lists if false positives or misses show up.
+_X = "(?:x|ch|h)"  # Greeklish spellings of χ
 _HANDOFF = [
     ("human_request", re.compile(
         r"\b(?:talk|speak|chat)\w* (?:to|with) (?:a |an |some |a real )?(?:human|person|someone|agent|"
         r"representative|operator|colleague)|\breal person\b|\bhuman agent\b|\b(?:representative|operator)\b|"
-        r"\b(?:με|σε) (?:εναν? |καποιον? |καποια |πραγματικο )?(?:ανθρωπ|εκπροσωπ|συναδελφ|υπαλληλ)|εκπροσωπ")),
+        r"\b(?:με|σε) (?:εναν? |καποιον? |καποια |πραγματικο )?(?:ανθρωπ|εκπροσωπ|συναδελφ|υπαλληλ)|εκπροσωπ|"
+        r"\b(?:me|se) (?:enan? |kapoion? |kapoia |pragmatiko )?(?:an(?:th|8)r[ow]p|ekpr[ow]s[ow]p|s[yi]nadelf|"
+        r"[yiu]pall[ih]l)|\bekpr[ow]s[ow]p")),
     ("billing_dispute", re.compile(
         r"\bdisput\w*|\bovercharg\w*|\bcharged (?:me )?twice|\bdouble[- ]charg\w*|"
         r"\b(?:wrong|incorrect) (?:invoice|bill|charge)|αμφισβητ|διπλη χρεωσ|χρεωθηκα διπλα|υπερχρεωσ|"
-        r"λαθοσ (?:στο |στον |στη |στην )?(?:τιμολογ|χρεωσ|λογαριασμ)")),
+        r"λαθοσ (?:στο |στον |στη |στην )?(?:τιμολογ|χρεωσ|λογαριασμ)|"
+        rf"\bamfis[vb][ih]t|\bdipl[ih] {_X}re[ow]s|\b{_X}re[ow](?:th|8)[ih]ka dipla|\b[yiu]per{_X}re[ow]s|"
+        rf"\bla(?:th|8)[oe]s (?:st[oh]n? |st[ih]n? )?(?:timolog|{_X}re[ow]s|logariasm)")),
     ("cancellation_refund", re.compile(
         r"\brefund|\bmoney back\b|\bcancel\w* (?:my |the |our )?(?:contract|subscription|service|account|plan)|"
         r"\bterminat\w* (?:my |the |our )?(?:contract|subscription)|επιστροφη (?:των )?χρηματ|αποζημιωσ|"
-        r"ακυρωσ\w* (?:του |τησ |το |την |τη )?(?:συμβολαι|συνδρομ|υπηρεσι|λογαριασμ)|διακοπη (?:τησ )?συνδρομ")),
+        r"ακυρωσ\w* (?:του |τησ |το |την |τη )?(?:συμβολαι|συνδρομ|υπηρεσι|λογαριασμ)|διακοπη (?:τησ )?συνδρομ|"
+        rf"\bepistrof[ih] (?:t[ow]n )?{_X}r[ih]mat|\bapoz[ih]mi[ow]s|"
+        r"\bak[yi]r[ow]s\w* (?:tou |t[ih]s |to |t[ih]n |t[ih] )?(?:s[yi]m[vb]olai|s[yi]ndrom|[yiu]p[ih]resi|logariasm)|"
+        r"\bdiakop[ih] (?:t[ih]s )?s[yi]ndrom")),
 ]
 _UNRESOLVED = re.compile(
     r"\bi don'?t know\b|\bi(?: a|')m not sure\b|\bi (?:can'?t|cannot|couldn'?t) find\b|"
@@ -403,3 +414,34 @@ def output_flags(reply, protected, sources, ticket_ids):
             continue
         flags += [f"{token} not from this session" for m in pattern.finditer(reply) if m.group(0) not in known]
     return list(dict.fromkeys(flags))
+
+
+IMAGE_SIDE = 1568  # longest side sent to a model: larger images cost tokens and add nothing to an error screenshot
+_MEDIA = {"png": "image/png", "jpeg": "image/jpeg", "webp": "image/webp", "gif": "image/gif"}
+
+
+def clean_image(data):
+    """C08 trust boundary: customer upload bytes -> (media_type, base64) of a re-encoded copy with no metadata
+    (EXIF, GPS, text chunks). The format is read from the file itself, never from its name or the browser.
+    Raises ValueError(reason) for a file that is too large, unreadable or not an allowed type."""
+    from PIL import Image
+    if not data or len(data) > config.IMAGE_MAX_BYTES:
+        raise ValueError("size")
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            fmt = (img.format or "").lower()
+            if fmt not in config.IMAGE_TYPES or fmt not in _MEDIA:
+                raise ValueError("type")
+            if img.width * img.height > 40_000_000:  # decompression bomb: refuse before decoding the pixels
+                raise ValueError("size")
+            img.load()
+            img.thumbnail((IMAGE_SIDE, IMAGE_SIDE))
+            if fmt == "jpeg" and img.mode not in ("RGB", "L"):
+                img = img.convert("RGB")
+            out = io.BytesIO()
+            img.save(out, format=fmt)  # no exif= / pnginfo= passed, so no metadata is written
+    except ValueError:
+        raise
+    except Exception as exc:  # anything Pillow cannot read is not an image we accept
+        raise ValueError("unreadable") from exc
+    return _MEDIA[fmt], base64.b64encode(out.getvalue()).decode("ascii")

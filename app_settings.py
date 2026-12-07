@@ -7,9 +7,11 @@ sign in, safeguards, values read once at startup) are shown but never changed he
 """
 import importlib
 import os
+import re
 import sqlite3
 import threading
 from dataclasses import dataclass
+from datetime import datetime
 
 import config
 import db
@@ -73,6 +75,11 @@ SETTINGS = {s.name: s for s in [
        "Messages sent to the model per turn. Keep it high: trimming drops replayed thinking.", 10, 1000),
     _s("MAX_INPUT_CHARS", "Models & replies", "int", "2000", "Longest customer message accepted, in characters.",
        100, 20000),
+    _s("IMAGE_UPLOADS", "Models & replies", "bool", "false",
+       "Customers may attach one image (an error screenshot) per message. Images reach the model unredacted.",
+       warn="Photos can show faces or number plates; they are stored with the chat until the retention purge."),
+    _s("IMAGE_TYPES", "Models & replies", "list", "png,jpeg", "Image formats accepted (checked from the file itself)."),
+    _s("IMAGE_MAX_BYTES", "Models & replies", "int", "2000000", "Largest image accepted, in bytes.", 10000, 5000000),
     _s("COMPETITORS", "Models & replies", "list", "", "Competitor names hidden from replies, separated by commas."),
     # --- Providers
     _s("ANTHROPIC_API_KEY", "Providers", "secret", "",
@@ -111,6 +118,9 @@ SETTINGS = {s.name: s for s in [
        "Above this spend in one chat, only cheap models answer and a person is offered. 0 = off."),
     _s("CONVERSATION_HARD_CAP_USD", "Budget & limits", "usd", "1.00",
        "Above this spend in one chat, no model answers. 0 = off."),
+    _s("SCORING_MONTHLY_BUDGET_USD", "Budget & limits", "float", "20",
+       "Most the judge model may spend per calendar month scoring closed chats (python evals/score_conversations.py). "
+       "0 = scoring off. Not counted in the monthly cap above.", 0, 1000),
     _s("MAX_TICKETS_PER_CONVERSATION", "Budget & limits", "int", "3",
        "Support requests the model may open in one chat (safety tickets are not limited).", 0, 20),
     # --- Rate limits
@@ -164,8 +174,15 @@ SETTINGS = {s.name: s for s in [
        10, 1_000_000),
     _s("HEALTH_STALE_HOURS", "Privacy & operations", "float", "24",
        "Health check: a provider with no successful call for this long reads stale.", 1, 720),
+    _s("RESUME_MINUTES", "Privacy & operations", "float", "120",
+       "A page refresh reopens the customer's chat if it was active within this many minutes; 0 = off.", 0, 1440,
+       warn="The link in the customer's address bar opens the chat for anyone who has it until then."),
     _s("STAFF_IDLE_MINUTES", "Privacy & operations", "float", "30", "Staff are signed out after this long without a click.",
        5, 480),
+    _s("LIVE_CHAT_HOURS", "Privacy & operations", "text", "",
+       "When staff can join a handed-off chat live, as weekdays (1 = Monday) and times, e.g. 1-5 09:00-17:00 (server "
+       "time). Inside these hours the customer is told a colleague can join; outside them only the callback is offered. "
+       "Empty = live chat off. Staff can always pick up a chat from the Inbox page."),
     # --- Locked: shown, never changed here
     _s("STAFF_ADMINS", "Locked", "list", "", "Emails that may change settings here.", lock=RIGHTS),
     _s("STAFF_EDITORS", "Locked", "list", "", "Emails that may change content and lessons.", lock=RIGHTS),
@@ -257,9 +274,35 @@ def validate(name, raw):
         return text.rstrip("/"), None
     if s.kind == "list":
         return ",".join(p.strip() for p in text.split(",") if p.strip()), None
+    if name == "LIVE_CHAT_HOURS":
+        if text and not _hours(text):
+            return None, f"Needs weekdays and times like 1-5 09:00-17:00 (1 = Monday, start before end); you typed “{text}”."
+        return text, None
     if not text or " " in text or len(text) > 100:
         return None, "Needs a single name without spaces (at most 100 characters)."
     return text, None
+
+
+_HOURS = re.compile(r"([1-7])-([1-7]) (\d\d):([0-5]\d)-(\d\d):([0-5]\d)")
+
+
+def _hours(text):
+    """'1-5 09:00-17:00' -> (1, 5, (9, 0), (17, 0)), or None when malformed."""
+    m = _HOURS.fullmatch(text.strip())
+    if not m:
+        return None
+    d1, d2, h1, m1, h2, m2 = map(int, m.groups())
+    return (d1, d2, (h1, m1), (h2, m2)) if d1 <= d2 and h1 < 24 and h2 <= 24 and (h1, m1) < (h2, m2) else None
+
+
+def live_hours_open(now=None):
+    """C02: inside LIVE_CHAT_HOURS? Empty or malformed reads as closed, so the customer gets the callback route."""
+    hours = _hours(config.LIVE_CHAT_HOURS)
+    if not hours:
+        return False
+    now = now or datetime.now()  # shortcut: server local time, add a timezone setting if the host is not in Greece
+    d1, d2, start, end = hours
+    return d1 <= now.isoweekday() <= d2 and start <= (now.hour, now.minute) < end
 
 
 def _number(s, text):

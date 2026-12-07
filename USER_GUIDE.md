@@ -50,6 +50,7 @@ the page to move between them.
 
 | Address | Name | Used for |
 |---|---|---|
+| `/inbox` | Inbox | Handed-off chats: pick one up and reply inside the customer's chat (editors) |
 | `/admin` | Admin | Content, Analytics, Settings |
 | `/audit` | Usage & audit | Cost, tokens, budget, reliability, every conversation, erasure requests |
 | `/feedback` | Feedback | Support requests, rated answers, proposing lessons, unsupported figures |
@@ -216,6 +217,7 @@ Work through these in order. The values are suggestions: decide them with whoeve
 | Models & replies | **Competitors** | Names Eva must hide in answers, separated by commas. |
 | Models & replies | **Model** and **Fast model** | Keep the defaults unless you have run the golden set (Part 6) on the new model. |
 | Privacy & operations | **Retention days** | Chats older than this are deleted when Eva starts (default 90). Agree the number with your privacy adviser and state it in your privacy notice. |
+| Privacy & operations | **Resume minutes** | A page refresh reopens the customer's chat if it was active within this many minutes (default 120; 0 = off). Anyone with the address-bar link can open the chat until then. |
 | Privacy & operations | **Backup retention days** | How long dated backups are kept (default 30). |
 | Privacy & operations | **Staff idle minutes** | Sign-out after this many idle minutes (default 30). |
 
@@ -280,7 +282,8 @@ open **Version history**, click **Restore this version** (it becomes a new draft
    fact, and customers never see the marker. Replace each one with the confirmed answer.
 4. **Add the theft exception to the safety keywords.** A database created earlier keeps its own "Safety
    keywords" item. Add the `theft_except:` line from `knowledge/safety_keywords.md` to it. Without it, a sales
-   question such as "can it be stolen?" is treated as a real theft report.
+   question such as "can it be stolen?" is treated as a real theft report. Copy the newer Greeklish terms
+   (Greek typed in Latin letters, such as "mou piran to amaxi") from the same file into each category line too.
 5. **Fill the gaps.** Upload or write the manuals, price lists and FAQs that are missing (below).
 6. **Publish** with a reason such as "go-live content", then publish again after any later change.
 
@@ -368,7 +371,8 @@ appears beside it. A click opens a chat panel with Eva's name and an "Online" st
            data-lang="el" data-color="#2563EB" data-position="right"></script>
    ```
 3. Options: `data-lang` (`el` or `en`), `data-color`, `data-position` (`right` or `left`), `data-teaser="off"`
-   to hide the greeting, `data-teaser-delay` (milliseconds).
+   to hide the greeting, `data-teaser-delay` (milliseconds). With a light `data-color` (for example yellow),
+   the button and header text switch to dark automatically, so they stay readable.
 
 Inside the panel the layout is compact. Chat history and the whole-chat rating are only on the full page (the
 panel's arrow button opens it).
@@ -394,7 +398,8 @@ Details and an example schedule are in the README, section "Operations".
 - [ ] The theft exception is in the safety keywords
 - [ ] The rehearsal table above passed in both languages
 - [ ] Backups are scheduled and one restore test has passed
-- [ ] Your privacy notice mentions the IP address and browser that Eva records for staff, and the retention period
+- [ ] Your privacy notice mentions the IP address and browser that Eva records for staff, the retention period,
+  and that the chat's address-bar link reopens it for `RESUME_MINUTES` (2 hours by default)
 - [ ] The widget is on the website and tested on a phone
 
 ---
@@ -407,7 +412,11 @@ This is a chat as the customer lives it. Use it to train the team and to answer 
    A notice says they are talking to an AI, not a person.
 2. **Language.** **Ελληνικά** or **English** at the top right (Greek by default). The whole screen and Eva's
    answers use only that language. The choice is saved with the conversation.
-3. **Ask.** While Eva works, "Eva is typing..." shows.
+3. **Ask.** While Eva works, "Eva is typing..." shows. If an admin has switched on **IMAGE_UPLOADS**
+   (Admin > Settings > Models & replies; off by default), the customer can attach **one screenshot** per message
+   (PNG or JPEG up to 2 MB, both adjustable there). A note above the box asks them not to send photos of faces,
+   number plates or documents, because Eva cannot blur them. The chat shows "📎 (image)" in place of the picture.
+   A file of the wrong type, too large or unreadable is refused with a message, and nothing is sent.
 4. **A question Eva can answer** gets an answer, sometimes with an example from the manual.
 5. **A problem that needs a person.** Eva asks for:
    - the vehicle plate (one vehicle per request);
@@ -422,7 +431,10 @@ This is a chat as the customer lives it. Use it to train the team and to answer 
    request** straight away. For danger or a theft she first shows the emergency numbers (112, and the police on
    100).
 7. **Talk to a person.** The **Talk to a person** button opens a short form (phone, and optionally name, plate,
-   best time, message) that goes straight to a colleague. No AI is involved.
+   best time, message) that goes straight to a colleague. No AI is involved. During live-chat hours
+   (`LIVE_CHAT_HOURS`) the banner also says a colleague may join the chat. When one does, the banner says so, and
+   their messages appear with a person icon and the label "Support colleague". Eva stays silent until the colleague
+   hands the chat back.
 8. **Ratings.** The customer can rate each answer (thumbs up or down, with an optional comment) and the whole
    conversation.
 9. **End chat** (sidebar) asks "Did Eva solve your problem?" with Yes, No or Skip. This answer feeds the
@@ -432,7 +444,10 @@ This is a chat as the customer lives it. Use it to train the team and to answer 
 - **New** (top right) starts a fresh conversation.
 - **Sidebar** (the arrow, top left): **New chat**, **History** and **End chat**. History reopens or removes an
   earlier chat from this visit. Each customer sees only their own chats, and a new browser session starts with an
-  empty history. A removed chat disappears for the customer, but staff can still read it on the audit page until
+  empty history. A page refresh reopens the current chat if it was active in the last 2 hours
+  (`RESUME_MINUTES`): the address bar carries a random link code for it. Anyone given that full address can open the
+  chat until then, so customers should not share it. A removed or ended chat is never reopened. Inside the website
+  widget, reloading the whole website page still starts a new chat. A removed chat disappears for the customer, but staff can still read it on the audit page until
   the retention purge. Removing a chat is not an erasure: to have data erased, the customer contacts support and
   an editor uses the erasure form (Part 8).
 
@@ -460,18 +475,39 @@ conversation for context: the request lists its conversation number, and the aud
 Check the budget banner on the audit page too: if Eva is in **degraded mode**, no model is answering and every
 chat becomes a request.
 
+### During live-chat hours: answer in the chat (Inbox page)
+1. Open `/inbox` and sign in as an editor (viewers cannot reply). Click **Refresh** to see new chats and messages.
+2. The list shows open handoffs, most urgent first, then the longest waiting. **Held by** shows who is already
+   answering a chat. Leave those chats to that colleague.
+3. Choose a chat, read the conversation, and click **Pick up**. From now on Eva does not answer this customer.
+4. Type your reply and click **Send**. Do not type phone numbers, plates or names: they are replaced by placeholders
+   such as `[PHONE]`.
+5. When you are done, click **Hand back to Eva**. The chat leaves the inbox.
+
+If you sign out or stay idle for `STAFF_IDLE_MINUTES`, the chat goes back to Eva by itself and another colleague can
+pick it up. Every pickup, reply and hand-back is recorded with your name under **Takeover audit**.
+Set the hours in Admin > Settings > `LIVE_CHAT_HOURS`, for example `1-5 09:00-17:00` for Monday to Friday.
+Outside those hours customers are only offered the callback.
+
 ### Every week: review quality
 **Weekly review** (`/review`) turns real conversations into quality numbers. Work through it once a week:
 1. Pick the week (the last complete week is selected).
 2. On the **Weekly sample** tab, open each listed conversation. The list holds every thumbs-down, handoff,
    not-solved and abandoned chat, plus a random few in each language.
-3. Read the transcript, then record a **finding** (editors with a company sign-in only): choose a **Tag** (for
+3. Read the transcript (a customer image shows as "🖼️ [image]"; switch on **Show image** under it only when you
+   need to see it, because images are not redacted), then record a **finding** (editors with a company sign-in only): choose a **Tag** (for
    example wrong answer, missing knowledge, good), and for a failure also a **Severity** and a **Disposition**
    (what you will do: a regression case, a knowledge edit, a lesson, a routing change, or none). Link the case,
    lesson or content version if there is one. A finding is never edited: to correct one, add a correction.
 4. On the **KPIs** tab, read the week's numbers. Hover each tile for its meaning. Confirmed and assumed
    resolutions are never added together, and a rate with too few chats is greyed as "low n". A warning appears
    when a gain in handoff rate or cost comes with something getting worse.
+5. On the **Judge scores** tab (optional feature), see how an AI judge rated every closed chat: pass, fail or
+   unknown, plus this month's judge spend against its budget (Admin > Settings > `SCORING_MONTHLY_BUDGET_USD`,
+   default $20, 0 = off). An operator runs the scoring with `python evals/score_conversations.py` (it shows the
+   cost first). The judge never changes your findings. Your findings are what check the judge: the operator
+   compares the two with `evals/calibrate.py`. Treat the judge's pass rate as a rough signal until that check
+   passes.
 
 ### Every week: look at the trends (Admin > Analytics)
 Choose **Analytics** in the admin page. Pick a period (last 7, 30 or 90 days, or your own dates).

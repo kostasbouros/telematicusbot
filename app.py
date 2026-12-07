@@ -182,6 +182,15 @@ if "client_ip" not in ss:  # staff audit and the O3 per-IP rate limit; never sen
                         "one IP bucket. Set TRUSTED_PROXY_HOPS to the number of proxies in front of Streamlit.")
     ss.user_agent = (headers.get("User-Agent") or "")[:300] or None
 bot = ChatBot(ss)  # seeds ss.messages with seed_messages() on first run; they are never displayed
+if "restore_checked" not in ss:  # C06: a refresh is a new session; the ?chat= token reopens the visitor's chat
+    ss.restore_checked = True
+    bot.restore(st.query_params.get("chat"))
+# Every state change ends in a rerun or an on_click callback, so syncing here keeps the URL on the current chat.
+resume_token = ss.resume_tokens.get(ss.conversation_id) if config.RESUME_MINUTES else None
+if resume_token:
+    st.query_params["chat"] = resume_token
+elif "chat" in st.query_params:
+    del st.query_params["chat"]
 t = TEXT[ss.lang]
 
 ss.lang_picker = ss.lang  # follows ss.lang when a reopened conversation restores its language

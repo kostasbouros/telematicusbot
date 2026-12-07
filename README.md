@@ -367,7 +367,7 @@ python evals/score_conversations.py --yes  # live, costs money: score them withi
 python evals/score_conversations.py --export labels.csv run.csv  # judge vs human findings, for calibrate.py
 ```
 CI (`.github/workflows/tests.yml`) runs `pytest` on Python 3.11 and 3.14; `BRANCH_PROTECTION.md` describes the
-required check. The golden set has 61 cases; the schema has 23 migrations.
+required check. The golden set has 61 cases; the schema has 24 migrations (24, C06: `conversations.resume_hash`).
 
 More docs: `USER_GUIDE.md` (staff and operator walkthrough), `docs/BEST_PRACTICES.md`, `docs/DATA_MAP.md`,
 `docs/GAP_CHECK.md`, `docs/OPEN_ITEMS.md`, `docs/RETRIEVAL_TRIGGER.md`.
@@ -424,7 +424,7 @@ Defaults from `config.py`; all can be set in `.env`, and most on Admin > Setting
 | Content | `CONTENT_EXPIRY_WARN_DAYS` (14), `CONTENT_REVIEW_DAYS` (180), `KNOWLEDGE_WARN_TOKENS` (60000), `CONTENT_TWO_PERSON` (false) 🔒 |
 | Lessons | `LESSON_MAX_ACTIVE` (5), `LESSON_MAX_TOKENS` (400), `LESSON_REVIEW_DAYS` (90), `LESSON_MAX_CHARS` (500), `LESSON_VERBATIM_WORDS` (8) |
 | Review/KPI | `REVIEW_RANDOM_SAMPLE` (12), `KPI_MIN_N` (10), `ABANDON_AFTER_HOURS` (24), `REPEAT_CONTACT_DAYS` (7), `REPEAT_CONTACT_USE_IP` (false) 🔒 |
-| Privacy/data | `DB_PATH` (data/eva.db) 🔒, `REDACT_STORED` (true) 🔒, `RETENTION_DAYS` (90) |
+| Privacy/data | `DB_PATH` (data/eva.db) 🔒, `REDACT_STORED` (true) 🔒, `RETENTION_DAYS` (90), `RESUME_MINUTES` (120; a refresh reopens the chat via a random `?chat=` token, only its SHA-256 is stored; deleted or ended chats never; 0 = off) |
 | Operations | `BACKUP_RETENTION_DAYS` (30), `HEALTH_MIN_FREE_MB` (500), `HEALTH_STALE_HOURS` (24) |
 | Staff | `STAFF_AUTH` (oidc) 🔒, `STAFF_ADMINS/EDITORS/VIEWERS`, `STAFF_PASSWORD_HASHES` 🔒, `STAFF_IDLE_MINUTES` (30) |
 | Evals | `EVAL_JUDGE_MODEL` (claude-opus-5-5; must differ from `MODEL` and `FAST_MODEL`), `EVAL_DB_PATH` (data/evals.db), `EVAL_MAX_REPLY_CHARS` (1500), all 🔒 |

@@ -216,6 +216,7 @@ Work through these in order. The values are suggestions: decide them with whoeve
 | Models & replies | **Competitors** | Names Eva must hide in answers, separated by commas. |
 | Models & replies | **Model** and **Fast model** | Keep the defaults unless you have run the golden set (Part 6) on the new model. |
 | Privacy & operations | **Retention days** | Chats older than this are deleted when Eva starts (default 90). Agree the number with your privacy adviser and state it in your privacy notice. |
+| Privacy & operations | **Resume minutes** | A page refresh reopens the customer's chat if it was active within this many minutes (default 120; 0 = off). Anyone with the address-bar link can open the chat until then. |
 | Privacy & operations | **Backup retention days** | How long dated backups are kept (default 30). |
 | Privacy & operations | **Staff idle minutes** | Sign-out after this many idle minutes (default 30). |
 
@@ -395,7 +396,8 @@ Details and an example schedule are in the README, section "Operations".
 - [ ] The theft exception is in the safety keywords
 - [ ] The rehearsal table above passed in both languages
 - [ ] Backups are scheduled and one restore test has passed
-- [ ] Your privacy notice mentions the IP address and browser that Eva records for staff, and the retention period
+- [ ] Your privacy notice mentions the IP address and browser that Eva records for staff, the retention period,
+  and that the chat's address-bar link reopens it for `RESUME_MINUTES` (2 hours by default)
 - [ ] The widget is on the website and tested on a phone
 
 ---
@@ -433,7 +435,10 @@ This is a chat as the customer lives it. Use it to train the team and to answer 
 - **New** (top right) starts a fresh conversation.
 - **Sidebar** (the arrow, top left): **New chat**, **History** and **End chat**. History reopens or removes an
   earlier chat from this visit. Each customer sees only their own chats, and a new browser session starts with an
-  empty history. A removed chat disappears for the customer, but staff can still read it on the audit page until
+  empty history. A page refresh reopens the current chat if it was active in the last 2 hours
+  (`RESUME_MINUTES`): the address bar carries a random link code for it. Anyone given that full address can open the
+  chat until then, so customers should not share it. A removed or ended chat is never reopened. Inside the website
+  widget, reloading the whole website page still starts a new chat. A removed chat disappears for the customer, but staff can still read it on the audit page until
   the retention purge. Removing a chat is not an erasure: to have data erased, the customer contacts support and
   an editor uses the erasure form (Part 8).
 

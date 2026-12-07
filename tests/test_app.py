@@ -331,3 +331,24 @@ def test_feedback_form_saves_the_rating_on_submit(monkeypatch):
     next(b for b in at.sidebar.button if b.label == TEXT["en"]["send_feedback"]).click().run(timeout=30)
     assert not at.exception
     assert [(r["value"], r["comment"]) for r in db.list_ratings()] == [(1, "fast")]
+
+
+def test_refresh_reopens_the_chat_from_the_address_bar_token(monkeypatch):
+    """C06: the URL carries a random token (never the id); a new session with it shows the same chat."""
+    _fake(monkeypatch, message(text("S")), message(text("Hello Maria")))
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    at.chat_input[0].set_value("Hi").run(timeout=30)
+    token = at.query_params["chat"]
+    token = token[0] if isinstance(token, list) else token
+    assert token and token != str(at.session_state.conversation_id)
+
+    again = AppTest.from_file(APP)  # a refresh: new session, same URL
+    again.query_params.update({"lang": "en", "chat": token})
+    again.run(timeout=30)
+    assert not again.exception and _messages(again) == ["Hi", "Hello Maria"]
+    assert again.session_state.conversation_id == at.session_state.conversation_id
+
+    again.sidebar.button[0].click().run(timeout=30)  # New chat: the token leaves the URL
+    assert "chat" not in again.query_params

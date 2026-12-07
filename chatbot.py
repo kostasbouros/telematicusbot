@@ -11,6 +11,7 @@ import json
 import logging
 import random
 import re
+import secrets
 import threading
 import time
 import uuid
@@ -160,6 +161,10 @@ class _TextBlock:
         self.text = text
 
 
+def _resume_hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
 class ChatBot:
     def __init__(self, session_state, client=None, clock=time.monotonic, sleep=None, rand=random.random):
         self.ss = session_state
@@ -186,6 +191,8 @@ class ChatBot:
             self.ss.lang = LANGUAGES[0]
         if not hasattr(self.ss, "session_conversation_ids"):  # the sidebar history: this session's chats only
             self.ss.session_conversation_ids = []
+        if not hasattr(self.ss, "resume_tokens"):  # C06: cid -> the raw ?chat= token, this browser session only
+            self.ss.resume_tokens = {}
         if not hasattr(self.ss, "messages"):
             self.new_conversation()
         if not hasattr(self.ss, "pii"):  # sessions started before phones and plates were numbered
@@ -270,15 +277,30 @@ class ChatBot:
 
     def _conversation_id(self, title):
         if self.ss.conversation_id is None:
+            token = secrets.token_urlsafe(16)
             self.ss.conversation_id = db.create_conversation(  # IP and browser: staff audit only, never sent
                 title[:60], self.ss.lesson_ids, self.ss.content_revision_ids, self.ss.lang,
                 getattr(self.ss, "client_ip", None), getattr(self.ss, "user_agent", None),
                 getattr(self.ss, "disclosure_shown_at", None),  # set by app.py when the AI notice renders
                 getattr(self.ss, "publication_id", None), getattr(self.ss, "seed_renderer_version", 1),
-                getattr(self.ss, "knowledge_tokens", None))
+                getattr(self.ss, "knowledge_tokens", None), _resume_hash(token))
+            self.ss.resume_tokens[self.ss.conversation_id] = token
             log.info("knowledge block", extra={"knowledge_tokens": getattr(self.ss, "knowledge_tokens", None)})
             self.ss.session_conversation_ids.append(self.ss.conversation_id)
         return self.ss.conversation_id
+
+    def restore(self, token):
+        """C06: reopen the chat whose token this browser presented after a refresh. False if none qualifies."""
+        if not config.RESUME_MINUTES or not isinstance(token, str) or not 0 < len(token) <= 64:
+            return False
+        cid = db.resumable_conversation(_resume_hash(token), config.RESUME_MINUTES)
+        if cid is None:
+            return False
+        self.load_conversation(cid)
+        self.ss.resume_tokens[cid] = token
+        if cid not in self.ss.session_conversation_ids:
+            self.ss.session_conversation_ids.append(cid)
+        return True
 
     def _prepare(self, user_input):
         """What the model (and the database) gets: capped and, with REDACT_STORED, PII-redacted."""

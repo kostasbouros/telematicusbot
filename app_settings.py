@@ -167,6 +167,9 @@ SETTINGS = {s.name: s for s in [
        10, 1_000_000),
     _s("HEALTH_STALE_HOURS", "Privacy & operations", "float", "24",
        "Health check: a provider with no successful call for this long reads stale.", 1, 720),
+    _s("RESUME_MINUTES", "Privacy & operations", "float", "120",
+       "A page refresh reopens the customer's chat if it was active within this many minutes; 0 = off.", 0, 1440,
+       warn="The link in the customer's address bar opens the chat for anyone who has it until then."),
     _s("STAFF_IDLE_MINUTES", "Privacy & operations", "float", "30", "Staff are signed out after this long without a click.",
        5, 480),
     # --- Locked: shown, never changed here

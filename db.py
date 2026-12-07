@@ -549,6 +549,16 @@ MIGRATIONS = [
     PRAGMA user_version = 23;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- C06: SHA-256 of the random token in the customer's address bar (?chat=), so a refresh reopens the chat.
+    -- The raw token is never stored; the integer id is never in the URL.
+    ALTER TABLE conversations ADD COLUMN resume_hash TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_conversations_resume ON conversations(resume_hash)
+        WHERE resume_hash IS NOT NULL;
+    PRAGMA user_version = 24;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
@@ -600,16 +610,28 @@ def init_db():
 
 def create_conversation(title="", lesson_ids=(), content_revision_ids=(), language="el", client_ip=None,
                         user_agent=None, disclosure_shown_at=None, publication_id=None, seed_renderer_version=1,
-                        knowledge_tokens=None):
+                        knowledge_tokens=None, resume_hash=None):
     """ChatBot always passes seed_renderer_version (prompts.SEED_RENDERER_VERSION); db cannot import prompts."""
     with connect(write=True) as conn:
         return conn.execute(
             "INSERT INTO conversations (title, lesson_ids, content_revision_ids, language, client_ip, user_agent, "
-            "disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens, resume_hash) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (title, json.dumps(list(lesson_ids)), json.dumps(list(content_revision_ids)), language, client_ip,
-             user_agent, disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens),
+             user_agent, disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens, resume_hash),
         ).lastrowid
+
+
+def resumable_conversation(resume_hash, minutes):
+    """C06: the open, not deleted chat with this token hash, active within `minutes`; else None."""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT c.id FROM conversations c WHERE c.resume_hash = ? AND c.deleted_at IS NULL "
+            "AND c.ended_at IS NULL AND COALESCE((SELECT MAX(m.created_at) FROM messages m "
+            "WHERE m.conversation_id = c.id), c.created_at) >= datetime('now', ?)",
+            (resume_hash, f"-{float(minutes)} minutes"),
+        ).fetchone()
+    return row["id"] if row else None
 
 
 def get_conversation(conversation_id):

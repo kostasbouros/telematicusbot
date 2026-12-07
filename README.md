@@ -268,7 +268,8 @@ seeded as approved). A key added to `i18n.TEXT["en"]` registers itself on the ne
   ```
 
   It listens on `http://127.0.0.1:5000`, the default `LIBRETRANSLATE_URL` (`off` in `.env` hides the button). It is in
-  `requirements.txt` (`libretranslate>=1.10`, large: it pulls in PyTorch); the app only talks to it over HTTP. A translation admin can
+  `requirements.txt` for Python 3.13+ only (`libretranslate>=1.10`, large). On 3.11/3.12 it needs NumPy < 2, which
+  breaks Streamlit, so there install it in its own venv. The app only talks to it over HTTP. A translation admin can
   machine-translate the missing or outdated lines in the current filter. The names Eva and Telematix and every emoji
   are sent as a glossary so they stay as written. The results are saved as *under review*,
   never approved, and lines that lost a placeholder or an emoji are left for a person. Only the English screen texts

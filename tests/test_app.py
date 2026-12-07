@@ -193,6 +193,39 @@ def test_widget_script_and_demo_page_are_served_from_static():
     assert 'src="eva-widget.js"' in (static / "demo.html").read_text(encoding="utf-8")
 
 
+def _a11y_script(at):
+    """The srcdoc of app._page_a11y's zero-height component frame."""
+    return next(e.proto.srcdoc for e in at.get("iframe") if "eva-live" in e.proto.srcdoc)
+
+
+def test_accessibility_page_language_reply_announcement_and_delete_name(monkeypatch):
+    """C05: A3 sets <html lang> from the toggle, A1 announces a new reply once with fixed i18n text (never the
+    model's words), A2 gives the icon-only delete button a name."""
+    _fake(monkeypatch, message(text("S")), message(text("Γεια σας!")))
+    at = AppTest.from_file(APP).run(timeout=30)
+    script = _a11y_script(at)
+    assert 'documentElement.lang = "el"' in script and 'const say = "";' in script
+
+    at.chat_input[0].set_value("Γεια").run(timeout=30)
+    assert not at.exception
+    script = _a11y_script(at)
+    assert f"const say = {json.dumps(TEXT['el']['replied'])};" in script and "Γεια σας" not in script
+    cid = at.session_state.conversation_id
+    assert at.sidebar.button(key=f"delete_{cid}").label == TEXT["el"]["delete"]
+
+    at.run(timeout=30)  # a later run with no new reply says nothing
+    assert 'const say = "";' in _a11y_script(at)
+
+
+def test_widget_teaser_is_a_button_and_phone_is_marked_required():
+    """C05: A7 the greeting is a real button, hidden from the Tab order when not shown; A8 phone says required."""
+    widget = (Path(APP).parent / "static" / "eva-widget.js").read_text(encoding="utf-8")
+    assert '<button class="msg" type="button">' in widget and 'role="status"' not in widget
+    assert "pointer-events:none;visibility:hidden" in widget
+    assert "#93C5FD" not in widget  # A5: the old 1.8:1 focus ring
+    assert "(υποχρεωτικό)" in TEXT["el"]["form_phone"] and "(required)" in TEXT["en"]["form_phone"]
+
+
 def test_a_model_outage_keeps_the_message_on_screen_and_offers_a_retry(monkeypatch):
     """O2/O5: when every model fails, the customer's words stay on screen (and stored), the degraded-mode text
     shows with an ai_unavailable ticket, and a Retry button re-runs the turn from SQLite without storing the

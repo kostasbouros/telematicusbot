@@ -13,7 +13,7 @@ TEXT = {
         # Support form + feedback form. [CONFIRM] Greek wording, docs/OPEN_ITEMS.md
         "form_title": "Αίτημα επικοινωνίας με συνάδελφο",
         "form_name": "Ονοματεπώνυμο (προαιρετικό)",
-        "form_phone": "Τηλέφωνο",
+        "form_phone": "Τηλέφωνο (υποχρεωτικό)",
         "form_plate": "Πινακίδα (προαιρετικό)",
         "form_time": "Ώρα επικοινωνίας (προαιρετικό)",
         "form_message": "Πώς μπορούμε να βοηθήσουμε; (προαιρετικό)",
@@ -57,6 +57,8 @@ TEXT = {
         "colleague": "Ένας συνάδελφος θα επικοινωνήσει μαζί σας.",
         "reply_feedback": "Τι ήταν σωστό ή λάθος; (προαιρετικό)",
         "typing": "Η Eva γράφει…",
+        "replied": "Η Eva απάντησε.",  # A1: screen-reader announcement only, never shown
+        "delete": "Αφαίρεση",  # A2: the delete button's name for screen readers (hidden visually)
         "unavailable": "Η Eva δεν είναι διαθέσιμη αυτή τη στιγμή. Δοκιμάστε ξανά σε λίγο.",
         # O2/O5. [CONFIRM] Greek wording: docs/OPEN_ITEMS.md
         "unavailable_saved": "Η Eva δεν μπόρεσε να απαντήσει αυτή τη στιγμή. Το μήνυμά σας έχει αποθηκευτεί: "
@@ -92,7 +94,7 @@ TEXT = {
         # Support form + feedback form. [CONFIRM] wording, docs/OPEN_ITEMS.md
         "form_title": "Request a call from a colleague",
         "form_name": "Full name (optional)",
-        "form_phone": "Phone",
+        "form_phone": "Phone (required)",
         "form_plate": "Plate (optional)",
         "form_time": "Best time to call (optional)",
         "form_message": "How can we help? (optional)",
@@ -132,6 +134,8 @@ TEXT = {
         "colleague": "A colleague will contact you.",
         "reply_feedback": "What was right or wrong? (optional)",
         "typing": "Eva is typing…",
+        "replied": "Eva replied.",  # A1: screen-reader announcement only, never shown
+        "delete": "Remove",  # A2: the delete button's name for screen readers (hidden visually)
         "unavailable": "Eva is unavailable right now. Please try again in a moment.",
         "unavailable_saved": "Eva couldn't answer right now. Your message is saved: try again, or ask to talk "
                              "to a person.",

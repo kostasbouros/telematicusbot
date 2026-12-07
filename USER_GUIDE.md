@@ -370,7 +370,8 @@ appears beside it. A click opens a chat panel with Eva's name and an "Online" st
            data-lang="el" data-color="#2563EB" data-position="right"></script>
    ```
 3. Options: `data-lang` (`el` or `en`), `data-color`, `data-position` (`right` or `left`), `data-teaser="off"`
-   to hide the greeting, `data-teaser-delay` (milliseconds).
+   to hide the greeting, `data-teaser-delay` (milliseconds). With a light `data-color` (for example yellow),
+   the button and header text switch to dark automatically, so they stay readable.
 
 Inside the panel the layout is compact. Chat history and the whole-chat rating are only on the full page (the
 panel's arrow button opens it).

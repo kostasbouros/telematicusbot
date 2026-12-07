@@ -123,6 +123,9 @@ punctuation and treats Greek and Latin lookalike letters as equal. Other redacti
 ## Customer chat
 - Greek/English toggle (one language at a time); `?lang=el|en` picks it on the first visit; `?widget=1` is the
   embedded-widget layout. A notice tells the customer they are talking to an AI (S1).
+- Accessibility (C05, WCAG 2.1 AA; audit in `docs/accessibility-audit.md`): `<html lang>` follows the toggle,
+  screen readers hear "Eva replied" when a reply arrives (fixed i18n text in a `role="status"` region, never the
+  model's words), icon-only buttons have names, form fields have 3:1 borders, and the phone field says it is required.
 - Sidebar lists only this browser session's chats; new chat and per-chat delete (soft delete).
 - Thumbs and an optional comment on each reply; **End chat** asks "was this solved?" and stores an outcome
   (for example `confirmed_resolved`, `escalated`) and a rating.

@@ -1,4 +1,5 @@
 """Streamlit UI. Generation goes through chatbot.ChatBot only."""
+import json
 import logging
 import re
 from datetime import datetime, timezone
@@ -6,6 +7,7 @@ from html import escape
 from itertools import chain
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 import app_settings
 import config
@@ -65,6 +67,15 @@ h1 {font-size: 1.5rem !important; font-weight: 700 !important; letter-spacing: -
     [data-testid="stChatMessage"]:has([aria-label="Chat message from assistant"]) {margin-right: 0;}
 }
 @media (prefers-reduced-motion: reduce) {* {transition: none !important;}}
+/* A4: form fields need a 3:1 boundary (#8A8A8A is 3.45:1 on white); the light card borders stay as they are. */
+[data-testid="stTextInputRootElement"], [data-testid="stTextAreaRootElement"], [data-testid="stChatInput"] > div {
+    border-color: #8A8A8A !important;}
+[data-testid="stTextInputRootElement"]:focus-within, [data-testid="stTextAreaRootElement"]:focus-within,
+[data-testid="stChatInput"] > div:focus-within {border-color: #D7141C !important;}  /* keep the focus state */
+/* A2: the delete button's text label is read by screen readers but hidden on screen (icon-only look). */
+[class*="st-key-delete_"] button p {position: absolute; width: 1px; height: 1px; overflow: hidden;
+                                    clip: rect(0 0 0 0); white-space: nowrap;}
+.st-key-a11y {position: absolute; height: 0; overflow: hidden;}  /* the zero-height script frame, _page_a11y */
 </style>
 """
 # Inside the website chat panel (static/eva-widget.js): the panel header already shows Eva's name and status.
@@ -155,6 +166,30 @@ def _change_language():
             db.set_conversation_language(ss.conversation_id, ss.lang)
 
 
+def _page_a11y(lang, message, nonce):
+    """A3: set the page's lang (Streamlit always serves lang="en"). A1: say `message` (fixed i18n text, never model
+    text) through a role="status" region kept in the page body, outside Streamlit's React tree. The component frame is
+    same-origin; `nonce` changes the frame so the script runs again for each new reply."""
+    script = """<script>/* %s */
+try {
+  const doc = window.parent.document;
+  doc.documentElement.lang = %s;
+  let live = doc.getElementById("eva-live");
+  if (!live) {
+    live = doc.createElement("div");
+    live.id = "eva-live";
+    live.setAttribute("role", "status");
+    live.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap";
+    doc.body.appendChild(live);
+  }
+  const say = %s;
+  if (say) { live.textContent = ""; setTimeout(() => { live.textContent = say; }, 150); }
+} catch (e) { /* not same-origin: nothing to do */ }
+</script>""" % (nonce, json.dumps(lang), json.dumps(message))
+    with st.container(key="a11y"):
+        components.html(script, height=0)
+
+
 def _with_typing_indicator(chunks, label):
     """Show 'typing' until the first words arrive (screening and thinking take a few seconds)."""
     with st.spinner(label):
@@ -192,6 +227,7 @@ if resume_token:
 elif "chat" in st.query_params:
     del st.query_params["chat"]
 t = TEXT[ss.lang]
+_page_a11y(ss.lang, t["replied"] if ss.pop("announce_reply", False) else "", len(ss.display))
 
 ss.lang_picker = ss.lang  # follows ss.lang when a reopened conversation restores its language
 if WIDGET:
@@ -242,7 +278,7 @@ with st.sidebar:
             if cid in mine:
                 bot.load_conversation(cid)
             st.rerun()
-        if delete_col.button("", icon=":material/delete:", key=f"delete_{cid}", type="tertiary",
+        if delete_col.button(t["delete"], icon=":material/delete:", key=f"delete_{cid}", type="tertiary",
                              help=t["delete_help"]):
             if cid in mine:
                 db.delete_conversation(cid)
@@ -351,6 +387,7 @@ def _stream_into(placeholder, chunks):
 
 
 if shown or retry:
+    ss.announce_reply = True  # A1: the run after this turn's rerun tells screen readers a reply arrived
     if shown:
         ss.display.append({"role": "user", "content": shown})
         with st.chat_message("user", avatar=AVATARS["user"]):
@@ -391,6 +428,7 @@ if shown or retry:
             # Failed before the message was stored (e.g. the database): undo the displayed user turn.
             if shown:
                 ss.display.pop()
+            ss.pop("announce_reply", None)  # no reply to announce; the error box is shown instead
             placeholder.error(t["unavailable"])
             st.stop()
     st.rerun()  # refresh the sidebar list, the handoff banner, the feedback widgets and the retry offer

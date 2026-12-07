@@ -7,7 +7,8 @@
  * Options (all optional, as data- attributes on the script tag):
  *   data-eva-url        Where Eva runs. Default: the host the script was loaded from.
  *   data-lang           "el" (default) or "en": the panel's text and Eva's starting language.
- *   data-color          Launcher and header colour. Default #2563EB.
+ *   data-color          Launcher and header colour. Default #2563EB. Text and icons turn dark when white
+ *                       would be below 4.5:1 contrast on it (WCAG AA).
  *   data-position       "right" (default) or "left".
  *   data-teaser         "on" (default) or "off": the greeting bubble beside the launcher.
  *   data-teaser-delay   Milliseconds before the greeting shows. Default 4000.
@@ -25,11 +26,22 @@
   var scriptOrigin = script && script.src ? new URL(script.src, location.href).origin : location.origin;
   var evaUrl = new URL(data.evaUrl || "/", scriptOrigin + "/");
   var lang = data.lang === "en" ? "en" : "el";
-  var color = /^#[0-9a-fA-F]{3,8}$/.test(data.color || "") ? data.color : "#2563EB";
+  var color = /^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(data.color || "") ? data.color : "#2563EB";
+  var fg = contrastWithWhite(color) >= 4.5 ? "#fff" : "#0F172A";  // A6: dark text on a light brand colour
   var side = data.position === "left" ? "left" : "right";
   var teaserOn = data.teaser !== "off";
   var teaserDelay = parseInt(data.teaserDelay, 10);
   if (isNaN(teaserDelay)) teaserDelay = 4000;
+
+  function contrastWithWhite(hex) {
+    var h = hex.slice(1);
+    if (h.length < 6) h = h.replace(/./g, "$&$&");
+    var lum = [0, 2, 4].map(function (i) {
+      var c = parseInt(h.substr(i, 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    return 1.05 / (0.2126 * lum[0] + 0.7152 * lum[1] + 0.0722 * lum[2] + 0.05);
+  }
 
   var TEXT = {
     el: {
@@ -56,26 +68,29 @@
   };
 
   var CSS = [
-    ":host{all:initial;--eva-color:" + color + ";font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans',sans-serif}",
+    ":host{all:initial;--eva-color:" + color + ";--eva-fg:" + fg + ";font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans',sans-serif}",
     "*{box-sizing:border-box}",
     ".launcher{position:fixed;bottom:20px;" + side + ":20px;width:60px;height:60px;border-radius:50%;border:0;cursor:pointer;",
-    "background:var(--eva-color);color:#fff;box-shadow:0 8px 24px rgba(15,23,42,.25);display:grid;place-items:center;",
+    "background:var(--eva-color);color:var(--eva-fg);box-shadow:0 8px 24px rgba(15,23,42,.25);display:grid;place-items:center;",
     "z-index:2147483000;transition:transform .2s ease,box-shadow .2s ease}",
     ".launcher:hover{transform:scale(1.06);box-shadow:0 10px 28px rgba(15,23,42,.3)}",
-    ".launcher:focus-visible,.icon-btn:focus-visible,.teaser:focus-visible{outline:3px solid #93C5FD;outline-offset:3px}",
+    ".launcher:focus-visible,.teaser button:focus-visible{outline:3px solid #1E293B;outline-offset:2px;box-shadow:0 0 0 7px #fff}",
+    ".icon-btn:focus-visible{outline:3px solid var(--eva-fg);outline-offset:-3px}",
     ".launcher svg{width:28px;height:28px;transition:transform .2s ease}",
     ".launcher .i-close{display:none}.open .launcher .i-chat{display:none}.open .launcher .i-close{display:block}",
     ".open .launcher svg{transform:rotate(90deg)}",
     ".teaser{position:fixed;bottom:92px;" + side + ":20px;max-width:280px;background:#fff;color:#0F172A;border-radius:16px;",
     "padding:14px 36px 14px 14px;box-shadow:0 10px 30px rgba(15,23,42,.18);font-size:14px;line-height:1.45;",
     "z-index:2147483000;cursor:pointer;display:flex;gap:10px;align-items:flex-start;opacity:0;transform:translateY(8px);",
-    "pointer-events:none;transition:opacity .25s ease,transform .25s ease;border:1px solid #E2E8F0}",
-    ".teaser.show{opacity:1;transform:none;pointer-events:auto}",
+    "pointer-events:none;visibility:hidden;transition:opacity .25s ease,transform .25s ease,visibility 0s linear .25s;",
+    "border:1px solid #E2E8F0}",
+    ".teaser.show{opacity:1;transform:none;pointer-events:auto;visibility:visible;transition:opacity .25s ease,transform .25s ease}",
+    ".teaser .msg{border:0;background:none;padding:0;margin:0;font:inherit;color:inherit;text-align:left;cursor:pointer}",
     ".teaser .x{position:absolute;top:6px;right:6px;width:24px;height:24px;border:0;background:transparent;color:#64748B;",
     "cursor:pointer;border-radius:50%;display:grid;place-items:center}.teaser .x:hover{background:#F1F5F9}",
     ".teaser .x svg{width:14px;height:14px}",
-    ".avatar{flex:none;width:36px;height:36px;border-radius:50%;background:var(--eva-color);color:#fff;display:grid;",
-    "place-items:center;position:relative}.avatar svg{width:20px;height:20px}",
+    ".avatar{flex:none;width:36px;height:36px;border-radius:50%;background:var(--eva-color);display:grid;",
+    "place-items:center;position:relative;color:var(--eva-fg)}.avatar svg{width:20px;height:20px}",
     ".avatar .dot{position:absolute;right:-1px;bottom:-1px;width:11px;height:11px;border-radius:50%;background:#22C55E;",
     "border:2px solid #fff}",
     ".panel{position:fixed;bottom:92px;" + side + ":20px;width:400px;height:min(660px,calc(100vh - 112px));background:#F8FAFC;",
@@ -83,11 +98,11 @@
     "flex-direction:column;opacity:0;transform:translateY(12px) scale(.98);transform-origin:bottom " + side + ";",
     "pointer-events:none;visibility:hidden;transition:opacity .2s ease,transform .2s ease,visibility 0s linear .2s}",
     ".open .panel{opacity:1;transform:none;pointer-events:auto;visibility:visible;transition:opacity .2s ease,transform .2s ease}",
-    ".header{background:var(--eva-color);color:#fff;padding:14px 12px 14px 16px;display:flex;align-items:center;gap:12px}",
+    ".header{background:var(--eva-color);color:var(--eva-fg);padding:14px 12px 14px 16px;display:flex;align-items:center;gap:12px}",
     ".header .avatar{background:rgba(255,255,255,.18);width:40px;height:40px}.header .avatar .dot{border-color:var(--eva-color)}",
     ".who{flex:1;min-width:0}.who b{display:block;font-size:16px;font-weight:700;letter-spacing:-.01em}",
     ".who span{display:block;font-size:12.5px;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-    ".icon-btn{width:34px;height:34px;border:0;border-radius:10px;background:transparent;color:#fff;cursor:pointer;",
+    ".icon-btn{width:34px;height:34px;border:0;border-radius:10px;background:transparent;color:var(--eva-fg);cursor:pointer;",
     "display:grid;place-items:center}.icon-btn:hover{background:rgba(255,255,255,.16)}.icon-btn svg{width:18px;height:18px}",
     ".body{flex:1;position:relative;background:#F8FAFC}",
     ".body iframe{position:absolute;inset:0;width:100%;height:100%;border:0}",
@@ -106,8 +121,9 @@
   root.innerHTML =
     "<style>" + CSS + "</style>" +
     '<div class="wrap">' +
-    '<div class="teaser" role="status" tabindex="0" aria-label="' + TEXT.open + '">' +
-    '<div class="avatar">' + ICONS.agent + '<span class="dot"></span></div><div class="msg">' + TEXT.teaser + "</div>" +
+    '<div class="teaser">' +
+    '<div class="avatar">' + ICONS.agent + '<span class="dot"></span></div>' +
+    '<button class="msg" type="button">' + TEXT.teaser + "</button>" +
     '<button class="x" type="button" aria-label="' + TEXT.dismiss + '">' + ICONS.close + "</button></div>" +
     '<section class="panel" role="dialog" aria-label="' + TEXT.title + '" aria-hidden="true">' +
     '<header class="header"><div class="avatar">' + ICONS.agent + '<span class="dot"></span></div>' +
@@ -179,9 +195,6 @@
   teaser.addEventListener("click", function (event) {
     if (event.target.closest(".x")) { event.stopPropagation(); hideTeaser(true); return; }
     setOpen(true);
-  });
-  teaser.addEventListener("keydown", function (event) {
-    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setOpen(true); }
   });
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape" && wrap.classList.contains("open")) setOpen(false);

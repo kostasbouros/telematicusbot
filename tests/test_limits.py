@@ -9,7 +9,7 @@ import pytest
 import config
 import db
 import limits
-from chatbot import TOOL_LIMIT_REPLY, ChatBot
+from chatbot import ChatBot
 from fakes import FakeClient, message, session, text, tool_use
 from i18n import TEXT
 
@@ -140,7 +140,7 @@ def test_a_model_that_repeats_the_same_tool_call_is_stopped_by_the_guard():
     ss = session()
     reply = ChatBot(ss, client).process_user_input("open a ticket")
     assert len(client.calls) == 2  # the repeat is not run and the model is not called again
-    assert reply == TOOL_LIMIT_REPLY[ss.lang]
+    assert reply == TEXT[ss.lang]["tool_limit_reply"]
     audit = db.list_tool_calls(ss.conversation_id)
     # The first call is rejected (no phone); the model sends it again unchanged: the classic loop.
     assert [a["status"] for a in audit] == ["invalid", "loop_guard"]
@@ -154,7 +154,7 @@ def test_a_model_that_repeats_the_same_tool_call_is_stopped_by_the_guard():
     results = [b["tool_use_id"] for r in rows if isinstance(r["content"], list) for b in r["content"]
                if b["type"] == "tool_result"]
     assert uses == results == ["toolu_0"]
-    assert rows[-1]["content"] == [{"type": "text", "text": TOOL_LIMIT_REPLY[ss.lang]}]
+    assert rows[-1]["content"] == [{"type": "text", "text": TEXT[ss.lang]["tool_limit_reply"]}]
 
 
 def test_the_guard_counts_per_turn_and_by_arguments(monkeypatch):

@@ -1,9 +1,10 @@
 # CLAUDE.md
 - Run: `streamlit run app.py` | Tests: `pytest -q` (Anthropic client always mocked) | Eval estimate: `python evals/run_evals.py` (free) | Live evals: `--yes` (costs money; ask first)
 - Python 3.11+. Deps pinned with minimums in requirements.txt (google-genai, ollama, pypdf, python-docx approved
-  2026-12-05). No new deps without asking. Tests mock every model client; conftest pins config.MODELS.
+  2026-12-05; libretranslate 2026-12-08, a separate local server, never imported). No new deps without asking. Tests mock every model client; conftest pins config.MODELS.
 - Prompt architecture (from Anthropic's customer support guide): system prompt = short IDENTITY only
-  (prompts.identity(lang): the chat's one language, Greek or English, picked by the customer's toggle).
+  (prompts.identity(lang): the chat's one language, picked by the customer's toggle: Greek, English, or a language
+  staff enabled on pages/translations.py, whose ui_languages.name_en goes into the prompt; el/en never read the DB).
   All knowledge, examples and guardrails are staff-managed content in SQLite (content_categories / content_items /
   append-only content_revisions), edited in pages/admin.py. prompts.seed_messages(content, lessons) renders it as the
   FIRST USER TURN followed by an assistant "Understood". knowledge/*.md are only the first-run defaults
@@ -40,7 +41,9 @@
 - The seed turn (knowledge + "Understood") is NOT stored. Rebuild it on load from the content revision ids and
   lesson ids frozen on the conversation, so a resumed chat gets a byte-identical seed.
 - The customer's sidebar history lists only ss.session_conversation_ids (this browser session), never all chats.
-- Customer-facing UI text lives in i18n.py, one language at a time; never show Greek and English side by side.
+- Customer-facing UI text: i18n.texts(lang), one language at a time. i18n.TEXT is only the first-run defaults; live text
+  is the newest approved ui_translations row (append-only, approved is final), else English per line (decided
+  2026-12-07). Rights live in i18n (can_translate / can_review), not in pages. Staff text is escaped before any HTML.
 - Customer text is redacted (guardrails.redact_pii, REDACT_STORED) BEFORE the model sees it. Stored history
   must equal what was sent, thinking blocks included, and stays append-only: never edit or filter an earlier
   message (replayed thinking blocks are bound to the exact prior history). Filter only what is displayed.

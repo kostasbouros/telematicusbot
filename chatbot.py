@@ -30,23 +30,14 @@ import tools
 from guardrails import (ECHOED, _norm, filter_competitors, handoff_category, is_unresolved, known_tokens, output_flags,
                         parse_safety_keywords, redact_pii, safety_category, screen_input, source_ids,
                         strip_confirm_stream, strip_markers, ungrounded_figures, unmask)
-from i18n import TEXT
-from prompts import (LANGUAGES, PROTECTED_CATEGORIES, SEED_RENDERER_VERSION, business_hours_line, identity,
+import i18n
+from prompts import (PROTECTED_CATEGORIES, SEED_RENDERER_VERSION, business_hours_line, identity,
                      knowledge_tokens, safety_keywords, seed_messages, seed_text)
 
 NO_SOURCE = "no source cited"  # K4: grounding flag for a v2+ reply that named no knowledge entry
 # Lets the API drop (not reject) a replayed thinking block whose history changed, e.g. after a
 # knowledge edit or MAX_HISTORY trimming; the turn then runs without that reasoning.
 BINDING_BETA = "thinking-binding-controls-2026-08-01"
-# Shown in the conversation's language only (the customer picks Greek or English).
-FALLBACK_REPLY = {
-    "el": "Συγγνώμη, δεν μπορώ να βοηθήσω με αυτό εδώ. Μπορώ να καταχωρήσω ένα αίτημα για να σας καλέσει συνάδελφος.",
-    "en": "Sorry, I can't help with that here. I can open a request so a colleague calls you back.",
-}
-TOOL_LIMIT_REPLY = {
-    "el": "Συγγνώμη, δεν μπόρεσα να ολοκληρώσω το αίτημα. Δοκιμάστε ξανά ή ζητήστε να σας καλέσει συνάδελφος.",
-    "en": "Sorry, I couldn't finish that request. Please try again or ask for a colleague to call you.",
-}
 
 
 # C2: after this many unresolved turns in a row a ticket is created; one turn earlier the UI offers a person.
@@ -200,8 +191,8 @@ class ChatBot:
         self._title = ""
         self._tool_failed = False  # a tool raised during this turn (a C2 handoff trigger)
         self._turn_start = 0  # index in ss.messages where this turn's customer message sits (C4 confirmation)
-        if getattr(self.ss, "lang", None) not in LANGUAGES:
-            self.ss.lang = LANGUAGES[0]
+        if getattr(self.ss, "lang", None) not in i18n.languages():
+            self.ss.lang = i18n.DEFAULT_LANGUAGE
         if not hasattr(self.ss, "session_conversation_ids"):  # the sidebar history: this session's chats only
             self.ss.session_conversation_ids = []
         if not hasattr(self.ss, "resume_tokens"):  # C06: cid -> the raw ?chat= token, this browser session only
@@ -254,15 +245,16 @@ class ChatBot:
         # Real values from an earlier session are gone; reserve their tokens so new numbers never collide.
         self.ss.pii = dict.fromkeys(known_tokens(json.dumps([r["content"] for r in rows])))
         self.ss.display = []
+        t = i18n.texts(conversation["language"])
         for r in rows:
             text = _text_of(r["content"])
             if r["role"] == "user" and _has_image(r["content"]):  # C08: a marker, never the image itself
-                text = " ".join(filter(None, [text, TEXT.get(conversation["language"], TEXT["el"])["image_attached"]]))
+                text = " ".join(filter(None, [text, t["image_attached"]]))
             if r["role"] == "user" and _is_plain_user(r) and text:
                 self.ss.display.append({"role": "user", "content": text})
             elif r["role"] == "assistant" and text:
                 # S3: a withheld reply stays withheld on reload; the stored text is unchanged.
-                shown = FALLBACK_REPLY.get(conversation["language"], FALLBACK_REPLY["el"]) if r["output_flags"] \
+                shown = t["fallback_reply"] if r["output_flags"] \
                     else self._display(text)
                 partial = r["status"] == "partial"  # O2: shown with a "reply interrupted" note, no feedback widget
                 self.ss.display.append({"role": "assistant", "content": shown,
@@ -271,7 +263,8 @@ class ChatBot:
                                        | ({"staff": True} if r["staff"] else {}))
         self.ss.staff_seen = max((r["id"] for r in rows if r["staff"]), default=0)
         self.ss.conversation_id = conversation_id
-        self.ss.lang = conversation["language"] if conversation["language"] in LANGUAGES else LANGUAGES[0]
+        enabled = i18n.languages()
+        self.ss.lang = conversation["language"] if conversation["language"] in enabled else i18n.DEFAULT_LANGUAGE
         tickets = db.list_tickets(conversation_id)
         self.ss.handoff_ticket = tickets[0]["id"] if tickets else None
         self.ss.handoff_urgency = tickets[0]["urgency"] if tickets else None
@@ -388,7 +381,7 @@ class ChatBot:
         if category is None:
             return None
         text = self._prepare(user_input)
-        reply = TEXT[self.ss.lang][_SAFETY_REPLY.get(category, "safety_reply")]
+        reply = self._t()[_SAFETY_REPLY.get(category, "safety_reply")]
         turn = [{"role": "user", "content": text}, {"role": "assistant", "content": [{"type": "text", "text": reply}]}]
         self.ss.messages.extend(turn)
         self._save(text, turn, safety_category=category)
@@ -404,11 +397,11 @@ class ChatBot:
           to a model) and one ticket per chat is opened, so a person answers instead.
         - "conversation_cap": this chat's hard cap is reached. Stored as a hidden turn; the person button stays."""
         if not limits.admit(self.ss.session_key, getattr(self.ss, "client_ip", None), now):
-            reason, reply = "rate_limited", TEXT[self.ss.lang]["rate_limited"]
+            reason, reply = "rate_limited", self._t()["rate_limited"]
         elif limits.budget_state()["level"] == limits.DEGRADED:
             reason, reply = "degraded", self._degraded_text()
         elif limits.conversation_level(self.ss.conversation_id) == "hard":
-            reason, reply = "conversation_cap", TEXT[self.ss.lang]["conversation_cap"]
+            reason, reply = "conversation_cap", self._t()["conversation_cap"]
         else:
             return None
         log.info("turn_refused_%s", reason)  # no text, no ids beyond the logger's request id
@@ -419,10 +412,14 @@ class ChatBot:
         self.last_reply, self.last_model, self.last_message_id = reply, None, None
         return reason
 
+    def _t(self):
+        """The customer screen's texts in this chat's language (approved only, English for the rest)."""
+        return i18n.texts(self.ss.lang)
+
     def _degraded_text(self):
         """Static degraded-mode reply: fixed text plus the staff-managed hours and contact line (hidden if unconfirmed)."""
         hours = business_hours_line(self.ss.lang)
-        return TEXT[self.ss.lang]["degraded"] + (f"\n\n{hours}" if hours else "")
+        return self._t()["degraded"] + (f"\n\n{hours}" if hours else "")
 
     # --- usage audit ------------------------------------------------------------------------
 
@@ -664,7 +661,7 @@ class ChatBot:
             withheld = self._withheld(partial, protected)
             self._save(self._title, [{"role": "assistant", "content": [{"type": "text", "text": partial}]}],
                        model=self.last_model, output_flags=withheld, status="partial")
-            self.last_reply = FALLBACK_REPLY[self.ss.lang] if withheld else self._display(partial)
+            self.last_reply = self._t()["fallback_reply"] if withheld else self._display(partial)
         tool_ran = self._stored > start + 1
         self.ss.retry_pending = {"model": self.last_model if tool_ran else None, "tier": self._tier}
         self._flush_usage(self.ss.conversation_id, self.last_message_id)
@@ -685,7 +682,7 @@ class ChatBot:
                 message["content"] = [b if isinstance(b, dict) else _block_dict(b) for b in message["content"]]
         reply = "\n\n".join(_text_of(m["content"]) for m in turn if m["role"] == "assistant").strip()
         withheld = self._withheld(reply, protected)
-        self.last_reply = FALLBACK_REPLY[self.ss.lang] if withheld else self._display(reply)
+        self.last_reply = self._t()["fallback_reply"] if withheld else self._display(reply)
         # C3: figures with no source are flagged next to the message for staff review; the stored text is unchanged.
         tool_results = [b["content"] for m in turn if isinstance(m["content"], list) for b in m["content"]
                         if isinstance(b, dict) and b.get("type") == "tool_result"]
@@ -724,7 +721,7 @@ class ChatBot:
 
     def _is_fallback(self, reply):
         """Eva said it does not know, or the reply is the fixed fallback or tool-limit text (C2 and V2)."""
-        return is_unresolved(reply) or any(r[self.ss.lang] in reply for r in (FALLBACK_REPLY, TOOL_LIMIT_REPLY))
+        return is_unresolved(reply) or any(self._t()[k] in reply for k in ("fallback_reply", "tool_limit_reply"))
 
     def request_human(self, trigger, category=None, urgency="high", words=None, contact=None):
         """Open an escalation ticket for a person, without any model call: the "Talk to a person" button, the
@@ -738,7 +735,7 @@ class ChatBot:
         words = [_text_of(m["content"]) for m in history if _is_plain_user(m) and _text_of(m["content"])] + (words or [])
         blocks = [(m["role"], b) for m in history if isinstance(m["content"], list) for b in m["content"]]
         category = category or (handoff_category(words[-1]) if words else None)
-        cid = self._conversation_id(words[-1] if words else TEXT[self.ss.lang]["talk_to_person"])
+        cid = self._conversation_id(words[-1] if words else self._t()["talk_to_person"])
         payload = {
             "trigger": trigger, "category": category or "general", "language": self.ss.lang,
             "session_conversation_ids": list(self.ss.session_conversation_ids),  # no login: the session is the id
@@ -818,9 +815,9 @@ class ChatBot:
                 continue
             texts = [b for b in final.content if b.type == "text"]
             if final.stop_reason == "tool_use":
-                content, extra = [], TOOL_LIMIT_REPLY[self.ss.lang]
+                content, extra = [], self._t()["tool_limit_reply"]
             elif final.stop_reason == "refusal" or not texts:
-                content, extra = texts, FALLBACK_REPLY[self.ss.lang]
+                content, extra = texts, self._t()["fallback_reply"]
             else:  # keep thinking + text; drop a tool_use cut off by max_tokens (it has no result)
                 content, extra = [b for b in final.content if b.type != "tool_use"], None
             if extra:

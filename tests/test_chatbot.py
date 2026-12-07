@@ -5,7 +5,8 @@ import pytest
 
 import config
 import db
-from chatbot import BINDING_BETA, TOOL_LIMIT_REPLY, ChatBot, PartialReply, ReplyFailed
+from chatbot import BINDING_BETA, ChatBot, PartialReply, ReplyFailed
+from i18n import TEXT
 from fakes import FakeClient, default_seed, message, session, text, thinking, tool_use
 from prompts import identity
 
@@ -215,8 +216,8 @@ def test_tool_round_limit(monkeypatch):
     ss = session()
     reply = ChatBot(ss, client).process_user_input("loop forever")
     assert len(client.calls) == 3
-    assert reply == TOOL_LIMIT_REPLY["el"]
-    assert ss.messages[-1] == {"role": "assistant", "content": [{"type": "text", "text": TOOL_LIMIT_REPLY["el"]}]}
+    assert reply == TEXT["el"]["tool_limit_reply"]
+    assert ss.messages[-1] == {"role": "assistant", "content": [{"type": "text", "text": TEXT["el"]["tool_limit_reply"]}]}
 
 
 def test_api_error_keeps_the_customer_message_and_offers_a_retry():

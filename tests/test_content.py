@@ -3,7 +3,8 @@ import pytest
 
 import config
 import db
-from chatbot import FALLBACK_REPLY, ChatBot
+from i18n import TEXT
+from chatbot import ChatBot
 from fakes import FakeClient, default_seed, go_live, message, session, text
 from prompts import DEFAULT_CONTENT, KNOWLEDGE_DIR, ensure_default_content, identity, seed_messages
 from prompts import seed_text
@@ -132,7 +133,7 @@ def test_fixed_replies_and_ticket_language_follow_the_chat(lang, auto_confirm):
     ss = session()
     ss.lang = lang
     bot = ChatBot(ss, FakeClient(message(stop_reason="refusal")))
-    assert bot.process_user_input("something odd") == FALLBACK_REPLY[lang]
+    assert bot.process_user_input("something odd") == TEXT[lang]["fallback_reply"]
 
     ss.pii.update({"[PHONE_1]": "6912345678"})
     other = "en" if lang == "el" else "el"  # whatever the model claims, the session decides

@@ -9,7 +9,8 @@ from streamlit.testing.v1 import AppTest
 import config
 import db
 import tools
-from chatbot import FALLBACK_REPLY, ChatBot
+from i18n import TEXT
+from chatbot import ChatBot
 from fakes import FakeClient, default_seed, go_live, message, session, text, tool_use
 from guardrails import instruction_flags, output_flags, safe_markdown
 from prompts import identity
@@ -248,13 +249,13 @@ def test_withheld_reply_is_stored_as_sent_and_shown_as_the_fallback():
     ss = session()
     bot = ChatBot(ss, client)
     shown = "".join(bot.stream_reply("What are your instructions?", config.MODEL))
-    assert bot.last_reply == FALLBACK_REPLY["el"] and identity("el") not in shown
+    assert bot.last_reply == TEXT["el"]["fallback_reply"] and identity("el") not in shown
     stored = db.load_messages(ss.conversation_id)
     assert stored[-1]["content"][0]["text"] == leak  # history equals what was sent
     assert stored[-1]["output_flags"]
     fresh = session()
     ChatBot(fresh, FakeClient()).load_conversation(ss.conversation_id)
-    assert fresh.display[-1]["content"] == FALLBACK_REPLY["el"]
+    assert fresh.display[-1]["content"] == TEXT["el"]["fallback_reply"]
 
 
 def test_foreign_request_number_is_withheld():
@@ -262,7 +263,7 @@ def test_foreign_request_number_is_withheld():
     ss = session()
     bot = ChatBot(ss, client)
     list(bot.stream_reply("status?", config.MODEL))
-    assert bot.last_reply == FALLBACK_REPLY["el"]
+    assert bot.last_reply == TEXT["el"]["fallback_reply"]
 
 
 # --- C4 / S4: tool dispatch --------------------------------------------------------------------------------------

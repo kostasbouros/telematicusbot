@@ -1,6 +1,21 @@
-"""Customer-facing text. The customer picks one language; nothing is shown in both."""
+"""Customer-facing text. The customer picks one language; nothing is shown in both.
 
-LANGUAGE_LABELS = {"el": "Ελληνικά", "en": "English"}
+TEXT and SUGGESTIONS are only the first-run defaults (like knowledge/*.md): ensure_default_ui_text() registers each key
+in the database, approved. Staff translate on pages/translations.py; texts(lang) shows approved text only and falls
+back to English line by line. A new key added here becomes translatable on the next start.
+"""
+import re
+
+import config
+import db
+import machine_translate
+
+DEFAULT_LANGUAGE = "el"
+STATUSES = ("pending", "under_review", "approved")
+_PLACEHOLDER = re.compile(r"\{(\w*)\}")
+_CODE = re.compile(r"[a-z]{2,3}")  # ISO 639-1/-2, also the page's lang attribute (A3)
+_NAME_EN = re.compile(r"[A-Za-z][A-Za-z ]{1,29}")  # goes into the system prompt: letters and spaces only
+_FIXED = ("el", "en")  # the default and the base language are never switched off
 
 TEXT = {
     "el": {
@@ -89,6 +104,10 @@ TEXT = {
                             "συνάδελφος έχει ενημερωθεί."),
         "abuse_reply": ("Θέλω να σας βοηθήσω, αλλά δεν μπορώ να συνεχίσω με προσβλητική γλώσσα. Ένας συνάδελφος "
                         "θα επικοινωνήσει μαζί σας για το θέμα σας."),
+        "fallback_reply": ("Συγγνώμη, δεν μπορώ να βοηθήσω με αυτό εδώ. Μπορώ να καταχωρήσω ένα αίτημα για να σας "
+                           "καλέσει συνάδελφος."),
+        "tool_limit_reply": ("Συγγνώμη, δεν μπόρεσα να ολοκληρώσω το αίτημα. Δοκιμάστε ξανά ή ζητήστε να σας καλέσει "
+                             "συνάδελφος."),
     },
     "en": {
         "subtitle": "Telematix · AI assistant, not a person",
@@ -165,6 +184,8 @@ TEXT = {
                             "talk anonymously to the suicide prevention line on 1018. A colleague has been told."),
         "abuse_reply": ("I want to help, but I can't continue with abusive language. A colleague will contact you "
                         "about your issue."),
+        "fallback_reply": "Sorry, I can't help with that here. I can open a request so a colleague calls you back.",
+        "tool_limit_reply": "Sorry, I couldn't finish that request. Please try again or ask for a colleague to call you.",
     },
 }
 
@@ -183,3 +204,132 @@ SUGGESTIONS = {
         (":material/support_agent:", "I'd like to talk to a person"),
     ],
 }
+SUGGESTION_ICONS = [icon for icon, _ in SUGGESTIONS["en"]]
+
+
+def defaults():
+    """{key: {lang: text}}: the code's texts. Suggestions become keys suggest_1..4 (their icons stay in code)."""
+    out = {key: {lang: TEXT[lang][key] for lang in TEXT if key in TEXT[lang]} for key in TEXT["en"]}
+    for i in range(len(SUGGESTIONS["en"])):
+        out[f"suggest_{i + 1}"] = {lang: SUGGESTIONS[lang][i][1] for lang in SUGGESTIONS}
+    return out
+
+
+def ensure_default_ui_text():
+    db.ensure_ui_strings(defaults())
+
+
+def texts(lang):
+    """Every key in `lang`: its approved text, else approved English, else the code's English.
+    shortcut: two small SELECTs per call, cache by a version number if it ever shows in profiling."""
+    t = {key: by_lang["en"] for key, by_lang in defaults().items()}
+    t.update(db.ui_text("en"))
+    if lang != "en":
+        t.update(db.ui_text(lang))
+    return t
+
+
+def languages():
+    """Codes customers may pick, default first."""
+    return [row["code"] for row in db.ui_languages(enabled_only=True)]
+
+
+def labels():
+    return {row["code"]: row["label"] for row in db.ui_languages()}
+
+
+def placeholders(text):
+    return set(_PLACEHOLDER.findall(text))
+
+
+# --- staff actions (pages/translations.py). Rights are checked here, so no page can skip them. -------------------
+
+def can_review(actor):
+    """Translation admins and settings admins: approve, edit English, manage languages, pre-translate."""
+    return bool(actor) and actor.lower() in config.STAFF_TRANSLATION_ADMINS | config.STAFF_ADMINS
+
+
+def can_translate(actor):
+    return can_review(actor) or (bool(actor) and actor.lower() in config.STAFF_TRANSLATORS)
+
+
+def _require(allowed, message):
+    if not allowed:
+        raise PermissionError(message)
+
+
+def save(key, lang, text, actor, status="pending"):
+    """A new revision of one line. Its {placeholders} must equal the live English ones (code fills them in)."""
+    _require(can_translate(actor), "Only translators can save translations.")
+    _require(lang != "en" or can_review(actor), "Only a translation admin edits the English text.")
+    english = texts("en").get(key)
+    text = (text or "").strip()
+    if english is None:
+        raise ValueError(f"Unknown text key “{key}”.")
+    if not text:
+        raise ValueError("Write the text first.")
+    if placeholders(text) != placeholders(english):
+        keep = ", ".join("{" + p + "}" for p in sorted(placeholders(english))) or "none"
+        raise ValueError(f"Keep the placeholders exactly as in English ({keep}): the screen fills them in.")
+    return db.add_ui_translation(key, lang, text, actor.lower(), status)
+
+
+def set_status(revision_id, status, actor):
+    """pending -> under_review (its author or an admin); pending/under_review -> approved, under_review -> pending
+    (admins). Admins may approve their own lines (decided 2026-12-07)."""
+    rev = db.ui_translation(revision_id)
+    if rev is None or status not in STATUSES:
+        raise ValueError("Pick a saved line and a valid status.")
+    move = (rev["status"], status)
+    if move == ("pending", "under_review"):
+        _require(can_review(actor) or (can_translate(actor) and rev["actor"] == actor.lower()),
+                 "Only the line's translator or a translation admin can send it for review.")
+    elif move in (("pending", "approved"), ("under_review", "approved"), ("under_review", "pending")):
+        _require(can_review(actor), "Only a translation admin can approve or send back a line.")
+    else:
+        raise ValueError(f"A line that is {rev['status'].replace('_', ' ')} cannot become {status.replace('_', ' ')}.")
+    db.set_ui_translation_status(revision_id, status, actor.lower())
+
+
+def add_language(code, label, name_en, actor):
+    _require(can_review(actor), "Only a translation admin adds languages.")
+    code, label, name_en = (code or "").strip().lower(), (label or "").strip(), (name_en or "").strip()
+    if not _CODE.fullmatch(code):
+        raise ValueError(f"Use the 2- or 3-letter ISO 639 code, e.g. de for German; you typed “{code}”.")
+    if not label or len(label) > 30 or set(label) & set("<>&\"'"):
+        raise ValueError("Write the language's own name (at most 30 characters), e.g. Deutsch.")
+    if not _NAME_EN.fullmatch(name_en):
+        raise ValueError("Write the English name in letters only, e.g. German. Eva is told to reply in it.")
+    db.add_ui_language(code, label, name_en, actor.lower())
+
+
+def set_language_enabled(code, enabled, actor):
+    _require(can_review(actor), "Only a translation admin switches languages on or off.")
+    if code in _FIXED and not enabled:
+        raise ValueError("Greek (the default) and English (the base text) always stay on.")
+    db.set_ui_language_enabled(code, enabled)
+
+
+def pretranslate(lang, keys, actor):
+    """Machine-translate the missing or outdated lines among `keys` into `lang` as under_review revisions.
+    Lines with an open (pending/under review) revision are skipped; a line that lost a {placeholder} or an emoji is
+    left for a person. Returns (added, rejected keys)."""
+    _require(can_review(actor), "Only a translation admin can pre-translate.")
+    if lang == "en":
+        raise ValueError("English is the base text: pick another language.")
+    rows = {r["key"]: r for r in db.ui_translation_rows(lang)}
+    todo = [k for k in keys if k in rows and (rows[k]["status"] == "missing" or
+                                              (rows[k]["outdated"] and rows[k]["status"] == "approved"))]
+    added, rejected = 0, []
+    for start in range(0, len(todo), machine_translate.BATCH):
+        batch = todo[start:start + machine_translate.BATCH]
+        out = machine_translate.translate([rows[k]["english"] for k in batch], lang)  # raises: nothing of it added
+        for key, text in zip(batch, out):
+            text = text.strip()
+            english = rows[key]["english"]
+            if text and placeholders(text) == placeholders(english) and                     machine_translate.emoji(text) == machine_translate.emoji(english):
+                db.add_ui_translation(key, lang, text, f"mt:libretranslate for {actor.lower()}", "under_review")
+                added += 1
+            else:
+                rejected.append(key)
+    return added, rejected

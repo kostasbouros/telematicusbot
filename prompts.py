@@ -15,15 +15,14 @@ KNOWLEDGE_DIR = Path(__file__).parent / "knowledge"
 # renderer: each conversation freezes the version it started with (conversations.seed_renderer_version), and eval
 # runs record it (V1). [CONFIRM] docs/OPEN_ITEMS.md: owner.
 SEED_RENDERER_VERSION = 3
-LANGUAGES = ("el", "en")
 
 _IDENTITY = (
     "You are Eva, the virtual support assistant of a vehicle telematics company. You help customers with "
     "their tracking devices, the tracking platform and app, alerts, installations, and account or billing "
     "requests, and you open support requests for a person to follow up. "
 )
-_REPLY_IN = {"el": "Always reply in Greek only, whatever language the customer writes in.",
-             "en": "Always reply in English only, whatever language the customer writes in."}
+_REPLY_IN = "Always reply in {} only, whatever language the customer writes in."
+_BUILT_IN = {"el": "Greek", "en": "English"}  # no database read: el/en stay byte-identical (caches, eval hashes)
 
 BUSINESS_HOURS = "Business hours"  # the item the handoff banner reads (business_hours_line)
 SAFETY_KEYWORDS = "Safety keywords"  # C1 pre-check list: read by code, never rendered into the seed
@@ -50,7 +49,9 @@ DEFAULT_CONTENT = [
 
 
 def identity(lang="el"):
-    return _IDENTITY + _REPLY_IN[lang if lang in _REPLY_IN else "el"]
+    """The chat's one language: Greek, English, or a language staff added (ui_languages.name_en, letters only)."""
+    name = _BUILT_IN.get(lang) or next((r["name_en"] for r in db.ui_languages() if r["code"] == lang), "Greek")
+    return _IDENTITY + _REPLY_IN.format(name)
 
 
 def _default_body(filename):

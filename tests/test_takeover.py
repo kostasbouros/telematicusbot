@@ -50,7 +50,7 @@ def test_migration_25_keeps_old_messages_and_events_are_append_only(tmp_path, mo
     for _ in range(2):  # idempotent
         db.init_db()
     with db.connect() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) == 25
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) >= 25
     assert db.load_messages(cid)[0]["content"] == "hi" and db.load_messages(cid)[0]["staff"] is False
     assert db.pickup(cid, ANA)
     with db.connect(write=True) as conn, pytest.raises(sqlite3.IntegrityError):

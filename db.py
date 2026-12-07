@@ -580,6 +580,51 @@ MIGRATIONS = [
     PRAGMA user_version = 25;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- UI translations (i18n.py, pages/translations.py). English is the base text; a line shows only when approved.
+    CREATE TABLE IF NOT EXISTS ui_languages (
+        code TEXT PRIMARY KEY,
+        label TEXT NOT NULL,      -- the language's own name, shown in the customer's picker
+        name_en TEXT NOT NULL,    -- English name, used in the system prompt ("Always reply in German only")
+        enabled INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        created_by TEXT NOT NULL
+    );
+    INSERT OR IGNORE INTO ui_languages (code, label, name_en, enabled, created_by) VALUES
+        ('el', 'Ελληνικά', 'Greek', 1, 'migration'), ('en', 'English', 'English', 1, 'migration');
+    CREATE TABLE IF NOT EXISTS ui_strings (
+        key TEXT PRIMARY KEY,
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    -- Append-only revisions. Live text of (key, lang) = the newest approved revision.
+    CREATE TABLE IF NOT EXISTS ui_translations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        key TEXT NOT NULL REFERENCES ui_strings(key),
+        lang TEXT NOT NULL REFERENCES ui_languages(code),
+        text TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'under_review', 'approved')),
+        source_id INTEGER REFERENCES ui_translations(id),  -- the live English revision it translates ("outdated")
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        actor TEXT NOT NULL,
+        reviewed_by TEXT,
+        reviewed_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_ui_translations ON ui_translations(lang, key, status);
+    CREATE TRIGGER IF NOT EXISTS ui_languages_no_delete BEFORE DELETE ON ui_languages
+        BEGIN SELECT RAISE(ABORT, 'languages are disabled, never deleted'); END;
+    CREATE TRIGGER IF NOT EXISTS ui_strings_no_delete BEFORE DELETE ON ui_strings
+        BEGIN SELECT RAISE(ABORT, 'strings are never deleted'); END;
+    CREATE TRIGGER IF NOT EXISTS ui_translations_no_delete BEFORE DELETE ON ui_translations
+        BEGIN SELECT RAISE(ABORT, 'translations are append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS ui_translations_no_edit BEFORE UPDATE OF id, key, lang, text, source_id, created_at,
+        actor ON ui_translations BEGIN SELECT RAISE(ABORT, 'translations are append-only: save a new one'); END;
+    CREATE TRIGGER IF NOT EXISTS ui_translations_approved_final BEFORE UPDATE ON ui_translations
+        WHEN OLD.status = 'approved' BEGIN SELECT RAISE(ABORT, 'an approved translation is final'); END;
+    PRAGMA user_version = 26;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
@@ -2013,3 +2058,101 @@ def tool_counts(start, end):
         rows = conn.execute("SELECT tool, status, COUNT(*) AS calls FROM tool_audit WHERE created_at >= ? "
                             "AND created_at < ? GROUP BY 1, 2 ORDER BY 3 DESC", (start, end)).fetchall()
     return [dict(r) for r in rows]
+
+
+# --- UI translations (i18n.py validates; pages/translations.py) --------------------------------------------------
+
+def ui_languages(enabled_only=False):
+    """[{code, label, name_en, enabled}] in the order they were added (Greek first: the default)."""
+    with connect() as conn:
+        rows = conn.execute("SELECT code, label, name_en, enabled FROM ui_languages WHERE enabled >= ? ORDER BY rowid",
+                            (int(bool(enabled_only)),)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def add_ui_language(code, label, name_en, actor):
+    """A new language starts disabled: customers see it once an admin enables it."""
+    with connect(write=True) as conn:
+        if conn.execute("SELECT 1 FROM ui_languages WHERE code = ?", (code,)).fetchone():
+            raise ValueError(f"The language “{code}” already exists.")
+        conn.execute("INSERT INTO ui_languages (code, label, name_en, created_by) VALUES (?, ?, ?, ?)",
+                     (code, label, name_en, actor))
+
+
+def set_ui_language_enabled(code, enabled):
+    with connect(write=True) as conn:
+        conn.execute("UPDATE ui_languages SET enabled = ? WHERE code = ?", (int(bool(enabled)), code))
+
+
+def ensure_ui_strings(defaults, actor="seed"):
+    """defaults: {key: {lang: text}} with 'en' always present. Registers keys not in the database yet, each with
+    approved revisions (English first, the others as translations of it). Existing keys are never touched."""
+    with connect(write=True) as conn:
+        known = {r[0] for r in conn.execute("SELECT key FROM ui_strings")}
+        langs = {r[0] for r in conn.execute("SELECT code FROM ui_languages")}
+        for key, texts in defaults.items():
+            if key in known:
+                continue
+            conn.execute("INSERT INTO ui_strings (key) VALUES (?)", (key,))
+            source = conn.execute("INSERT INTO ui_translations (key, lang, text, status, actor, reviewed_by, reviewed_at) "
+                                  "VALUES (?, 'en', ?, 'approved', ?, ?, datetime('now'))",
+                                  (key, texts["en"], actor, actor)).lastrowid
+            for lang, text in texts.items():
+                if lang != "en" and lang in langs:
+                    conn.execute("INSERT INTO ui_translations (key, lang, text, status, source_id, actor, reviewed_by, "
+                                 "reviewed_at) VALUES (?, ?, ?, 'approved', ?, ?, ?, datetime('now'))",
+                                 (key, lang, text, source, actor, actor))
+
+
+def ui_text(lang):
+    """{key: live text}: the newest approved revision of each key in this language."""
+    with connect() as conn:
+        rows = conn.execute("SELECT key, text FROM ui_translations WHERE id IN (SELECT MAX(id) FROM ui_translations "
+                            "WHERE lang = ? AND status = 'approved' GROUP BY key)", (lang,)).fetchall()
+    return {r["key"]: r["text"] for r in rows}
+
+
+def ui_translation_rows(lang):
+    """One dict per key for the staff table: the live English, the newest revision in `lang` and its live text."""
+    with connect() as conn:
+        strings = conn.execute("SELECT key, note FROM ui_strings ORDER BY key").fetchall()
+        revs = conn.execute("SELECT id, key, lang, text, status, source_id, actor FROM ui_translations "
+                            "WHERE lang IN ('en', ?) ORDER BY id", (lang,)).fetchall()
+    english, live, latest = {}, {}, {}
+    for r in revs:  # ascending id: the last one written wins
+        if r["status"] == "approved":
+            (english if r["lang"] == "en" else live)[r["key"]] = r
+        if r["lang"] == lang:
+            latest[r["key"]] = r
+    live = english if lang == "en" else live
+    rows = []
+    for s in strings:
+        en, cur, new = english.get(s["key"]), live.get(s["key"]), latest.get(s["key"])
+        rows.append({"key": s["key"], "note": s["note"], "english": en["text"] if en else "",
+                     "english_id": en["id"] if en else None, "live": cur["text"] if cur else None,
+                     "latest_id": new["id"] if new else None, "latest": new["text"] if new else None,
+                     "status": new["status"] if new else "missing", "actor": new["actor"] if new else None,
+                     "outdated": bool(lang != "en" and cur and en and (cur["source_id"] or 0) < en["id"])})
+    return rows
+
+
+def add_ui_translation(key, lang, text, actor, status="pending"):
+    """A new revision (never an edit). source_id = the live English revision, for the 'outdated' filter."""
+    with connect(write=True) as conn:
+        source = conn.execute("SELECT MAX(id) FROM ui_translations WHERE key = ? AND lang = 'en' AND status = 'approved'",
+                              (key,)).fetchone()[0]
+        return conn.execute("INSERT INTO ui_translations (key, lang, text, status, source_id, actor) "
+                            "VALUES (?, ?, ?, ?, ?, ?)", (key, lang, text, status, source, actor)).lastrowid
+
+
+def ui_translation(revision_id):
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM ui_translations WHERE id = ?", (revision_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def set_ui_translation_status(revision_id, status, actor):
+    """Status change only (the triggers keep the text fixed and an approved row final)."""
+    with connect(write=True) as conn:
+        conn.execute("UPDATE ui_translations SET status = ?, reviewed_by = ?, reviewed_at = datetime('now') WHERE id = ?",
+                     (status, actor, revision_id))

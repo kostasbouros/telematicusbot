@@ -2,6 +2,7 @@ import pytest
 
 import config
 import db
+import i18n
 from prompts import ensure_default_content
 
 
@@ -17,6 +18,9 @@ def fresh_db(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "STAFF_AUTH", "oidc")
     monkeypatch.setattr(config, "STAFF_EDITORS", set())
     monkeypatch.setattr(config, "STAFF_VIEWERS", set())
+    monkeypatch.setattr(config, "STAFF_TRANSLATORS", set())
+    monkeypatch.setattr(config, "STAFF_TRANSLATION_ADMINS", set())
+    monkeypatch.setattr(config, "LIBRETRANSLATE_URL", "")  # pre-translation off; tests never call a real server
     monkeypatch.setattr(config, "STAFF_IDLE_MINUTES", 30.0)
     monkeypatch.setattr(config, "LIVE_CHAT_HOURS", "")  # C02: live chat off unless a test sets hours
     monkeypatch.setattr(config, "MAX_TICKETS_PER_CONVERSATION", 3)
@@ -49,6 +53,7 @@ def fresh_db(tmp_path, monkeypatch):
     }))
     db.init_db()
     ensure_default_content()
+    i18n.ensure_default_ui_text()
 
 
 @pytest.fixture

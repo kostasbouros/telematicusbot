@@ -246,6 +246,35 @@ A content save that looks like instructions to Eva ("ignore previous instruction
 `system:`, prompt tags, or a link to a website no current content mentions) is held back. The editor sees what was
 flagged and a diff, and must tick an acknowledgement before it is saved; the flags are kept on the revision.
 
+## Translations page (customer screen languages)
+The customer screen's texts live in the database; `i18n.py` holds only the first-run defaults (English and Greek,
+seeded as approved). A key added to `i18n.TEXT["en"]` registers itself on the next start and appears on `/translations`.
+
+- **Roles** (`.env`, locked): `STAFF_TRANSLATORS` open only the Translations page. They save lines (as *pending*) and
+  send their own lines for review. `STAFF_TRANSLATION_ADMINS` (and `STAFF_ADMINS`) can also approve lines, send them
+  back, edit the English base text, add languages and switch them on or off. Admins may approve their own lines.
+- **Statuses:** pending → under review → approved. Customers see only the newest *approved* version of each line;
+  any line without one shows in English. Approved versions are final (history is append-only): to correct one,
+  save a new version. Filter by status, by *outdated* (English changed after the translation was approved) or by text.
+- **Placeholders** such as `{id}` or `{mb}` must stay exactly as in English, or the save is refused.
+- **New language:** add its code (`de`), its own name (`Deutsch`) and its English name (`German`). It starts off.
+  Switching it on adds it to the customer's language picker, and **Eva replies in it** ("Always reply in German
+  only…"). First add the language's words to the *Safety keywords* content item: no evals cover it.
+- **Pre-translate (free, local):** uses the LibreTranslate server installed in the project's `.venv`. Start it
+  before using the button (first start downloads the language models):
+
+  ```
+  .venv\Scripts\libretranslate --load-only en,el,de,fr,it,es,bg,tr
+  ```
+
+  It listens on `http://127.0.0.1:5000`, the default `LIBRETRANSLATE_URL` (`off` in `.env` hides the button). It is in
+  `requirements.txt` for Python 3.13+ only (`libretranslate>=1.10`, large). On 3.11/3.12 it needs NumPy < 2, which
+  breaks Streamlit, so there install it in its own venv. The app only talks to it over HTTP. A translation admin can
+  machine-translate the missing or outdated lines in the current filter. The names Eva and Telematix and every emoji
+  are sent as a glossary so they stay as written. The results are saved as *under review*,
+  never approved, and lines that lost a placeholder or an emoji are left for a person. Only the English screen texts
+  are sent.
+
 ## Admin page: Analytics and Settings
 The admin page (`/admin`) has three tabs: **Content** (below), **Analytics** and **Settings**.
 
@@ -470,7 +499,8 @@ Defaults from `config.py`; all can be set in `.env`, and most on Admin > Setting
 | Review/KPI | `REVIEW_RANDOM_SAMPLE` (12), `KPI_MIN_N` (10), `ABANDON_AFTER_HOURS` (24), `REPEAT_CONTACT_DAYS` (7), `REPEAT_CONTACT_USE_IP` (false) 🔒 |
 | Privacy/data | `DB_PATH` (data/eva.db) 🔒, `REDACT_STORED` (true) 🔒, `RETENTION_DAYS` (90), `RESUME_MINUTES` (120; a refresh reopens the chat via a random `?chat=` token, only its SHA-256 is stored; deleted or ended chats never; 0 = off), `LIVE_CHAT_HOURS` (empty = off; e.g. `1-5 09:00-17:00`, when staff can join a handed-off chat live) |
 | Operations | `BACKUP_RETENTION_DAYS` (30), `HEALTH_MIN_FREE_MB` (500), `HEALTH_STALE_HOURS` (24) |
-| Staff | `STAFF_AUTH` (oidc) 🔒, `STAFF_ADMINS/EDITORS/VIEWERS`, `STAFF_PASSWORD_HASHES` 🔒, `STAFF_IDLE_MINUTES` (30) |
+| Staff | `STAFF_AUTH` (oidc) 🔒, `STAFF_ADMINS/EDITORS/VIEWERS/TRANSLATORS/TRANSLATION_ADMINS` 🔒, `STAFF_PASSWORD_HASHES` 🔒, `STAFF_IDLE_MINUTES` (30) |
+| Translations | `LIBRETRANSLATE_URL` (http://127.0.0.1:5000, the in-project server; `off` hides the button), `LIBRETRANSLATE_API_KEY` (secret, optional) |
 | Evals | `EVAL_JUDGE_MODEL` (claude-opus-5-5; must differ from `MODEL` and `FAST_MODEL`), `EVAL_DB_PATH` (data/evals.db), `EVAL_MAX_REPLY_CHARS` (1500), all 🔒 |
 
 Streamlit config (`.streamlit/config.toml`): sidebar navigation off (pages link to each other), static serving on

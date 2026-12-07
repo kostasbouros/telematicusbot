@@ -183,10 +183,20 @@ SETTINGS = {s.name: s for s in [
        "When staff can join a handed-off chat live, as weekdays (1 = Monday) and times, e.g. 1-5 09:00-17:00 (server "
        "time). Inside these hours the customer is told a colleague can join; outside them only the callback is offered. "
        "Empty = live chat off. Staff can always pick up a chat from the Inbox page."),
+    # --- Translations
+    _s("LIBRETRANSLATE_URL", "Translations", "url", "http://127.0.0.1:5000",
+       "LibreTranslate server for the Pre-translate button. Default: the in-project server (free, on this machine; "
+       "start it with .venv/Scripts/libretranslate). Empty = this default.",
+       warn="The English screen texts are sent to this server. Keep it on this machine unless you trust the host."),
+    _s("LIBRETRANSLATE_API_KEY", "Translations", "secret", "", "LibreTranslate API key, if the server needs one."),
     # --- Locked: shown, never changed here
     _s("STAFF_ADMINS", "Locked", "list", "", "Emails that may change settings here.", lock=RIGHTS),
     _s("STAFF_EDITORS", "Locked", "list", "", "Emails that may change content and lessons.", lock=RIGHTS),
     _s("STAFF_VIEWERS", "Locked", "list", "", "Emails with read-only access to the staff pages.", lock=RIGHTS),
+    _s("STAFF_TRANSLATORS", "Locked", "list", "", "Emails that may translate the customer screen (Translations page only).",
+       lock=RIGHTS),
+    _s("STAFF_TRANSLATION_ADMINS", "Locked", "list", "",
+       "Emails that may also approve translations, edit the English text and add languages.", lock=RIGHTS),
     _s("STAFF_AUTH", "Locked", "text", "oidc", "oidc = company sign-in; password = local development only.", lock=RIGHTS),
     _s("STAFF_PASSWORD_HASHES", "Locked", "secret", "", "Hashed staff passwords for password sign-in.", lock=RIGHTS),
     _s("CONTENT_TWO_PERSON", "Locked", "bool", "false", "Content must be approved by someone other than its author.",

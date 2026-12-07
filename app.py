@@ -17,8 +17,8 @@ import logs
 import routing
 from chatbot import UNRESOLVED_LIMIT, ChatBot, PartialReply, ReplyFailed
 from guardrails import clean_image, redact_pii, safe_markdown
-from i18n import LANGUAGE_LABELS, SUGGESTIONS, TEXT
-from prompts import LANGUAGES, business_hours_line, ensure_default_content
+import i18n
+from prompts import business_hours_line, ensure_default_content
 
 TITLE = "Eva, virtual support assistant"
 AVATARS = {"assistant": ":material/smart_toy:", "user": ":material/person:"}  # S1: no human-like avatar for Eva
@@ -101,6 +101,7 @@ def _init_db():
     logs.setup()
     db.init_db()
     ensure_default_content()
+    i18n.ensure_default_ui_text()
     db.purge_older_than(config.RETENTION_DAYS)
     for warning in routing.retirement_warnings() + limits.unset_budget_warnings():  # staff-facing (admin page too)
         logging.warning(warning)
@@ -162,7 +163,7 @@ def _retry():
 
 def _change_language():
     ss = st.session_state
-    if ss.lang_picker in LANGUAGES:  # clicking the selected option clears it: keep the current language
+    if ss.lang_picker in i18n.languages():  # clicking the selected option clears it: keep the current language
         ss.lang = ss.lang_picker
         if ss.conversation_id:
             db.set_conversation_language(ss.conversation_id, ss.lang)
@@ -208,6 +209,7 @@ ss = st.session_state
 WIDGET = st.query_params.get("widget") == "1"  # opened inside the website chat panel
 if WIDGET:
     st.markdown(WIDGET_CSS, unsafe_allow_html=True)
+LANGUAGES = i18n.languages()
 if "lang" not in ss and st.query_params.get("lang") in LANGUAGES:  # the host page's language, first visit only
     ss.lang = st.query_params["lang"]
 if "client_ip" not in ss:  # staff audit and the O3 per-IP rate limit; never sent to the model
@@ -228,7 +230,7 @@ if resume_token:
     st.query_params["chat"] = resume_token
 elif "chat" in st.query_params:
     del st.query_params["chat"]
-t = TEXT[ss.lang]
+t = i18n.texts(ss.lang)  # staff-edited text: escape it before any HTML
 _page_a11y(ss.lang, t["replied"] if ss.pop("announce_reply", False) else "", len(ss.display))
 
 ss.lang_picker = ss.lang  # follows ss.lang when a reopened conversation restores its language
@@ -237,10 +239,10 @@ if WIDGET:
 else:
     title_col, lang_col = st.columns([3, 2], vertical_alignment="center")
     title_col.title(TITLE)
-    title_col.markdown(f'<div class="eva-sub">{t["subtitle"]}</div>', unsafe_allow_html=True)
+    title_col.markdown(f'<div class="eva-sub">{escape(t["subtitle"], quote=False)}</div>', unsafe_allow_html=True)
     new_col = lang_col
 with lang_col:
-    st.segmented_control("Language", LANGUAGES, format_func=LANGUAGE_LABELS.get, key="lang_picker",
+    st.segmented_control("Language", LANGUAGES, format_func=i18n.labels().get, key="lang_picker",
                          on_change=_change_language, label_visibility="collapsed")
 if ss.display:
     new_col.button(t["new"], icon=":material/add:", key="new_chat_top", on_click=_new_chat, help=t["new_help"])
@@ -248,7 +250,7 @@ if ss.display:
 new_col.button(t["talk_to_person"], icon=":material/person:", key="talk_to_person", on_click=_talk_to_person,
                help=t["talk_to_person_help"], disabled=bool(ss.handoff_ticket))
 
-# S1: the AI notice is the first item of every chat, from i18n.py only; display-only, never in stored history.
+# S1: the AI notice is the first item of every chat, from i18n.texts only (approved, escaped); display-only, never in stored history.
 st.markdown(f'<div class="eva-disclosure" role="note" aria-label="{escape(t["disclosure_label"])}">'
             f'{escape(t["disclosure"])}</div>', unsafe_allow_html=True)
 if not ss.handoff_ticket:  # one ticket per chat: once it exists the banner below replaces the form
@@ -329,10 +331,10 @@ prompt = prompt or ("" if image else ss.pop("pending_prompt", None))
 shown = " ".join(filter(None, [prompt, image and t["image_attached"]]))  # the image itself is never echoed
 
 if not ss.display and not shown:
-    st.markdown(f'<div class="eva-hero"><h2>{t["hero_title"]}</h2><p>{t["hero_body"]}</p></div>',
+    st.markdown(f'<div class="eva-hero"><h2>{escape(t["hero_title"], quote=False)}</h2><p>{escape(t["hero_body"], quote=False)}</p></div>',
                 unsafe_allow_html=True)
-    st.markdown(f'<div class="eva-hint">{t["try"]}</div>', unsafe_allow_html=True)
-    suggestions = SUGGESTIONS[ss.lang]
+    st.markdown(f'<div class="eva-hint">{escape(t["try"], quote=False)}</div>', unsafe_allow_html=True)
+    suggestions = [(icon, t[f"suggest_{i + 1}"]) for i, icon in enumerate(i18n.SUGGESTION_ICONS)]
     with st.container(key="suggestions"):
         per_row = 1 if WIDGET else 2  # the chat panel is narrow: one chip per line
         for offset in range(0, len(suggestions), per_row):

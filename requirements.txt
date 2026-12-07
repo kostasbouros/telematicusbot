@@ -8,3 +8,6 @@ pypdf>=5.0           # PDF uploads on the Content admin page
 python-docx>=1.1     # Word uploads on the Content admin page
 pillow>=11           # C08 customer images: validate, strip EXIF (approved 2026-12-07; already a Streamlit dependency)
 Authlib>=1.3.2       # staff sign-in (st.login, OIDC); approved 2026-12-06
+# In-project translation server for Pre-translate (glossary needs 1.10); approved 2026-12-08. 3.13+ only: on <=3.12 it
+# pins numpy<2, which breaks Streamlit's pyarrow. There, run the server from its own venv.
+libretranslate>=1.10; python_version >= "3.13"

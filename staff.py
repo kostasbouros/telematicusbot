@@ -15,6 +15,7 @@ from streamlit.errors import StreamlitAPIException
 import app_settings
 import config
 import db
+import i18n
 from guardrails import safe_markdown
 
 
@@ -33,12 +34,23 @@ STAFF_CSS = """
 def _role(email):
     if email in config.STAFF_EDITORS | config.STAFF_ADMINS:
         return "editor"
-    return "viewer" if email in config.STAFF_VIEWERS else None
+    if email in config.STAFF_VIEWERS:
+        return "viewer"
+    return "translator" if email in config.STAFF_TRANSLATORS | config.STAFF_TRANSLATION_ADMINS else None
 
 
-def require_staff():
-    """S4: 'editor' or 'viewer', or stop the page. Checked on every run, so removing someone from the allowlist or
-    an idle timeout takes effect on their next click, not when Streamlit's 30-day login cookie expires."""
+def require_staff(allow=("editor", "viewer")):
+    """S4: the signed-in role, or stop the page. A translator opens only the pages that allow 'translator'
+    (pages/translations.py). Checked on every run, so removing someone from the allowlist or an idle timeout takes
+    effect on their next click, not when Streamlit's 30-day login cookie expires."""
+    role = _signed_in_role()
+    if role not in allow:
+        st.error("This account can open only the Translations page.")
+        st.stop()
+    return role
+
+
+def _signed_in_role():
     st.set_page_config(layout="wide")  # staff pages hold tables, charts and a 5-link menu: the centred column is too narrow
     st.markdown(STAFF_CSS, unsafe_allow_html=True)
     db.init_db()  # the first page opened after a restart may meet an empty database
@@ -77,6 +89,11 @@ def staff_email():
 def is_admin():
     """May change settings (STAFF_ADMINS)."""
     return (staff_email() or "") in config.STAFF_ADMINS
+
+
+def is_translation_admin():
+    """May approve translations, edit English and manage languages (STAFF_TRANSLATION_ADMINS or STAFF_ADMINS)."""
+    return i18n.can_review(staff_email())
 
 
 def friendly_error(exc):
@@ -199,18 +216,22 @@ def staff_nav():
     """Who is signed in, and links between the staff pages (the customer chat hides page navigation)."""
     who, role = staff_email(), st.session_state.get("staff_role")
     if who:
-        label = "administrator" if is_admin() else role
+        label = "administrator" if is_admin() else "translation admin" if is_translation_admin() and role == "translator"             else role
         info, action = st.columns([6, 1], vertical_alignment="center")
         info.caption(f":material/account_circle: Signed in as `{who}` · {label}")
         action.button("Sign out", on_click=_sign_out, width="stretch")
-    for col, (page, label, icon) in zip(st.columns(6), [
+    links = [
         ("pages/inbox.py", "Inbox", ":material/support_agent:"),
         ("pages/admin.py", "Admin", ":material/admin_panel_settings:"),
         ("pages/audit.py", "Usage & audit", ":material/query_stats:"),
         ("pages/feedback.py", "Feedback", ":material/thumbs_up_down:"),
         ("pages/review.py", "Weekly review", ":material/fact_check:"),
         ("pages/lessons.py", "Lessons", ":material/school:"),
-    ]):
+        ("pages/translations.py", "Translations", ":material/translate:"),
+    ]
+    if role == "translator":  # the only page a translator may open
+        links = links[-1:]
+    for col, (page, label, icon) in zip(st.columns(len(links)), links):
         try:
             col.page_link(page, label=label, icon=icon)
         except StreamlitAPIException:  # page opened as its own entrypoint (AppTest): links need app.py as root

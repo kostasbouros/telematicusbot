@@ -34,6 +34,10 @@ LOOP_GUARD_REPEATS = int(_env("LOOP_GUARD_REPEATS", "1"))
 MAX_HISTORY = int(_env("MAX_HISTORY", "100"))
 MAX_INPUT_CHARS = int(_env("MAX_INPUT_CHARS", "2000"))
 SCREEN_INPUTS = _bool("SCREEN_INPUTS", True)
+# C08: one image per customer message. Sent unredacted ([COUNSEL] docs/OPEN_ITEMS.md); stored in the message, purged with it.
+IMAGE_UPLOADS = _bool("IMAGE_UPLOADS", False)
+IMAGE_TYPES = [t.strip().lower() for t in _env("IMAGE_TYPES", "png,jpeg").split(",") if t.strip()]
+IMAGE_MAX_BYTES = int(_env("IMAGE_MAX_BYTES", "2000000"))
 COMPETITORS = [c.strip() for c in _env("COMPETITORS", "").split(",") if c.strip()]
 DB_PATH = _env("DB_PATH", "data/eva.db")
 REDACT_STORED = _bool("REDACT_STORED", True)
@@ -187,10 +191,10 @@ REPEAT_CONTACT_USE_IP = _bool("REPEAT_CONTACT_USE_IP", False)
 _CLAUDE_LONG = {"claude-haiku-5-5": (100_000, 0.50, 2.50)}
 
 
-def _model(provider, tier, prices, context, enabled=True, long=None):
+def _model(provider, tier, prices, context, enabled=True, long=None, vision=True):
     price_in, price_out, price_cache_read = prices
     m = {"provider": provider, "tier": tier, "price_in": price_in, "price_out": price_out,
-         "price_cache_read": price_cache_read, "context": context, "enabled": enabled}
+         "price_cache_read": price_cache_read, "context": context, "enabled": enabled, "vision": vision}
     if long:
         m["long_above"], m["price_in_long"], m["price_out_long"] = long
     return m
@@ -239,7 +243,7 @@ MODELS = _with_lifecycle({
                          enabled=bool(os.getenv("GEMINI_API_KEY")),  # presence only; the SDK reads the key
                          long=_gemini_long),
     OLLAMA_MODEL: _model("ollama", int(_env("OLLAMA_TIER", "1")), (0.0, 0.0, 0.0), OLLAMA_NUM_CTX,
-                         enabled=bool(OLLAMA_HOST)),
+                         enabled=bool(OLLAMA_HOST), vision=False),  # qwen3:8b reads no images
 })
 
 

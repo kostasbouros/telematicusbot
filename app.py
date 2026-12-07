@@ -14,7 +14,7 @@ import limits
 import logs
 import routing
 from chatbot import UNRESOLVED_LIMIT, ChatBot, PartialReply, ReplyFailed
-from guardrails import redact_pii, safe_markdown
+from guardrails import clean_image, redact_pii, safe_markdown
 from i18n import LANGUAGE_LABELS, SUGGESTIONS, TEXT
 from prompts import LANGUAGES, business_hours_line, ensure_default_content
 
@@ -272,10 +272,25 @@ with st.sidebar:
             ss.ending = ss.conversation_id
             st.rerun()
 
-prompt = st.chat_input(t["input"], max_chars=config.MAX_INPUT_CHARS)
-prompt = prompt or ss.pop("pending_prompt", None)
+image = None  # C08: guardrails.clean_image's (media_type, base64) for this message's one attachment
+if config.IMAGE_UPLOADS:
+    st.caption(t["image_notice"])  # no redaction of images: the customer is asked not to send faces or plates
+    exts = config.IMAGE_TYPES + (["jpg"] if "jpeg" in config.IMAGE_TYPES else [])
+    sent = st.chat_input(t["input"], max_chars=config.MAX_INPUT_CHARS, accept_file=True, file_type=exts)
+    prompt = sent and sent.text
+    if sent and sent.files:
+        try:
+            image = clean_image(sent.files[0].getvalue())
+        except ValueError:
+            st.error(t["image_rejected"].format(types=", ".join(config.IMAGE_TYPES).upper(),
+                                                mb=f"{config.IMAGE_MAX_BYTES / 1e6:g}"))
+            prompt = None  # nothing from this message is sent or stored; the customer sends it again
+else:
+    prompt = st.chat_input(t["input"], max_chars=config.MAX_INPUT_CHARS)
+prompt = prompt or ("" if image else ss.pop("pending_prompt", None))
+shown = " ".join(filter(None, [prompt, image and t["image_attached"]]))  # the image itself is never echoed
 
-if not ss.display and not prompt:
+if not ss.display and not shown:
     st.markdown(f'<div class="eva-hero"><h2>{t["hero_title"]}</h2><p>{t["hero_body"]}</p></div>',
                 unsafe_allow_html=True)
     st.markdown(f'<div class="eva-hint">{t["try"]}</div>', unsafe_allow_html=True)
@@ -317,8 +332,8 @@ if ss.get("unresolved_turns", 0) >= UNRESOLVED_LIMIT - 1 and not ss.handoff_tick
 elif ss.get("soft_capped") and not ss.handoff_ticket:
     st.info(t["soft_cap_offer"], icon=":material/person:")  # O3 conversation soft cap: display-only
 
-retry = not prompt and ss.pop("retry_requested", False) and ss.get("retry_pending")
-if ss.get("retry_pending") and not prompt and not retry:
+retry = not shown and ss.pop("retry_requested", False) and ss.get("retry_pending")
+if ss.get("retry_pending") and not shown and not retry:
     # O2/O5: the last turn got no full reply. The message is stored; the customer chooses to retry (never automatic).
     if not ss.handoff_ticket:  # with a ticket open, the degraded text and the banner already say it
         st.warning(t["unavailable_saved"], icon=":material/cloud_off:")
@@ -335,11 +350,11 @@ def _stream_into(placeholder, chunks):
                        "message_id": bot.last_message_id, "model": bot.last_model})
 
 
-if prompt or retry:
-    if prompt:
-        ss.display.append({"role": "user", "content": prompt})
+if shown or retry:
+    if shown:
+        ss.display.append({"role": "user", "content": shown})
         with st.chat_message("user", avatar=AVATARS["user"]):
-            st.markdown(safe_markdown(prompt))
+            st.markdown(safe_markdown(shown))
     with st.chat_message("assistant", avatar=AVATARS["assistant"]):
         placeholder = st.empty()
         bot.on_queued = lambda: placeholder.caption(t["queued"])  # O5: every model slot is taken; waiting
@@ -358,9 +373,9 @@ if prompt or retry:
                     ss.display.append({"role": "assistant", "content": bot.last_reply})
                     st.rerun()
                 with st.spinner(t["typing"]):
-                    model = bot.route(prompt)
+                    model = bot.route(prompt, image)
                 if model:
-                    _stream_into(placeholder, bot.stream_reply(prompt, model))
+                    _stream_into(placeholder, bot.stream_reply(prompt, model, image))
                 else:
                     reply = t["screened"]
                     bot.save_hidden_turn(prompt, reply)
@@ -374,7 +389,7 @@ if prompt or retry:
                                    "partial": isinstance(exc, PartialReply), "model": bot.last_model})
         except Exception:
             # Failed before the message was stored (e.g. the database): undo the displayed user turn.
-            if prompt:
+            if shown:
                 ss.display.pop()
             placeholder.error(t["unavailable"])
             st.stop()

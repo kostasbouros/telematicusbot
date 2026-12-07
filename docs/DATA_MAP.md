@@ -15,7 +15,7 @@ What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI
 
 | Data | Where | Real or redacted | Who can see it | Sent to a model? | Erased by |
 |---|---|---|---|---|---|
-| Chat messages (customer and Eva) | `messages`; first words also as `conversations.title` | Redacted | Staff (audit page) | Yes, redacted | Retention purge; erasure routine |
+| Chat messages (customer and Eva); C08 customer images (metadata stripped, **not** redacted) inside the message | `messages`; first words also as `conversations.title` | Redacted (text only) | Staff (audit page) | Yes, redacted | Retention purge; erasure routine |
 | Callback phone, plate, name | `handoff_tickets.contact_phone`, `plate`, `contact_name` | **Real** | Staff (feedback page) | No | Retention purge; erasure routine |
 | Ticket summary and handoff details (the customer's words, what Eva said) | `handoff_tickets.summary`, `reason`, `payload` | Redacted | Staff | No (written from the chat) | Retention purge; erasure routine |
 | IP address (from proxy-set headers only, `TRUSTED_PROXY_HOPS`) and browser string | `conversations.client_ip`, `user_agent` | Real | Staff (audit) | **Never** | Retention purge; erasure routine |

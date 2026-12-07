@@ -1,5 +1,7 @@
 """PII redaction, competitor filtering and a cheap jailbreak screen."""
+import base64
 import functools
+import io
 import re
 import time
 import unicodedata
@@ -412,3 +414,34 @@ def output_flags(reply, protected, sources, ticket_ids):
             continue
         flags += [f"{token} not from this session" for m in pattern.finditer(reply) if m.group(0) not in known]
     return list(dict.fromkeys(flags))
+
+
+IMAGE_SIDE = 1568  # longest side sent to a model: larger images cost tokens and add nothing to an error screenshot
+_MEDIA = {"png": "image/png", "jpeg": "image/jpeg", "webp": "image/webp", "gif": "image/gif"}
+
+
+def clean_image(data):
+    """C08 trust boundary: customer upload bytes -> (media_type, base64) of a re-encoded copy with no metadata
+    (EXIF, GPS, text chunks). The format is read from the file itself, never from its name or the browser.
+    Raises ValueError(reason) for a file that is too large, unreadable or not an allowed type."""
+    from PIL import Image
+    if not data or len(data) > config.IMAGE_MAX_BYTES:
+        raise ValueError("size")
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            fmt = (img.format or "").lower()
+            if fmt not in config.IMAGE_TYPES or fmt not in _MEDIA:
+                raise ValueError("type")
+            if img.width * img.height > 40_000_000:  # decompression bomb: refuse before decoding the pixels
+                raise ValueError("size")
+            img.load()
+            img.thumbnail((IMAGE_SIDE, IMAGE_SIDE))
+            if fmt == "jpeg" and img.mode not in ("RGB", "L"):
+                img = img.convert("RGB")
+            out = io.BytesIO()
+            img.save(out, format=fmt)  # no exif= / pnginfo= passed, so no metadata is written
+    except ValueError:
+        raise
+    except Exception as exc:  # anything Pillow cannot read is not an image we accept
+        raise ValueError("unreadable") from exc
+    return _MEDIA[fmt], base64.b64encode(out.getvalue()).decode("ascii")

@@ -42,6 +42,12 @@ TEXT = {
         "solved_no": "Όχι",
         "solved_skip": "Παράλειψη",
         "input": "Γράψτε το μήνυμά σας",
+        # C08 image uploads. [CONFIRM] Greek wording; [COUNSEL] the notice: docs/OPEN_ITEMS.md
+        "image_notice": "Μπορείτε να επισυνάψετε ένα στιγμιότυπο οθόνης με το σφάλμα. Μη στέλνετε φωτογραφίες "
+                        "με πρόσωπα, πινακίδες ή έγγραφα.",
+        "image_rejected": "Δεν μπορέσαμε να δεχτούμε αυτή την εικόνα. Στείλτε ένα στιγμιότυπο οθόνης ({types}) "
+                          "έως {mb} MB.",
+        "image_attached": "📎 (εικόνα)",
         "hero_title": "Γεια σας, είμαι η Eva 👋",
         "hero_body": "Ρωτήστε με για τη συσκευή, την πλατφόρμα, τις ειδοποιήσεις ή τον λογαριασμό σας.",
         "try": "Δοκιμάστε:",
@@ -113,6 +119,10 @@ TEXT = {
         "solved_no": "No",
         "solved_skip": "Skip",
         "input": "Type your message",
+        "image_notice": "You can attach one screenshot of the error. Please don't send photos showing faces, "
+                        "number plates or documents.",
+        "image_rejected": "We couldn't accept that image. Please send a screenshot ({types}) up to {mb} MB.",
+        "image_attached": "📎 (image)",
         "hero_title": "Hi, I'm Eva 👋",
         "hero_body": "Ask me about your tracker, the platform, alerts or your account.",
         "try": "Try:",

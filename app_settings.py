@@ -73,6 +73,11 @@ SETTINGS = {s.name: s for s in [
        "Messages sent to the model per turn. Keep it high: trimming drops replayed thinking.", 10, 1000),
     _s("MAX_INPUT_CHARS", "Models & replies", "int", "2000", "Longest customer message accepted, in characters.",
        100, 20000),
+    _s("IMAGE_UPLOADS", "Models & replies", "bool", "false",
+       "Customers may attach one image (an error screenshot) per message. Images reach the model unredacted.",
+       warn="Photos can show faces or number plates; they are stored with the chat until the retention purge."),
+    _s("IMAGE_TYPES", "Models & replies", "list", "png,jpeg", "Image formats accepted (checked from the file itself)."),
+    _s("IMAGE_MAX_BYTES", "Models & replies", "int", "2000000", "Largest image accepted, in bytes.", 10000, 5000000),
     _s("COMPETITORS", "Models & replies", "list", "", "Competitor names hidden from replies, separated by commas."),
     # --- Providers
     _s("ANTHROPIC_API_KEY", "Providers", "secret", "",

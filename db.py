@@ -860,6 +860,8 @@ def _readable(content):
             parts.append(f"[tool call {b['name']}] {json.dumps(b['input'], ensure_ascii=False)}")
         elif b.get("type") == "tool_result":
             parts.append(f"[tool result] {b.get('content', '')}")
+        elif b.get("type") == "image":  # C08: exports never carry the image itself
+            parts.append("[image]")
     return "\n\n".join(parts)
 
 

@@ -148,6 +148,19 @@ def _is_plain_user(message):
     return isinstance(content, str) or not any(b.get("type") == "tool_result" for b in content)
 
 
+def _has_image(content):
+    return not isinstance(content, str) and any(b.get("type") == "image" for b in content)
+
+
+def _user_content(text, image):
+    """C08: a plain string as before, or [image block, text block] (the image first; no empty text block, which the
+    API refuses). `image` is guardrails.clean_image's (media_type, base64)."""
+    if not image:
+        return text
+    block = {"type": "image", "source": {"type": "base64", "media_type": image[0], "data": image[1]}}
+    return [block] + ([{"type": "text", "text": text}] if text else [])
+
+
 def _text_of(content):
     if isinstance(content, str):
         return content
@@ -243,6 +256,8 @@ class ChatBot:
         self.ss.display = []
         for r in rows:
             text = _text_of(r["content"])
+            if r["role"] == "user" and _has_image(r["content"]):  # C08: a marker, never the image itself
+                text = " ".join(filter(None, [text, TEXT.get(conversation["language"], TEXT["el"])["image_attached"]]))
             if r["role"] == "user" and _is_plain_user(r) and text:
                 self.ss.display.append({"role": "user", "content": text})
             elif r["role"] == "assistant" and text:
@@ -443,9 +458,10 @@ class ChatBot:
                                                messages=[{"role": "user", "content": prompt}])
         return "".join(b.text for b in response.content if b.type == "text"), getattr(response, "usage", None)
 
-    def route(self, user_input):
+    def route(self, user_input, image=None):
         """The cheapest capable model for this turn (routing.rank), or None if the Haiku screen blocked it.
-        The O2 failover order for that model (routing.failover_order) becomes self.fallbacks."""
+        The O2 failover order for that model (routing.failover_order) becomes self.fallbacks. C08: with an image
+        only vision models qualify; the screen still sees the text only."""
         self._turn_started = self.clock()
         tier, verdict = 1, "screen off"
         if config.SCREEN_INPUTS:
@@ -462,19 +478,20 @@ class ChatBot:
                 return None
             tier = 1 if verdict == "simple" else 2
         history = self._trimmed()
-        new = [{"role": "user", "content": self._prepare(user_input)}]
+        new = [{"role": "user", "content": _user_content(self._prepare(user_input), image)}]
         seed_tokens, tail_tokens = routing.estimate_tokens(history[:2]), routing.estimate_tokens(history[2:] + new)
         last_model = getattr(self.ss, "last_model", None)
         # O3 conversation soft cap: only tier-1 models answer from here on (the UI also offers a person).
         self.ss.soft_capped = limits.conversation_level(self.ss.conversation_id) == "soft"
-        cap = {"max_tier": 1 if self.ss.soft_capped else None, "new_tokens": routing.estimate_tokens(new)}
+        cap = {"max_tier": 1 if self.ss.soft_capped else None, "new_tokens": routing.estimate_tokens(new),
+               "vision": bool(image)}
         ranked = routing.rank(tier, seed_tokens, tail_tokens, last_model, **cap)
         self.reason = routing.explain(verdict, tier, seed_tokens, tail_tokens, last_model, ranked, **cap)
         self.fallbacks = routing.failover_order(ranked[0], tier, seed_tokens, tail_tokens, last_model, **cap)
         self._tier = min(tier, cap["max_tier"] or tier)
         return ranked[0]
 
-    def stream_reply(self, user_input, model=None):
+    def stream_reply(self, user_input, model=None, image=None):
         """Yield reply text as it streams, running tools between rounds.
         O5: the customer's (redacted) message is stored before any reply attempt, so no failure loses it.
         O2: see _attempts. On failure raises ReplyFailed (PartialReply if words were already shown); the message,
@@ -487,7 +504,7 @@ class ChatBot:
         self._title = text
         self.ss.retry_pending = None  # typing a new message instead of retrying drops the offer
         start = len(self.ss.messages)
-        self.ss.messages.append({"role": "user", "content": text})
+        self.ss.messages.append({"role": "user", "content": _user_content(text, image)})
         self._save(text, [self.ss.messages[start]])
         yield from self._answer(start, candidates)
 
@@ -510,11 +527,13 @@ class ChatBot:
             seed_tokens, tail_tokens = routing.estimate_tokens(history[:2]), routing.estimate_tokens(history[2:])
             last = getattr(self.ss, "last_model", None)
             max_tier = 1 if limits.conversation_level(self.ss.conversation_id) == "soft" else None
-            ranked = routing.rank(tier, seed_tokens, tail_tokens, last, max_tier=max_tier)
+            vision = _has_image(self.ss.messages[start]["content"])
+            ranked = routing.rank(tier, seed_tokens, tail_tokens, last, max_tier=max_tier, vision=vision)
             candidates = [model or ranked[0]] + routing.failover_order(model or ranked[0], tier, seed_tokens,
-                                                                       tail_tokens, last, max_tier=max_tier)
+                                                                       tail_tokens, last, max_tier=max_tier,
+                                                                       vision=vision)
             self.reason = "Manual retry. " + routing.explain("retry", tier, seed_tokens, tail_tokens, last, ranked,
-                                                             max_tier=max_tier)
+                                                             max_tier=max_tier, vision=vision)
         yield from self._answer(start, candidates)
 
     def _answer(self, start, candidates):

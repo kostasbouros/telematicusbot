@@ -95,6 +95,7 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | A theft report's location (coordinates, address) is redacted before it reaches the model and the ticket. Staff learn it by phone | guardrails.py `_PII` | Operations |
 | The telematics device serial format. Today a serial is caught only after a cue word ("device id", "serial", "συσκευή") | guardrails.py `[DEVICE_ID]` pattern | Engineering, from the device vendor |
 | Name and address coverage. These patterns are cue-based ("my name is", "με λένε", "οδός", "address:"), so a bare name or "Πατησίων 12" is missed. Needs a native Greek reviewer | guardrails.py `_NAME_CUE`, `_ADDRESS_CUE` | A native Greek speaker, plus support staff |
+| **[COUNSEL]** Customer images (C08, off by default) reach the model and the database unredacted: nothing detects faces or plates. The customer notice asks for error screenshots only. Images are kept with the chat until the retention purge or erasure | config.py `IMAGE_UPLOADS`, i18n.py `image_notice` (EL and EN, Greek [CONFIRM]) | Legal counsel before switching it on; a native Greek speaker for the wording |
 | Erasure finds conversations by conversation number or by ticket phone, plate or name. It does not follow the other chats of the same browser session (`payload.session_conversation_ids`). Staff add those numbers by hand | db.py `find_conversations` shortcut | Support staff, if it is missed in practice |
 
 ## usage_log trace and pricing (O1)

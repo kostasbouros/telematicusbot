@@ -352,3 +352,14 @@ def test_refresh_reopens_the_chat_from_the_address_bar_token(monkeypatch):
 
     again.sidebar.button[0].click().run(timeout=30)  # New chat: the token leaves the URL
     assert "chat" not in again.query_params
+
+
+def test_image_uploads_on_shows_the_notice_and_text_still_works(monkeypatch):
+    """C08: the admin switch adds the notice and a file-accepting input; a text-only message is unchanged."""
+    monkeypatch.setattr(config, "IMAGE_UPLOADS", True)
+    _fake(monkeypatch, message(text("S")), message(text("Hello!")))
+    at = AppTest.from_file(APP).run(timeout=30)
+    assert TEXT["el"]["image_notice"] in [c.value for c in at.caption]
+    at.chat_input[0].set_value("hi").run(timeout=30)
+    assert not at.exception
+    assert _messages(at) == ["hi", "Hello!"]

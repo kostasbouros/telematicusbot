@@ -410,7 +410,11 @@ This is a chat as the customer lives it. Use it to train the team and to answer 
    A notice says they are talking to an AI, not a person.
 2. **Language.** **Ελληνικά** or **English** at the top right (Greek by default). The whole screen and Eva's
    answers use only that language. The choice is saved with the conversation.
-3. **Ask.** While Eva works, "Eva is typing..." shows.
+3. **Ask.** While Eva works, "Eva is typing..." shows. If an admin has switched on **IMAGE_UPLOADS**
+   (Admin > Settings > Models & replies; off by default), the customer can attach **one screenshot** per message
+   (PNG or JPEG up to 2 MB, both adjustable there). A note above the box asks them not to send photos of faces,
+   number plates or documents, because Eva cannot blur them. The chat shows "📎 (image)" in place of the picture.
+   A file of the wrong type, too large or unreadable is refused with a message, and nothing is sent.
 4. **A question Eva can answer** gets an answer, sometimes with an example from the manual.
 5. **A problem that needs a person.** Eva asks for:
    - the vehicle plate (one vehicle per request);
@@ -471,7 +475,8 @@ chat becomes a request.
 1. Pick the week (the last complete week is selected).
 2. On the **Weekly sample** tab, open each listed conversation. The list holds every thumbs-down, handoff,
    not-solved and abandoned chat, plus a random few in each language.
-3. Read the transcript, then record a **finding** (editors with a company sign-in only): choose a **Tag** (for
+3. Read the transcript (a customer image shows as "🖼️ [image]"; switch on **Show image** under it only when you
+   need to see it, because images are not redacted), then record a **finding** (editors with a company sign-in only): choose a **Tag** (for
    example wrong answer, missing knowledge, good), and for a failure also a **Severity** and a **Disposition**
    (what you will do: a regression case, a knowledge edit, a lesson, a routing change, or none). Link the case,
    lesson or content version if there is one. A finding is never edited: to correct one, add a correction.

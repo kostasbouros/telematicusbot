@@ -128,6 +128,16 @@ punctuation and treats Greek and Latin lookalike letters as equal. Other redacti
   (for example `confirmed_resolved`, `escalated`) and a rating.
 - **Talk to a person** button and form (phone validated) open a ticket with a handoff reason
   (`customer_button`, `customer_form`, `ai_unavailable`, or a safety category).
+- **Image upload (C08, off by default)**: with `IMAGE_UPLOADS=true` (Admin > Settings) the customer may attach one
+  image per message, `IMAGE_TYPES` (png,jpeg) up to `IMAGE_MAX_BYTES` (2 MB). `guardrails.clean_image` reads the
+  type from the file itself, refuses pixel bombs, scales the image down to 1568 px and re-encodes it with Pillow,
+  so EXIF/GPS and other metadata are dropped. It is stored as an Anthropic `image` block in the message (no
+  migration) and is removed by the retention purge and erasure together with the chat. **Images are not
+  redacted**: a notice asks for error screenshots only, with no faces, plates or documents ([COUNSEL]). Only
+  vision models answer a turn with an image (`vision` in `config.MODELS`; local Ollama has none). Gemini gets
+  the image inline, while Ollama sees `[image]` in later turns. The customer and exports see only a marker;
+  staff open the image with **Show image** in a transcript. The safety pre-check, the Haiku screen and PII
+  redaction read the text only, and a screened or refused turn is stored without its image.
 
 ## Safety pre-check (C1)
 Before any model call, code checks the message against the "Safety keywords" content (`knowledge/safety_keywords.md`
@@ -417,7 +427,7 @@ Defaults from `config.py`; all can be set in `.env`, and most on Admin > Setting
 | Keys | `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` (secrets; can be stored via Settings) |
 | Gemini | `GEMINI_PAID_TIER_CONFIRMED` (false), `GEMINI_MODEL`, `GEMINI_PRICE_IN/OUT` (0.30/2.50), `GEMINI_TIER` (2), optional `GEMINI_LONG_ABOVE`, `GEMINI_PRICE_IN_LONG`, `GEMINI_PRICE_OUT_LONG` (all three or none) |
 | Ollama | `OLLAMA_HOST` (off), `OLLAMA_MODEL` (qwen3:8b), `OLLAMA_NUM_CTX` (32768), `OLLAMA_TIER` (1) |
-| Conversation | `MAX_TOOL_ROUNDS` (5), `LOOP_GUARD_REPEATS` (1), `MAX_HISTORY` (100), `MAX_INPUT_CHARS` (2000), `COMPETITORS` (empty), `MAX_TICKETS_PER_CONVERSATION` (3) |
+| Conversation | `MAX_TOOL_ROUNDS` (5), `LOOP_GUARD_REPEATS` (1), `MAX_HISTORY` (100), `MAX_INPUT_CHARS` (2000), `COMPETITORS` (empty), `MAX_TICKETS_PER_CONVERSATION` (3), `IMAGE_UPLOADS` (false), `IMAGE_TYPES` (png,jpeg), `IMAGE_MAX_BYTES` (2000000) |
 | Budgets | `DAILY_BUDGET_USD`, `MONTHLY_BUDGET_USD` (off), `BUDGET_ALERT_RATIO` (0.8), `CONVERSATION_SOFT_CAP_USD` (0.25), `CONVERSATION_HARD_CAP_USD` (1.00), `SCORING_MONTHLY_BUDGET_USD` (20, judge scoring; 0 = off) |
 | Rate limits | `RATE_SESSION_BURST/PER_MIN` (10/10), `RATE_IP_BURST/PER_MIN` (30/30), `TRUSTED_PROXY_HOPS` (0) |
 | Reliability | `TURN_DEADLINE_S` (25), `MAX_ATTEMPTS_PER_MODEL` (3), `BACKOFF_BASE_S/CAP_S` (0.5/4), `BREAKER_FAILURES/WINDOW_S/COOLDOWN_S` (5/60/45), `PROVIDER_DISABLE_S` (3600), `SPEND_CAP_CODES` (empty), `MAX_CONCURRENT_MODEL_CALLS` (6) 🔒 |

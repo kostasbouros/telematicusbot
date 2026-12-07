@@ -1,4 +1,5 @@
 """Sign-in gate shared by the staff pages (admin, usage & audit, feedback, weekly review, lessons)."""
+import base64
 import hashlib
 import hmac
 import json
@@ -223,6 +224,8 @@ def _block_text(block):
         return f"🔧 **{block['name']}** `{json.dumps(block['input'], ensure_ascii=False)}`"
     if block.get("type") == "tool_result":
         return f"↩️ tool result `{block.get('content', '')}`"
+    if block.get("type") == "image":
+        return "🖼️ [image]"
     return ""  # thinking blocks: not shown
 
 
@@ -242,3 +245,7 @@ def transcript(conversation):
             if m["hidden"]:
                 st.caption("Screened: not sent to the model.")
             st.markdown(safe_markdown(text))
+            images = [] if isinstance(content, str) else [b for b in content if b.get("type") == "image"]
+            # C08: unredacted customer image, opened on purpose only. st.image shows pixels, never HTML.
+            if images and st.toggle("Show image", key=f"show_image_{m['id']}"):
+                st.image(base64.b64decode(images[0]["source"]["data"]))

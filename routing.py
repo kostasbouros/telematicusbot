@@ -40,9 +40,22 @@ def retirement_warnings(today=None, days=RETIREMENT_WARNING_DAYS):
     return warnings
 
 
+IMAGE_TOKENS = 1600  # C08: about what a 1568px image costs (Anthropic: width x height / 750)
+
+
+def _image_free(value):
+    """The value with each image block's base64 left out: its length says nothing about its tokens."""
+    if isinstance(value, list):
+        return [_image_free(v) for v in value]
+    if isinstance(value, dict):
+        return {"type": "image"} if value.get("type") == "image" else {k: _image_free(v) for k, v in value.items()}
+    return value
+
+
 def estimate_tokens(value):
     # shortcut: ~4 characters per token (Greek is denser); use the providers' token counters if routing misjudges.
-    return len(json.dumps(value, ensure_ascii=False, default=str)) // 4
+    text = json.dumps(_image_free(value), ensure_ascii=False, default=str)
+    return len(text) // 4 + text.count('{"type": "image"}') * IMAGE_TOKENS
 
 
 def max_tokens(model_id):
@@ -79,18 +92,19 @@ def _fits(mid, m, seed_tokens, tail_tokens):
     return m["context"] >= seed_tokens + tail_tokens + max_tokens(mid)
 
 
-def rank(tier, seed_tokens, tail_tokens, last_model=None, max_tier=None, new_tokens=0):
-    """Model ids, cheapest first: enabled, tier >= `tier` (and <= `max_tier`, the O3 conversation soft cap), and a
-    context that holds the prompt plus a reply."""
+def rank(tier, seed_tokens, tail_tokens, last_model=None, max_tier=None, new_tokens=0, vision=False):
+    """Model ids, cheapest first: enabled, tier >= `tier` (and <= `max_tier`, the O3 conversation soft cap), a
+    context that holds the prompt plus a reply, and (C08 `vision`: this turn carries an image) able to read images."""
     tier = min(tier, max_tier) if max_tier else tier
     fits = [mid for mid, m in config.MODELS.items()
-            if _usable(m) and tier <= m["tier"] <= (max_tier or m["tier"]) and _fits(mid, m, seed_tokens, tail_tokens)]
+            if _usable(m) and tier <= m["tier"] <= (max_tier or m["tier"]) and _fits(mid, m, seed_tokens, tail_tokens)
+            and (m.get("vision") or not vision)]
     ranked = sorted(fits, key=lambda mid: (estimated_cost(mid, seed_tokens, tail_tokens, last_model, new_tokens),
                                            -config.MODELS[mid]["tier"]))
     return ranked or [config.MODEL]
 
 
-def failover_order(primary, tier, seed_tokens, tail_tokens, last_model=None, max_tier=None, new_tokens=0):
+def failover_order(primary, tier, seed_tokens, tail_tokens, last_model=None, max_tier=None, new_tokens=0, vision=False):
     """O2: who takes a turn the primary could not start, by tier equivalence rather than price alone: the primary's
     tier on another model (another provider first), then one tier up, then local models whatever their tier.
     Cheapest first within each step; only enabled models whose context fits and whose tier is <= max_tier."""
@@ -100,7 +114,7 @@ def failover_order(primary, tier, seed_tokens, tail_tokens, last_model=None, max
     def step(test, same_provider_last=False):
         found = [mid for mid, m in config.MODELS.items()
                  if mid != primary and _usable(m) and _fits(mid, m, seed_tokens, tail_tokens) and test(m)
-                 and m["tier"] <= (max_tier or m["tier"])]
+                 and m["tier"] <= (max_tier or m["tier"]) and (m.get("vision") or not vision)]
         return sorted(found, key=lambda mid: (same_provider_last and config.MODELS[mid]["provider"] == home,
                                               estimated_cost(mid, seed_tokens, tail_tokens, last_model, new_tokens)))
 
@@ -110,7 +124,7 @@ def failover_order(primary, tier, seed_tokens, tail_tokens, last_model=None, max
             + step(lambda m: m["provider"] == "ollama"))
 
 
-def explain(verdict, tier, seed_tokens, tail_tokens, last_model, ranked, max_tier=None, new_tokens=0):
+def explain(verdict, tier, seed_tokens, tail_tokens, last_model, ranked, max_tier=None, new_tokens=0, vision=False):
     """One line for staff: why ranked[0] answers. verdict: simple | complex | screen off | screen failed | retry."""
     def price(mid):
         warm = " warm cache" if mid == last_model and config.MODELS[mid]["provider"] == "anthropic" else ""
@@ -132,6 +146,8 @@ def explain(verdict, tier, seed_tokens, tail_tokens, last_model, ranked, max_tie
             excluded.append(f"{mid} (off)")
         elif _unpaid_gemini(m):
             excluded.append(f"{mid} (off: paid tier not confirmed)")
+        elif vision and not m.get("vision"):
+            excluded.append(f"{mid} (no vision: this turn has an image)")
         elif max_tier and m["tier"] > max_tier:
             excluded.append(f"{mid} (tier {m['tier']} over the conversation cap)")
         elif m["tier"] < min(tier, max_tier or tier):

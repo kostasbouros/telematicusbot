@@ -44,6 +44,8 @@ REDACT_STORED = _bool("REDACT_STORED", True)
 RETENTION_DAYS = int(_env("RETENTION_DAYS", "90"))
 # C06: a refresh reopens the chat (token in ?chat=) if it was active within this many minutes; 0 = off. Decided 2026-12-07.
 RESUME_MINUTES = float(_env("RESUME_MINUTES", "120"))
+# C02/A05: weekdays and times staff can join a chat live, e.g. "1-5 09:00-17:00"; empty = off (app_settings.live_hours_open).
+LIVE_CHAT_HOURS = _env("LIVE_CHAT_HOURS", "")
 # O5 (ops.py). Decided 2026-12-06, [COUNSEL] to confirm: daily backups kept this many days, no monthly/yearly copies.
 BACKUP_RETENTION_DAYS = int(_env("BACKUP_RETENTION_DAYS", "30"))
 HEALTH_MIN_FREE_MB = int(_env("HEALTH_MIN_FREE_MB", "500"))  # accepted default 2026-12-06

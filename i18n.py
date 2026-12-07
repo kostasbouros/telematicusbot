@@ -55,6 +55,9 @@ TEXT = {
         "plate": "Πινακίδα",
         "phone": "Τηλέφωνο",
         "colleague": "Ένας συνάδελφος θα επικοινωνήσει μαζί σας.",
+    "live_open": "Ένας συνάδελφος μπορεί επίσης να συμμετάσχει εδώ, σε αυτή τη συνομιλία.",
+    "live_held": "Ένας συνάδελφος βρίσκεται τώρα σε αυτή τη συνομιλία. Η Eva δεν απαντά μέχρι να ολοκληρώσει.",
+    "staff_label": "Συνάδελφος υποστήριξης",
         "reply_feedback": "Τι ήταν σωστό ή λάθος; (προαιρετικό)",
         "typing": "Η Eva γράφει…",
         "replied": "Η Eva απάντησε.",  # A1: screen-reader announcement only, never shown
@@ -132,6 +135,9 @@ TEXT = {
         "plate": "Plate",
         "phone": "Phone",
         "colleague": "A colleague will contact you.",
+    "live_open": "A colleague may also join you here, in this chat.",
+    "live_held": "A colleague is now in this chat. Eva will not answer until they are done.",
+    "staff_label": "Support colleague",
         "reply_feedback": "What was right or wrong? (optional)",
         "typing": "Eva is typing…",
         "replied": "Eva replied.",  # A1: screen-reader announcement only, never shown

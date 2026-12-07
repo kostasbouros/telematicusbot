@@ -559,6 +559,27 @@ MIGRATIONS = [
     PRAGMA user_version = 24;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- C02/A05: a staff reply is an assistant row with the staff email here (shown to staff only, never to a model).
+    ALTER TABLE messages ADD COLUMN staff_actor TEXT;
+    -- Live takeover audit trail, and the takeover state itself (db.takeover_holder derives it).
+    CREATE TABLE IF NOT EXISTS takeover_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+        actor TEXT NOT NULL,
+        action TEXT NOT NULL CHECK (action IN ('pickup', 'reply', 'handback'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_takeover_conversation ON takeover_events(conversation_id);
+    -- conversation_id is left out on purpose: the SET NULL of a purge or erasure must still work.
+    CREATE TRIGGER IF NOT EXISTS takeover_no_update BEFORE UPDATE OF id, created_at, actor, action
+        ON takeover_events BEGIN SELECT RAISE(ABORT, 'takeover events are append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS takeover_no_delete BEFORE DELETE ON takeover_events
+        BEGIN SELECT RAISE(ABORT, 'takeover events are append-only'); END;
+    PRAGMA user_version = 25;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
@@ -725,12 +746,12 @@ def mark_grounding_reviewed(message_id):
 def load_messages(conversation_id):
     with connect() as conn:
         rows = conn.execute(
-            "SELECT id, role, content_json, hidden, model, safety_category, output_flags, status FROM messages "
-            "WHERE conversation_id = ? ORDER BY id", (conversation_id,),
+            "SELECT id, role, content_json, hidden, model, safety_category, output_flags, status, staff_actor "
+            "FROM messages WHERE conversation_id = ? ORDER BY id", (conversation_id,),
         ).fetchall()
     return [{"id": r["id"], "role": r["role"], "content": json.loads(r["content_json"]),
              "hidden": bool(r["hidden"]), "model": r["model"], "safety_category": r["safety_category"],
-             "status": r["status"],
+             "status": r["status"], "staff": r["staff_actor"] is not None,
              "output_flags": json.loads(r["output_flags"]) if r["output_flags"] else None}
             for r in rows]
 
@@ -1549,7 +1570,7 @@ def message_timeline(conversation_id):
     (a turn's API calls are logged against the turn's last message)."""
     with connect() as conn:
         rows = conn.execute(
-            "SELECT m.id, m.role, m.content_json, m.hidden, m.model, m.created_at, "
+            "SELECT m.id, m.role, m.content_json, m.hidden, m.model, m.created_at, m.staff_actor, "
             "COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) AS tokens, "
             "COALESCE(SUM(u.cost_usd), 0) AS cost_usd, MAX(u.estimated) AS estimated, MAX(u.reason) AS reason "
             "FROM messages m "
@@ -1558,6 +1579,102 @@ def message_timeline(conversation_id):
             (conversation_id,),
         ).fetchall()
     return [dict(r) | {"content": json.loads(r["content_json"]), "hidden": bool(r["hidden"])} for r in rows]
+
+
+# --- live takeover (C02/A05) ---------------------------------------------------------------
+
+URGENCY_RANK = {"urgent": 0, "high": 1, "medium": 2, "low": 3}
+
+
+def _holder(conn, conversation_id):
+    """The staff email holding the chat: its last pickup, not handed back, with holder activity within the idle
+    timeout (an idle holder releases the chat by itself, so the AI resumes)."""
+    last = conn.execute("SELECT id, actor, action FROM takeover_events WHERE conversation_id = ? "
+                        "AND action IN ('pickup', 'handback') ORDER BY id DESC LIMIT 1", (conversation_id,)).fetchone()
+    if not last or last["action"] != "pickup":
+        return None
+    active = conn.execute("SELECT 1 FROM takeover_events WHERE conversation_id = ? AND actor = ? AND id >= ? "
+                          "AND created_at >= datetime('now', ?)",
+                          (conversation_id, last["actor"], last["id"],
+                           f"-{float(config.STAFF_IDLE_MINUTES)} minutes")).fetchone()
+    return last["actor"] if active else None
+
+
+def last_staff_message_id(conversation_id):
+    """0 when the chat has no staff reply."""
+    with connect() as conn:
+        return conn.execute("SELECT COALESCE(MAX(id), 0) FROM messages WHERE conversation_id = ? "
+                            "AND staff_actor IS NOT NULL", (conversation_id,)).fetchone()[0]
+
+
+def takeover_holder(conversation_id):
+    with connect() as conn:
+        return _holder(conn, conversation_id)
+
+
+def _event(conn, conversation_id, actor, action):
+    conn.execute("INSERT INTO takeover_events (conversation_id, actor, action) VALUES (?, ?, ?)",
+                 (conversation_id, actor, action))
+
+
+def pickup(conversation_id, actor):
+    """True if `actor` now holds the chat; False if another staff member holds it."""
+    actor = actor.lower()
+    with connect(write=True) as conn:
+        holder = _holder(conn, conversation_id)
+        if holder not in (None, actor):
+            return False
+        _event(conn, conversation_id, actor, "pickup")
+    return True
+
+
+def staff_reply(conversation_id, actor, text):
+    """Appends a staff reply (an assistant row) and its audit event; only the current holder may reply.
+    Returns the message id, or None when `actor` does not hold the chat."""
+    actor = actor.lower()
+    with connect(write=True) as conn:
+        if _holder(conn, conversation_id) != actor:
+            return None
+        message_id = conn.execute(
+            "INSERT INTO messages (conversation_id, role, content_json, staff_actor) VALUES (?, 'assistant', ?, ?)",
+            (conversation_id, json.dumps([{"type": "text", "text": text}]), actor)).lastrowid
+        _event(conn, conversation_id, actor, "reply")
+    return message_id
+
+
+def handback(conversation_id, actor):
+    """Returns the chat to the AI; only the current holder may. True on success."""
+    actor = actor.lower()
+    with connect(write=True) as conn:
+        if _holder(conn, conversation_id) != actor:
+            return False
+        _event(conn, conversation_id, actor, "handback")
+    return True
+
+
+def takeover_events(conversation_id):
+    with connect() as conn:
+        rows = conn.execute("SELECT created_at, actor, action FROM takeover_events WHERE conversation_id = ? "
+                            "ORDER BY id", (conversation_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def open_handoffs():
+    """A05 inbox: handed-off chats, not deleted or ended, not handed back since their newest ticket.
+    Most urgent first, then oldest first."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT c.id AS conversation_id, c.handoff_reason AS reason, c.language, "
+            "MIN(t.id) AS ticket, MIN(t.created_at) AS since, GROUP_CONCAT(t.urgency) AS urgencies "
+            "FROM conversations c JOIN handoff_tickets t ON t.conversation_id = c.id "
+            "WHERE c.handoff_reason IS NOT NULL AND c.deleted_at IS NULL AND c.ended_at IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM takeover_events e WHERE e.conversation_id = c.id "
+            "AND e.action = 'handback' AND e.created_at >= (SELECT MAX(t2.created_at) FROM handoff_tickets t2 "
+            "WHERE t2.conversation_id = c.id)) GROUP BY c.id").fetchall()
+        result = [{k: r[k] for k in ("conversation_id", "reason", "language", "ticket", "since")}
+                  | {"urgency": min(r["urgencies"].split(","), key=lambda u: URGENCY_RANK.get(u, 9)),
+                     "holder": _holder(conn, r["conversation_id"])} for r in rows]
+    return sorted(result, key=lambda h: (URGENCY_RANK.get(h["urgency"], 9), h["since"]))
 
 
 # --- staff sessions (staff.py) -------------------------------------------------------------

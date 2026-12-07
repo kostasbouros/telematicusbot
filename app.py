@@ -22,6 +22,8 @@ from prompts import LANGUAGES, business_hours_line, ensure_default_content
 
 TITLE = "Eva, virtual support assistant"
 AVATARS = {"assistant": ":material/smart_toy:", "user": ":material/person:"}  # S1: no human-like avatar for Eva
+STAFF_AVATAR = ":material/support_agent:"  # C02: a staff reply is a person, labelled as one
+LIVE_POLL_S = 5  # shortcut: fixed 5 s poll, make it a setting if load matters
 
 CSS = """
 <style>
@@ -339,6 +341,8 @@ if not ss.display and not shown:
                 col.button(question, icon=icon, key=f"suggest_{offset + i}", use_container_width=True,
                            on_click=lambda text=question: ss.update(pending_prompt=text))
 
+held = bool(ss.conversation_id and db.takeover_holder(ss.conversation_id))  # C02: a person holds the chat
+live = held or bool(ss.handoff_ticket and app_settings.live_hours_open())
 if ss.handoff_ticket:
     ticket = db.list_tickets(ss.conversation_id)[0]
     details = " · ".join(filter(None, [
@@ -348,10 +352,27 @@ if ss.handoff_ticket:
     hours = business_hours_line(ss.lang)  # staff-managed content only; hidden while unconfirmed
     st.info(f"{t['request_number']}: **REQ-{ss.handoff_ticket}**  \n" + (details + "  \n" if details else "")
             + t["colleague"] + (f"  \n{hours}" if hours else "")
-            + ("" if ticket["contact_phone"] else f"  \n{t['handoff_no_phone']}"), icon=":material/confirmation_number:")
+            + ("" if ticket["contact_phone"] else f"  \n{t['handoff_no_phone']}")
+            + (f"  \n{t['live_held' if held else 'live_open']}" if live else ""), icon=":material/confirmation_number:")
+
+
+@st.fragment(run_every=LIVE_POLL_S)
+def _live_poll(was_held):
+    """C02: while a person holds the chat, or may join it, rerun when a staff reply, pickup or hand-back arrives."""
+    cid = ss.conversation_id
+    if db.last_staff_message_id(cid) > ss.get("staff_seen", 0) or bool(db.takeover_holder(cid)) != was_held:
+        st.rerun()
+
+
+if ss.handoff_ticket or held:  # outside hours too: a reply sent just before a hand-back still shows
+    bot.sync_staff_replies()
+if live:
+    _live_poll(held)
 
 for i, entry in enumerate(ss.display):
-    with st.chat_message(entry["role"], avatar=AVATARS[entry["role"]]):
+    with st.chat_message(entry["role"], avatar=STAFF_AVATAR if entry.get("staff") else AVATARS[entry["role"]]):
+        if entry.get("staff"):
+            st.caption(t["staff_label"])
         st.markdown(safe_markdown(entry["content"]))  # S3: no links, images or auto-links from customer or model
         if entry.get("partial"):  # O2: words that arrived before the reply broke off
             st.caption(t["partial_note"])
@@ -368,8 +389,8 @@ if ss.get("unresolved_turns", 0) >= UNRESOLVED_LIMIT - 1 and not ss.handoff_tick
 elif ss.get("soft_capped") and not ss.handoff_ticket:
     st.info(t["soft_cap_offer"], icon=":material/person:")  # O3 conversation soft cap: display-only
 
-retry = not shown and ss.pop("retry_requested", False) and ss.get("retry_pending")
-if ss.get("retry_pending") and not shown and not retry:
+retry = not shown and not held and ss.pop("retry_requested", False) and ss.get("retry_pending")
+if ss.get("retry_pending") and not shown and not retry and not held:
     # O2/O5: the last turn got no full reply. The message is stored; the customer chooses to retry (never automatic).
     if not ss.handoff_ticket:  # with a ticket open, the degraded text and the banner already say it
         st.warning(t["unavailable_saved"], icon=":material/cloud_off:")
@@ -386,6 +407,11 @@ def _stream_into(placeholder, chunks):
                        "message_id": bot.last_message_id, "model": bot.last_model})
 
 
+if shown and held:  # C02: the AI does not answer; the colleague reads it in the staff inbox
+    if prompt:  # shortcut: an attached image is dropped while held, add it if staff need photos live
+        ss.display.append({"role": "user", "content": prompt})
+        bot.save_held_turn(prompt)
+    st.rerun()
 if shown or retry:
     ss.announce_reply = True  # A1: the run after this turn's rerun tells screen readers a reply arrived
     if shown:

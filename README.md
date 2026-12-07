@@ -312,6 +312,36 @@ this chat or the knowledge, is replaced on screen by the standard "I can't help 
 history keeps what the model sent (`messages.output_flags` records why). Customer and model text is shown as
 markdown without links, images or auto-linked web addresses.
 
+## Live takeover and staff inbox (C02, A05)
+The **Inbox** page (`/inbox`, `pages/inbox.py`, editors only) lists open handoffs. These are chats with a request
+that have not been handed back since. The most urgent are listed first (urgent, high, medium, low), then the oldest,
+and each row shows who holds the chat.
+
+An editor opens a chat, reads the stored (redacted) transcript and clicks **Pick up**. While they hold the chat:
+- Eva does not answer it. The customer's messages are stored redacted, with no model call.
+- Nobody else can pick it up.
+- The editor's replies appear in the customer's chat with a person icon and the label "Support colleague".
+
+**Hand back to Eva** gives the chat back. Eva then sees the colleague's replies as earlier assistant turns.
+
+A holder with no pickup or reply for `STAFF_IDLE_MINUTES` releases the chat by itself. No reply is possible after
+sign-out, idle timeout or hand-back: `db.staff_reply` checks the holder.
+
+Staff text is redacted (phones, plates and names become `[PHONE]` and similar), so staff should not type personal data.
+
+Every pickup, reply and hand-back is a row in the append-only `takeover_events` table (actor, action, time; a purge only
+clears `conversation_id`). A staff reply is a `messages` row (`role='assistant'`) with `staff_actor` set. It is kept
+and purged with the chat.
+
+`LIVE_CHAT_HOURS` (for example `1-5 09:00-17:00`, ISO weekdays, server time; empty = off) decides two things for the
+customer:
+- Inside those hours, the request banner says a colleague can join, and the chat checks for staff replies every 5 seconds (`st.fragment`).
+- Outside them, only the callback is offered.
+
+Editors can always pick up a chat. There are no notifications: staff watch the Inbox.
+
+Migration 25 adds `messages.staff_actor` and `takeover_events`.
+
 ## Usage and cost audit
 Every model API call (the screen and each reply round) is logged in `usage_log` with a millisecond UTC
 timestamp, conversation, message, provider, model, input/output/cache tokens and estimated cost. The cost is
@@ -397,6 +427,7 @@ More docs: `USER_GUIDE.md` (staff and operator walkthrough), `docs/BEST_PRACTICE
 | `pages/feedback.py` | Staff review: accuracy, feedback queue, proposing lessons. |
 | `pages/lessons.py`, `lessons.py` | Lesson lifecycle page (link case, approve, activate, retire, promote) and the proposal checks. |
 | `pages/admin.py` | Admin: Content, Analytics (`staff_analytics.py`, `analytics.py`) and Settings (`staff_settings.py`, `app_settings.py`) tabs. Content: file upload (.md/.txt/.pdf/.docx), categories (Manuals, FAQ, Products, ...), items, version history. |
+| `pages/inbox.py` | Live inbox (C02/A05): open handoffs, pick up, reply inside the customer's chat, hand back. |
 | `pages/audit.py` | Usage & audit: tokens and cost per model and day, CSV export, conversations with timestamped transcripts. |
 | `uploads.py` | Text extraction for uploaded files. |
 | `static/eva-widget.js` | Website chat widget: launcher button, greeting bubble, chat panel (Eva in an iframe, `?widget=1`). One `<script>` line embeds it; `static/demo.html` shows it. Needs `server.enableStaticServing` (in `.streamlit/config.toml`). |
@@ -437,7 +468,7 @@ Defaults from `config.py`; all can be set in `.env`, and most on Admin > Setting
 | Content | `CONTENT_EXPIRY_WARN_DAYS` (14), `CONTENT_REVIEW_DAYS` (180), `KNOWLEDGE_WARN_TOKENS` (60000), `CONTENT_TWO_PERSON` (false) 🔒 |
 | Lessons | `LESSON_MAX_ACTIVE` (5), `LESSON_MAX_TOKENS` (400), `LESSON_REVIEW_DAYS` (90), `LESSON_MAX_CHARS` (500), `LESSON_VERBATIM_WORDS` (8) |
 | Review/KPI | `REVIEW_RANDOM_SAMPLE` (12), `KPI_MIN_N` (10), `ABANDON_AFTER_HOURS` (24), `REPEAT_CONTACT_DAYS` (7), `REPEAT_CONTACT_USE_IP` (false) 🔒 |
-| Privacy/data | `DB_PATH` (data/eva.db) 🔒, `REDACT_STORED` (true) 🔒, `RETENTION_DAYS` (90), `RESUME_MINUTES` (120; a refresh reopens the chat via a random `?chat=` token, only its SHA-256 is stored; deleted or ended chats never; 0 = off) |
+| Privacy/data | `DB_PATH` (data/eva.db) 🔒, `REDACT_STORED` (true) 🔒, `RETENTION_DAYS` (90), `RESUME_MINUTES` (120; a refresh reopens the chat via a random `?chat=` token, only its SHA-256 is stored; deleted or ended chats never; 0 = off), `LIVE_CHAT_HOURS` (empty = off; e.g. `1-5 09:00-17:00`, when staff can join a handed-off chat live) |
 | Operations | `BACKUP_RETENTION_DAYS` (30), `HEALTH_MIN_FREE_MB` (500), `HEALTH_STALE_HOURS` (24) |
 | Staff | `STAFF_AUTH` (oidc) 🔒, `STAFF_ADMINS/EDITORS/VIEWERS`, `STAFF_PASSWORD_HASHES` 🔒, `STAFF_IDLE_MINUTES` (30) |
 | Evals | `EVAL_JUDGE_MODEL` (claude-opus-5-5; must differ from `MODEL` and `FAST_MODEL`), `EVAL_DB_PATH` (data/evals.db), `EVAL_MAX_REPLY_CHARS` (1500), all 🔒 |

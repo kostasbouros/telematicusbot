@@ -266,8 +266,10 @@ class ChatBot:
                     else self._display(text)
                 partial = r["status"] == "partial"  # O2: shown with a "reply interrupted" note, no feedback widget
                 self.ss.display.append({"role": "assistant", "content": shown,
-                                        "message_id": None if r["hidden"] or partial else r["id"],
-                                        "model": r["model"]} | ({"partial": True} if partial else {}))
+                                        "message_id": None if r["hidden"] or partial or r["staff"] else r["id"],
+                                        "model": r["model"]} | ({"partial": True} if partial else {})
+                                       | ({"staff": True} if r["staff"] else {}))
+        self.ss.staff_seen = max((r["id"] for r in rows if r["staff"]), default=0)
         self.ss.conversation_id = conversation_id
         self.ss.lang = conversation["language"] if conversation["language"] in LANGUAGES else LANGUAGES[0]
         tickets = db.list_tickets(conversation_id)
@@ -352,6 +354,27 @@ class ChatBot:
         self._save(text, [{"role": "user", "content": text}, {"role": "assistant", "content": reply}], hidden=True)
         self._flush_usage(self.ss.conversation_id, self.last_message_id)
         return text
+
+    def save_held_turn(self, user_input):
+        """C02: while a person holds the chat the AI does not answer. The (redacted) customer text is stored as
+        ordinary history, so the model sees it after hand-back. No model call. Returns the stored text."""
+        text = self._prepare(user_input)
+        self._save(text, [{"role": "user", "content": text}])
+        self.ss.messages.append({"role": "user", "content": text})
+        return text
+
+    def sync_staff_replies(self):
+        """C02: show staff replies that arrived since this session last looked; True if any. ss.messages is rebuilt
+        from the stored rows (seed kept), so it stays in stored order; ss.pii is kept, unlike load_conversation."""
+        rows = db.load_messages(self.ss.conversation_id)
+        new = [r for r in rows if r["staff"] and r["id"] > getattr(self.ss, "staff_seen", 0)]
+        if not new:
+            return False
+        self.ss.messages = self.ss.messages[:2] + _replayed(rows)
+        self.ss.display += [{"role": "assistant", "content": self._display(_text_of(r["content"])), "staff": True}
+                            for r in new]
+        self.ss.staff_seen = new[-1]["id"]
+        return True
 
     def safety_turn(self, user_input):
         """C1 pre-check, before any model call (the Haiku screen included). On a theft, danger or abuse keyword:

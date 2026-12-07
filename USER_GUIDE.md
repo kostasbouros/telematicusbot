@@ -50,6 +50,7 @@ the page to move between them.
 
 | Address | Name | Used for |
 |---|---|---|
+| `/inbox` | Inbox | Handed-off chats: pick one up and reply inside the customer's chat (editors) |
 | `/admin` | Admin | Content, Analytics, Settings |
 | `/audit` | Usage & audit | Cost, tokens, budget, reliability, every conversation, erasure requests |
 | `/feedback` | Feedback | Support requests, rated answers, proposing lessons, unsupported figures |
@@ -430,7 +431,10 @@ This is a chat as the customer lives it. Use it to train the team and to answer 
    request** straight away. For danger or a theft she first shows the emergency numbers (112, and the police on
    100).
 7. **Talk to a person.** The **Talk to a person** button opens a short form (phone, and optionally name, plate,
-   best time, message) that goes straight to a colleague. No AI is involved.
+   best time, message) that goes straight to a colleague. No AI is involved. During live-chat hours
+   (`LIVE_CHAT_HOURS`) the banner also says a colleague may join the chat. When one does, the banner says so, and
+   their messages appear with a person icon and the label "Support colleague". Eva stays silent until the colleague
+   hands the chat back.
 8. **Ratings.** The customer can rate each answer (thumbs up or down, with an optional comment) and the whole
    conversation.
 9. **End chat** (sidebar) asks "Did Eva solve your problem?" with Yes, No or Skip. This answer feeds the
@@ -470,6 +474,20 @@ The summary is written by Eva and has personal details removed (emails, VINs, ex
 conversation for context: the request lists its conversation number, and the audit page opens it.
 Check the budget banner on the audit page too: if Eva is in **degraded mode**, no model is answering and every
 chat becomes a request.
+
+### During live-chat hours: answer in the chat (Inbox page)
+1. Open `/inbox` and sign in as an editor (viewers cannot reply). Click **Refresh** to see new chats and messages.
+2. The list shows open handoffs, most urgent first, then the longest waiting. **Held by** shows who is already
+   answering a chat. Leave those chats to that colleague.
+3. Choose a chat, read the conversation, and click **Pick up**. From now on Eva does not answer this customer.
+4. Type your reply and click **Send**. Do not type phone numbers, plates or names: they are replaced by placeholders
+   such as `[PHONE]`.
+5. When you are done, click **Hand back to Eva**. The chat leaves the inbox.
+
+If you sign out or stay idle for `STAFF_IDLE_MINUTES`, the chat goes back to Eva by itself and another colleague can
+pick it up. Every pickup, reply and hand-back is recorded with your name under **Takeover audit**.
+Set the hours in Admin > Settings > `LIVE_CHAT_HOURS`, for example `1-5 09:00-17:00` for Monday to Friday.
+Outside those hours customers are only offered the callback.
 
 ### Every week: review quality
 **Weekly review** (`/review`) turns real conversations into quality numbers. Work through it once a week:

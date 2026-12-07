@@ -101,21 +101,30 @@ def _norm(text):
     return "".join(c for c in decomposed if not unicodedata.combining(c)).replace("ς", "σ").replace("’", "'")
 
 
-# Handoff triggers (C2). Patterns match _norm() text. shortcut: short keyword lists, Greek not yet reviewed by a
-# native speaker (docs/OPEN_ITEMS.md); upgrade to staff-managed lists if false positives or misses show up.
+# Handoff triggers (C2). Patterns match _norm() text. shortcut: short keyword lists; Greek and the Greeklish
+# spellings (C03: i/h/y, o/w, x/ch/h, v/b) not yet reviewed by a native speaker (docs/greek-review.md); upgrade to
+# staff-managed lists if false positives or misses show up.
+_X = "(?:x|ch|h)"  # Greeklish spellings of χ
 _HANDOFF = [
     ("human_request", re.compile(
         r"\b(?:talk|speak|chat)\w* (?:to|with) (?:a |an |some |a real )?(?:human|person|someone|agent|"
         r"representative|operator|colleague)|\breal person\b|\bhuman agent\b|\b(?:representative|operator)\b|"
-        r"\b(?:με|σε) (?:εναν? |καποιον? |καποια |πραγματικο )?(?:ανθρωπ|εκπροσωπ|συναδελφ|υπαλληλ)|εκπροσωπ")),
+        r"\b(?:με|σε) (?:εναν? |καποιον? |καποια |πραγματικο )?(?:ανθρωπ|εκπροσωπ|συναδελφ|υπαλληλ)|εκπροσωπ|"
+        r"\b(?:me|se) (?:enan? |kapoion? |kapoia |pragmatiko )?(?:an(?:th|8)r[ow]p|ekpr[ow]s[ow]p|s[yi]nadelf|"
+        r"[yiu]pall[ih]l)|\bekpr[ow]s[ow]p")),
     ("billing_dispute", re.compile(
         r"\bdisput\w*|\bovercharg\w*|\bcharged (?:me )?twice|\bdouble[- ]charg\w*|"
         r"\b(?:wrong|incorrect) (?:invoice|bill|charge)|αμφισβητ|διπλη χρεωσ|χρεωθηκα διπλα|υπερχρεωσ|"
-        r"λαθοσ (?:στο |στον |στη |στην )?(?:τιμολογ|χρεωσ|λογαριασμ)")),
+        r"λαθοσ (?:στο |στον |στη |στην )?(?:τιμολογ|χρεωσ|λογαριασμ)|"
+        rf"\bamfis[vb][ih]t|\bdipl[ih] {_X}re[ow]s|\b{_X}re[ow](?:th|8)[ih]ka dipla|\b[yiu]per{_X}re[ow]s|"
+        rf"\bla(?:th|8)[oe]s (?:st[oh]n? |st[ih]n? )?(?:timolog|{_X}re[ow]s|logariasm)")),
     ("cancellation_refund", re.compile(
         r"\brefund|\bmoney back\b|\bcancel\w* (?:my |the |our )?(?:contract|subscription|service|account|plan)|"
         r"\bterminat\w* (?:my |the |our )?(?:contract|subscription)|επιστροφη (?:των )?χρηματ|αποζημιωσ|"
-        r"ακυρωσ\w* (?:του |τησ |το |την |τη )?(?:συμβολαι|συνδρομ|υπηρεσι|λογαριασμ)|διακοπη (?:τησ )?συνδρομ")),
+        r"ακυρωσ\w* (?:του |τησ |το |την |τη )?(?:συμβολαι|συνδρομ|υπηρεσι|λογαριασμ)|διακοπη (?:τησ )?συνδρομ|"
+        rf"\bepistrof[ih] (?:t[ow]n )?{_X}r[ih]mat|\bapoz[ih]mi[ow]s|"
+        r"\bak[yi]r[ow]s\w* (?:tou |t[ih]s |to |t[ih]n |t[ih] )?(?:s[yi]m[vb]olai|s[yi]ndrom|[yiu]p[ih]resi|logariasm)|"
+        r"\bdiakop[ih] (?:t[ih]s )?s[yi]ndrom")),
 ]
 _UNRESOLVED = re.compile(
     r"\bi don'?t know\b|\bi(?: a|')m not sure\b|\bi (?:can'?t|cannot|couldn'?t) find\b|"

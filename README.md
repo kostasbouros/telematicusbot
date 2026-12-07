@@ -133,6 +133,9 @@ punctuation and treats Greek and Latin lookalike letters as equal. Other redacti
 Before any model call, code checks the message against the "Safety keywords" content (`knowledge/safety_keywords.md`
 by default). A match sends a canned reply and opens a ticket with no model call. The `theft_except:` line exempts
 sales questions ("can it be stolen?"). Rate limits and budgets are checked right after.
+The safety keywords and the code handoff triggers (talk to a person, billing dispute, cancellation or refund,
+`guardrails._HANDOFF`) cover Greek with or without accents and common Greeklish spellings (C03). Native review
+of all Greek wording and keywords: docs/greek-review.md.
 
 ## Grounding and citations (C3, K2-K4)
 - Eva may not invent prices or timelines. Replies end with `[sources: r12]`; the ids go to `messages.source_ids`
@@ -431,5 +434,6 @@ for the widget, light theme with the brand red and Poppins font. Staff OIDC secr
   `CONTENT_REVIEW_DAYS`), or publish a corrected version. Go live when the tab shows none.
 - **Safety keywords**: an existing database keeps its own "Safety keywords" item. Add the `theft_except:` line from
   `knowledge/safety_keywords.md` in the admin page, so a "can it be stolen?" sales question is not answered as a
-  theft report.
+  theft report. Also copy the Greeklish terms added in C03 (2026-12-07) from that file into each category line;
+  without them an older database misses spellings such as "mou piran to amaxi".
 - Open decisions for counsel, operations and the Greek reviewer: docs/OPEN_ITEMS.md.

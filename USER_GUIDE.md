@@ -280,7 +280,8 @@ open **Version history**, click **Restore this version** (it becomes a new draft
    fact, and customers never see the marker. Replace each one with the confirmed answer.
 4. **Add the theft exception to the safety keywords.** A database created earlier keeps its own "Safety
    keywords" item. Add the `theft_except:` line from `knowledge/safety_keywords.md` to it. Without it, a sales
-   question such as "can it be stolen?" is treated as a real theft report.
+   question such as "can it be stolen?" is treated as a real theft report. Copy the newer Greeklish terms
+   (Greek typed in Latin letters, such as "mou piran to amaxi") from the same file into each category line too.
 5. **Fill the gaps.** Upload or write the manuals, price lists and FAQs that are missing (below).
 6. **Publish** with a reason such as "go-live content", then publish again after any later change.
 

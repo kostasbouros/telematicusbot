@@ -14,6 +14,9 @@ Python 3.11+, Streamlit, the Anthropic SDK (plus `google-genai` and `ollama`), a
    pip install -r requirements.txt
    copy .env.example .env      # cp on macOS/Linux; then paste your key yourself
    ```
+   Dependencies (`requirements.txt`, minimums): streamlit, anthropic, python-dotenv, google-genai, ollama, pypdf,
+   python-docx, Authlib (OIDC staff sign-in) and pytest. `.env.example` lists most settings but not all; the
+   admin **Settings** tab and the configuration reference below cover every one.
 
 ## Run
 ```
@@ -47,7 +50,23 @@ For each message, `routing.rank()`:
    really cheaper. Gemini and Ollama prompts are priced as plain input.
 
 Each tier has its own output cap and effort (`MAX_TOKENS_TIER1/2`, `EFFORT_TIER1/2`; defaults 1024/2048 and
-low/medium). Thinking stays adaptive.
+low/medium). Setting `EFFORT` overrides the per-tier effort for every model. Thinking stays adaptive.
+
+Known Claude prices (USD per million tokens, input / output / cache read; `PRICE_VERSION` 2026-12-06.2 is frozen
+into every logged call):
+
+| Model | In / out | Cache read |
+|---|---|---|
+| claude-haiku-5-5 | $0.10 / $0.50 (above 100K prompt tokens: $0.50 / $2.50) | $0.01 |
+| claude-sonnet-5-5 | $2 / $10 | $0.10 |
+| claude-opus-5-5 (default `EVAL_JUDGE_MODEL`) | $4 / $20 | $0.20 |
+| claude-sonnet-5 | $2 / $10 | $0.20 |
+| claude-sonnet-4-6 | $3 / $15 | $0.30 |
+| claude-haiku-4-5 | $1 / $5 | $0.10 |
+
+Gemini defaults to $0.30 in / $2.50 out (cache read is input/10), 1M context; it stays off until
+`GEMINI_PAID_TIER_CONFIRMED=true`. `GEMINI_API_KEY` enables it (`GOOGLE_API_KEY` is not read). `config._LIFECYCLE`
+holds model retirement dates; `routing.retirement_warnings` warns `RETIREMENT_WARNING_DAYS` (90) ahead.
 
 ## Budgets and abuse limits (O3)
 Checked before any model call, after the safety keywords (`ChatBot.gate`):
@@ -69,6 +88,19 @@ The cheapest model answers; the others are fallbacks. If a model fails before an
 example, Ollama is not running), the next one takes the turn. After a tool has run, there is no retry, so a
 support request is never opened twice. Token counts for ranking are estimated at ~4 characters per token.
 
+## Reliability (O2)
+Every model attempt, failed ones too, is a `usage_log` row with `turn_id`, `attempt_no`, status and error kind.
+- **Retries**: up to `MAX_ATTEMPTS_PER_MODEL` (3) per model, jittered backoff from `BACKOFF_BASE_S` (0.5s) to
+  `BACKOFF_CAP_S` (4s), and no new attempt after `TURN_DEADLINE_S` (25s).
+- **Circuit breaker** per provider and model: `BREAKER_FAILURES` (5) failures within `BREAKER_WINDOW_S` (60s)
+  skip that model for `BREAKER_COOLDOWN_S` (45s).
+- **Billing stop**: an HTTP 402, a `billing_error`, an Anthropic spend-limit error, or a code in `SPEND_CAP_CODES`
+  disables that provider for `PROVIDER_DISABLE_S` (3600s).
+- **Concurrency**: `MAX_CONCURRENT_MODEL_CALLS` (6, per process, locked).
+- **Partial replies** are stored with a status; the customer gets a **Retry** button. When nobody can answer, a
+  static fallback reply is used and counted as a fallback in the KPIs.
+The audit page has a per-model **Reliability** table built from these rows.
+
 Gemini and Ollama see the same system prompt, knowledge seed and tools. History is stored as Claude content
 blocks and converted for each provider (`providers.py`), so a conversation can move between providers. They
 don't get Claude's thinking blocks or prompt cache, and the API drops (without billing) earlier Claude
@@ -84,14 +116,47 @@ request banner show the customer their real details. After an app restart the se
 Eva then needs an earlier phone or plate, the tool asks the customer to type it again.
 Staff see the requests on the feedback page, under "Support requests".
 
+Greek, Greeklish (Greek in Latin letters) and mixed-language messages are handled (C5). Plate matching ignores
+punctuation and treats Greek and Latin lookalike letters as equal. Other redaction tokens are numbered too
+(`[NAME_n]`, `[DEVICE_ID_n]`).
+
+## Customer chat
+- Greek/English toggle (one language at a time); `?lang=el|en` picks it on the first visit; `?widget=1` is the
+  embedded-widget layout. A notice tells the customer they are talking to an AI (S1).
+- Sidebar lists only this browser session's chats; new chat and per-chat delete (soft delete).
+- Thumbs and an optional comment on each reply; **End chat** asks "was this solved?" and stores an outcome
+  (for example `confirmed_resolved`, `escalated`) and a rating.
+- **Talk to a person** button and form (phone validated) open a ticket with a handoff reason
+  (`customer_button`, `customer_form`, `ai_unavailable`, or a safety category).
+
+## Safety pre-check (C1)
+Before any model call, code checks the message against the "Safety keywords" content (`knowledge/safety_keywords.md`
+by default). A match sends a canned reply and opens a ticket with no model call. The `theft_except:` line exempts
+sales questions ("can it be stolen?"). Rate limits and budgets are checked right after.
+
+## Grounding and citations (C3, K2-K4)
+- Eva may not invent prices or timelines. Replies end with `[sources: r12]`; the ids go to `messages.source_ids`
+  and the marker is hidden from display only. A reply with no source goes to the "Unsupported figures" queue on the
+  feedback page; figures the customer typed themselves are marked `echoed:`.
+- `KNOWLEDGE_WARN_TOKENS` (60000) makes the admin page warn when the knowledge block grows too large.
+
 ## Tools
 - `create_support_request(request_type, plate, summary, contact_name, contact_phone, preferred_contact_time,
   language, urgency)`: refused without a phone, and without a plate for vehicle-specific types (an install
   may give a VIN in the summary instead). Returns the request number, e.g. `REQ-7`, shown in a banner.
 - `escalate_to_human(reason, summary, urgency, contact_phone)`: urgent handoff, same ticket table.
 
+Details (`config.py`, `tools.py`): `request_type` is one of 16 values (`login_help`, `account_change`, `driver_id`,
+`false_alert`, `battery`, `no_communication`, `device_fault`, `install`, `deinstall`, `cancellation_or_transfer`,
+`billing`, `new_service`, `report`, `how_to`, `platform_error`, `other`). A plate is required for `driver_id`,
+`false_alert`, `battery`, `no_communication`, `device_fault`, `install`, `deinstall` and
+`cancellation_or_transfer`. Schemas are `strict`. Length caps: summary 500, reason 300, contact name 100,
+preferred time 100, phone 40, plate 20, anything else 100. The customer's "yes" is a code match (`tools.is_yes`)
+on Greek, English and Greeklish words, in messages of 80 characters or fewer.
+
 Anything marked `[CONFIRM ...]` in `knowledge/*.md` is unverified. The marker is stripped from every reply
-shown to customers, but kept in the stored history.
+shown to customers, but kept in the stored history. On the admin page, **Unverified [CONFIRM] items** chooses
+what the model sees: `exclude` (default) removes whole lines containing `[CONFIRM` from the prompt, `mark` keeps them.
 
 ## Platform manual
 `knowledge/platform_manual.md` (the 3Dtracking User Manual, converted to text) is loaded into the prompt
@@ -194,6 +259,15 @@ API keys (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`) set here are stored **in the da
 overwritten in place), so database backups contain them: protect backups like `.env`. The live apply is per
 process; run a single Streamlit process, or restart the others after a change.
 
+The Content tab has inner tabs: Content, Categories, Expiry queue, Unverified and Never verified.
+
+## Weekly review and KPIs (V2)
+The **Weekly review** page (`/review`, `pages/review.py`, `kpi.py`) shows a stratified weekly sample of chats plus
+`REVIEW_RANDOM_SAMPLE` (12) random ones. Editors record a finding per chat (tag, severity, disposition); other
+roles read only. The KPI dashboard counts outcomes, handoffs, fallbacks and repeat contacts. Related settings:
+`ABANDON_AFTER_HOURS` (24, idle chats with no outcome count as abandoned), `REPEAT_CONTACT_DAYS` (7),
+`REPEAT_CONTACT_USE_IP` (false, locked), `KPI_MIN_N` (10, smaller samples show "low n").
+
 ## Tool calls and support requests
 Every tool call the model makes writes one row to `tool_audit` (conversation, tool, a SHA-256 of the arguments,
 outcome, model, time). Append-only; arguments are not stored there. Arguments are checked in code whatever the
@@ -220,7 +294,9 @@ and per-model figures for any period, a daily cost chart, a CSV export, and ever
 transcript, message timestamps and per-reply cost.
 It also shows today's and this month's spend against the budget caps, the recorded 80%/100% crossings, and a
 "Thinking tokens (measurement)" table: output tokens against the estimated visible output, split by whether the
-reply had thinking blocks, to check whether thinking is billed as output.
+reply had thinking blocks, to check whether thinking is billed as output. It also has the per-model
+**Reliability** table (O2) and an **Erasure request (DSAR)** section: editors export a person's data as JSON and
+hard-erase it; each erasure is recorded in `erasure_log` (see docs/DATA_MAP.md).
 
 Each reply row also stores **why that model was chosen** (`routing.explain`): the screen's verdict, the tier
 needed, the chosen model's estimated cost against the other candidates, the models that weren't eligible and
@@ -273,6 +349,11 @@ python evals/lesson_ab.py --lesson-id 7  # mocked, free: golden set without and 
 python evals/calibrate.py labels.csv run.csv  # judge vs 30-50 human labels: kappa, sensitivity,
                                 #   specificity, corrected pass rate with a 95% interval
 ```
+CI (`.github/workflows/tests.yml`) runs `pytest` on Python 3.11 and 3.14; `BRANCH_PROTECTION.md` describes the
+required check. The golden set has 61 cases; the schema has 22 migrations.
+
+More docs: `USER_GUIDE.md` (staff and operator walkthrough), `docs/BEST_PRACTICES.md`, `docs/DATA_MAP.md`,
+`docs/GAP_CHECK.md`, `docs/OPEN_ITEMS.md`, `docs/RETRIEVAL_TRIGGER.md`.
 
 ## How it fits together
 | File | Role |
@@ -309,6 +390,31 @@ Rollback means restoring an old version as a new draft, then approving and publi
 Each conversation also freezes `seed_renderer_version`. A change to how `prompts.seed_messages` renders the seed must
 add a new `_render_vN` to `prompts._RENDERERS` and bump `SEED_RENDERER_VERSION`. Never edit an old renderer: resumed
 chats are rebuilt with the version they started on, so they stay byte-identical.
+
+## Configuration reference
+Defaults from `config.py`; all can be set in `.env`, and most on Admin > Settings. 🔒 = locked (env only).
+
+| Group | Settings (default) |
+|---|---|
+| Models | `MODEL` (claude-sonnet-5-5), `FAST_MODEL` (claude-haiku-5-5), `MAX_TOKENS` (2048), `MAX_TOKENS_TIER1/2` (1024/2048), `EFFORT` (empty), `EFFORT_TIER1/2` (low/medium), `SCREEN_INPUTS` (true), `EXPECTED_OUTPUT_TOKENS` (500) |
+| Keys | `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` (secrets; can be stored via Settings) |
+| Gemini | `GEMINI_PAID_TIER_CONFIRMED` (false), `GEMINI_MODEL`, `GEMINI_PRICE_IN/OUT` (0.30/2.50), `GEMINI_TIER` (2), optional `GEMINI_LONG_ABOVE`, `GEMINI_PRICE_IN_LONG`, `GEMINI_PRICE_OUT_LONG` (all three or none) |
+| Ollama | `OLLAMA_HOST` (off), `OLLAMA_MODEL` (qwen3:8b), `OLLAMA_NUM_CTX` (32768), `OLLAMA_TIER` (1) |
+| Conversation | `MAX_TOOL_ROUNDS` (5), `LOOP_GUARD_REPEATS` (1), `MAX_HISTORY` (100), `MAX_INPUT_CHARS` (2000), `COMPETITORS` (empty), `MAX_TICKETS_PER_CONVERSATION` (3) |
+| Budgets | `DAILY_BUDGET_USD`, `MONTHLY_BUDGET_USD` (off), `BUDGET_ALERT_RATIO` (0.8), `CONVERSATION_SOFT_CAP_USD` (0.25), `CONVERSATION_HARD_CAP_USD` (1.00) |
+| Rate limits | `RATE_SESSION_BURST/PER_MIN` (10/10), `RATE_IP_BURST/PER_MIN` (30/30), `TRUSTED_PROXY_HOPS` (0) |
+| Reliability | `TURN_DEADLINE_S` (25), `MAX_ATTEMPTS_PER_MODEL` (3), `BACKOFF_BASE_S/CAP_S` (0.5/4), `BREAKER_FAILURES/WINDOW_S/COOLDOWN_S` (5/60/45), `PROVIDER_DISABLE_S` (3600), `SPEND_CAP_CODES` (empty), `MAX_CONCURRENT_MODEL_CALLS` (6) 🔒 |
+| Content | `CONTENT_EXPIRY_WARN_DAYS` (14), `CONTENT_REVIEW_DAYS` (180), `KNOWLEDGE_WARN_TOKENS` (60000), `CONTENT_TWO_PERSON` (false) 🔒 |
+| Lessons | `LESSON_MAX_ACTIVE` (5), `LESSON_MAX_TOKENS` (400), `LESSON_REVIEW_DAYS` (90), `LESSON_MAX_CHARS` (500), `LESSON_VERBATIM_WORDS` (8) |
+| Review/KPI | `REVIEW_RANDOM_SAMPLE` (12), `KPI_MIN_N` (10), `ABANDON_AFTER_HOURS` (24), `REPEAT_CONTACT_DAYS` (7), `REPEAT_CONTACT_USE_IP` (false) 🔒 |
+| Privacy/data | `DB_PATH` (data/eva.db) 🔒, `REDACT_STORED` (true) 🔒, `RETENTION_DAYS` (90) |
+| Operations | `BACKUP_RETENTION_DAYS` (30), `HEALTH_MIN_FREE_MB` (500), `HEALTH_STALE_HOURS` (24) |
+| Staff | `STAFF_AUTH` (oidc) 🔒, `STAFF_ADMINS/EDITORS/VIEWERS`, `STAFF_PASSWORD_HASHES` 🔒, `STAFF_IDLE_MINUTES` (30) |
+| Evals | `EVAL_JUDGE_MODEL` (claude-opus-5-5; must differ from `MODEL` and `FAST_MODEL`), `EVAL_DB_PATH` (data/evals.db), `EVAL_MAX_REPLY_CHARS` (1500), all 🔒 |
+
+Streamlit config (`.streamlit/config.toml`): sidebar navigation off (pages link to each other), static serving on
+for the widget, light theme with the brand red and Poppins font. Staff OIDC secrets live in
+`.streamlit/secrets.toml`.
 
 ## Deploy to Streamlit Community Cloud
 1. Push the repo to GitHub (`.env` and `data/` are git-ignored).

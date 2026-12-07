@@ -51,6 +51,9 @@
 - Every tool call writes one tool_audit row (ChatBot.handle_tool_use). create_support_request needs a code-detected
   customer yes in a later turn (tools.is_yes), never a model flag; idempotency key per (conversation, summary); cap
   MAX_TICKETS_PER_CONVERSATION. The output check (guardrails.output_flags) withholds a reply from display only.
+- Live takeover (C02/A05, pages/inbox.py): a staff reply is an assistant row with messages.staff_actor (db.staff_reply,
+  holder only); who holds a chat is derived from append-only takeover_events (db.takeover_holder, idle = released).
+  While held the AI makes no call (ChatBot.save_held_turn). Never show staff_actor to the customer or a model.
 - Secrets in .env / .streamlit/secrets.toml, or set by an admin on Admin > Settings (db.settings_values, current value
   only; decided 2026-12-06). Never read, print, log or commit them; history and UI show only app_settings.display.
 - Admin settings: app_settings.SETTINGS is the registry (help text, ranges, locks). Overrides live in settings_values,

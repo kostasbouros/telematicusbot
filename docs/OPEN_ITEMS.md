@@ -30,9 +30,25 @@ These are not decided. Each one needs a person to confirm it. In code, `[CONFIRM
 | Handoff keyword lists (human request, billing dispute, cancellation or refund). Greeklish added 2026-12-07 (C03, synthetic phrasings); review sheet docs/greek-review.md | guardrails.py `_HANDOFF` | A native Greek speaker, plus support staff, for misses and false positives |
 | What counts as an "unresolved" turn, and the limit of 3 in a row (the offer appears after 2). Decided 2026-12-06: keep 2/3; revisit after the first weekly reviews | guardrails.py `_UNRESOLVED`, chatbot.py `UNRESOLVED_LIMIT` | Decided |
 | The website widget's own text (panel status "Virtual assistant · Online", footer) is in static/eva-widget.js, not i18n.py | unchanged | Product and counsel, with the disclosure wording |
-| Labelling human-agent messages after handoff: staff cannot reply inside a chat yet, so there is nothing to label | none | Product, if a staff-reply channel is built |
+| Labelling human-agent messages after handoff. Built 2026-12-07 (C02/A05, migration 25): a colleague's reply shows a person icon and "Support colleague" | i18n.py `staff_label`, app.py `STAFF_AVATAR` | Counsel, with the disclosure wording; Greek in docs/greek-review.md |
 | A code-triggered ticket does not stop a later escalate_to_human, so one chat can get two tickets | chatbot.py shortcut comment | Support staff, if duplicates cause trouble |
 | A ticket from the button or a trigger has a phone only if the customer typed one in this session; the banner then asks for it | app.py `handoff_no_phone` | Support staff |
+
+## Live takeover and staff inbox (C02, A05)
+
+Built 2026-12-07 without A01 (ticket status and assignee), as decided. Decided 2026-12-07: staff hours are a
+setting, the customer's chat polls, and staff replies are redacted and kept with the chat.
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| **[CONFIRM]** Live-chat hours. Empty by default, which turns live chat off | `LIVE_CHAT_HOURS` (Admin > Settings) | Support lead / Operations |
+| Hours are read in the server's local time. A host not on Greek time needs a timezone setting | app_settings.py `live_hours_open` shortcut | IT / hosting |
+| No notification of a new handoff: staff must watch the Inbox page, which refreshes only when they click | pages/inbox.py | Support lead, if a notification is needed (email needs SMTP settings) |
+| Staff text is redacted without the customer's placeholder list: a phone number a colleague types reaches the customer as `[PHONE]` | pages/inbox.py `redact_pii` | Support lead |
+| An image the customer sends while a colleague holds the chat is dropped; only the text is stored | app.py shortcut comment | Support lead, if photos are needed live |
+| Fixed 5-second poll in the customer's chat; not yet checked in a real browser (it could clear a half-typed message) | app.py `LIVE_POLL_S` | Engineering, before go-live |
+| A staff reply can appear in a later urgent ticket's "what Eva said" list (only after a hand-back) | chatbot.py `request_human` | Engineering, if it confuses staff |
+| **[COUNSEL]** Staff emails in `takeover_events` are kept after the chat is purged | db.py migration 25 | Legal counsel |
 
 ## Safety pre-check (C1, S5)
 

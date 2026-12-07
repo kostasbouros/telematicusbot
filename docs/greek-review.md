@@ -67,6 +67,9 @@ Generated 2026-12-07 from i18n.py and knowledge/*.md (gap C03). Line numbers are
 | 55 | knowledge/glossary.md:15 | Glossary: Towing detected (alert name) | Towing detected (keep as shown) · ρυμούλκηση [CONFIRM: Greek explanation word] | | |
 | 56 | knowledge/glossary.md:16 | Glossary: Main power disconnection (alert name) | Main power disconnection (keep as shown) · αποσύνδεση τροφοδοσίας [CONFIRM: Greek explanation word] | | |
 | 57 | knowledge/glossary.md:17 | Glossary: Unauthorized start (alert name) | Unauthorized start (keep as shown) · μη εξουσιοδοτημένη εκκίνηση [CONFIRM: Greek explanation word] | | |
+| 58 | i18n.py `live_open` | C02, added 2026-12-07: request banner during live-chat hours | Ένας συνάδελφος μπορεί επίσης να συμμετάσχει εδώ, σε αυτή τη συνομιλία. | | |
+| 59 | i18n.py `live_held` | C02, added 2026-12-07: request banner while a colleague holds the chat | Ένας συνάδελφος βρίσκεται τώρα σε αυτή τη συνομιλία. Η Eva δεν απαντά μέχρι να ολοκληρώσει. | | |
+| 60 | i18n.py `staff_label` | C02, added 2026-12-07: label above a colleague's message | Συνάδελφος υποστήριξης | | |
 
 ## 2. Trigger keyword lists (not shown to customers)
 

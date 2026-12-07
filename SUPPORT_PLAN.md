@@ -42,7 +42,7 @@ high volume repetitive | fast info synthesis | 24/7 | consistent voice
 knowledge/*.md, edited by the support team, reviewed monthly
 
 ## Escalation triggers and handoff channel
-Explicit request for a person, claims or complaints, legal threats, repeated failure, detected frustration. Channel: ticket in SQLite (handoff_tickets), shown in the app banner.
+Explicit request for a person, claims or complaints, legal threats, repeated failure, detected frustration. Channel: ticket in SQLite (handoff_tickets), shown in the app banner. During `LIVE_CHAT_HOURS` an editor can also pick the chat up on the Inbox page and reply inside it; Eva stays silent until they hand it back.
 
 ## Success criteria (illustrative targets, replace with your baseline)
 - Response accuracy >= 95% on the eval set; topic adherence >= 98%; citation relevance >= 90%

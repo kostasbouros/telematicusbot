@@ -1,6 +1,7 @@
 # Eva: the complete guide, from installation to customer use
 
-Eva is a chat assistant for our tracking customers. She answers in Greek or English, explains the tracking
+Eva is a chat assistant for our tracking customers. She answers in Greek or English (or another language staff
+add on the Translations page), explains the tracking
 platform from its user manual, and opens support requests for the team to follow up.
 
 This guide follows the order you will actually work in. Do the parts one after another the first time, then use
@@ -39,8 +40,11 @@ customers or competitors.
 | Viewer | Read every staff page, change nothing | `STAFF_VIEWERS` |
 | Editor | Viewer rights, plus change content, propose and approve lessons, record review findings, export or erase a customer's data | `STAFF_EDITORS` |
 | Admin | Editor rights, plus change settings on the Settings tab | `STAFF_ADMINS` |
+| Translator | Opens only the Translations page: writes translations of the customer screen and sends them for review | `STAFF_TRANSLATORS` |
+| Translation admin | Translator rights, plus approve translations, change the English text, add languages and switch them on or off, run the machine pre-translation | `STAFF_TRANSLATION_ADMINS` |
 
-Each list holds work email addresses separated by commas. The three lists are read only when Eva starts, and
+Admins (`STAFF_ADMINS`) also have translation admin rights. Each list holds work email addresses separated by
+commas. The lists are read only when Eva starts, and
 only an engineer can change them (in `.env`). That is on purpose: nobody can give themselves more rights from
 the screen.
 
@@ -56,6 +60,7 @@ the page to move between them.
 | `/feedback` | Feedback | Support requests, rated answers, proposing lessons, unsupported figures |
 | `/review` | Weekly review | A weekly sample of conversations and the quality numbers |
 | `/lessons` | Lessons | Taking a lesson live |
+| `/translations` | Translations | The customer screen's texts in each language, and the languages customers can pick |
 
 ### How the pieces fit
 1. The **customer** writes a message. Phone numbers, plates, emails and card numbers are hidden before any model
@@ -155,8 +160,8 @@ password. The username is the person's work email. Passwords are never stored, o
 5. Open http://localhost:8501/admin. A sign-in box asks for **Username** and **Password**. Enter your email
    and password.
 
-**Add another person later:** run `python ops.py hash-password` for them, put their email in `STAFF_EDITORS` or
-`STAFF_VIEWERS`, add their line to `STAFF_PASSWORD_HASHES` separated by a comma from the others, and restart.
+**Add another person later:** run `python ops.py hash-password` for them, put their email in `STAFF_EDITORS`,
+`STAFF_VIEWERS`, `STAFF_TRANSLATORS` or `STAFF_TRANSLATION_ADMINS`, add their line to `STAFF_PASSWORD_HASHES` separated by a comma from the others, and restart.
 They choose their own password, so you never need to know it.
 
 **Good to know about sign-in** (both modes):
@@ -396,7 +401,8 @@ Details and an example schedule are in the README, section "Operations".
 - [ ] Budgets, rate limits and retention are set (Part 4)
 - [ ] **Never verified** tab is empty, Guardrails and Escalation policy are filled, content is published
 - [ ] The theft exception is in the safety keywords
-- [ ] The rehearsal table above passed in both languages
+- [ ] The rehearsal table above passed in both languages (and in every extra language you switched on)
+- [ ] Every extra language has its words in the safety keywords, and a native speaker approved its screen texts
 - [ ] Backups are scheduled and one restore test has passed
 - [ ] Your privacy notice mentions the IP address and browser that Eva records for staff, the retention period,
   and that the chat's address-bar link reopens it for `RESUME_MINUTES` (2 hours by default)
@@ -410,8 +416,9 @@ This is a chat as the customer lives it. Use it to train the team and to answer 
 
 1. **Open.** The customer sees a welcome card ("Hi, I'm Eva") with four one-tap questions, or types their own.
    A notice says they are talking to an AI, not a person.
-2. **Language.** **Ελληνικά** or **English** at the top right (Greek by default). The whole screen and Eva's
-   answers use only that language. The choice is saved with the conversation.
+2. **Language.** **Ελληνικά** or **English** at the top right (Greek by default), plus any language staff
+   switched on. The whole screen and Eva's answers use only that language; a screen text that has no approved
+   translation yet shows in English. The choice is saved with the conversation.
 3. **Ask.** While Eva works, "Eva is typing..." shows. If an admin has switched on **IMAGE_UPLOADS**
    (Admin > Settings > Models & replies; off by default), the customer can attach **one screenshot** per message
    (PNG or JPEG up to 2 MB, both adjustable there). A note above the box asks them not to send photos of faces,
@@ -545,6 +552,41 @@ pipeline offline; `--yes` runs live and costs money:
 python evals/lesson_ab.py --lesson-id 7
 ```
 
+### Translating the customer screen (Translations page)
+Every text on the customer screen (buttons, notices, the fixed replies Eva sends for safety or limits) is kept
+in the database in English, with one translation per language. Customers see a translation only once it is
+**approved**; until then, that one line shows in English. Greek is already approved, so nothing changes until
+you change it.
+
+**Translate a line** (translators and translation admins):
+1. Open `/translations` and pick the **Language**.
+2. Narrow the list: **Status** (missing, pending, under review, approved), **Outdated only** (the English changed
+   after the translation was approved), or search for a word.
+3. Under **Edit a line**, pick the line, read the English and the **Live text** customers see now, write the new
+   version and click **Save as pending**. Keep every placeholder in curly brackets, such as `{id}` or `{mb}`,
+   exactly as in English: the screen fills them in, and the page refuses a save that changes them.
+4. When it is ready, click **Send for review**.
+
+**Approve** (translation admins): pick a line that is pending or under review and click **Approve**. Customers
+see it from their next click. **Send back to pending** returns it to the translator. An approved version is
+never edited: to correct it, save a new version and approve that one. You may approve your own lines; for
+safety texts (the 112 and 100 numbers, the AI notice) ask a native speaker to read them first.
+
+**Change the English text** (translation admins): pick **English** as the language and edit the line the same
+way. Once approved, the line's translations show as **Outdated** until someone updates them.
+
+**Pre-translate** (translation admins, free): the page can machine-translate all missing or outdated lines in
+the current filter. It uses the LibreTranslate server installed with Eva, which must be running (Part 9,
+Starting and stopping). Machine output is saved as **under review**, never approved: read and correct it before
+approving. Lines where a placeholder or emoji went missing are listed and left for a person. The names Eva and
+Telematix are kept as written.
+
+**Add a language** (translation admins): open **Languages** at the bottom of the page and enter the code (for
+example `de`), the language's own name (`Deutsch`) and its English name (`German`). It is added switched off.
+Translate it first, then add its words for danger and theft to the **Safety keywords** content item (Part 5),
+tick the box and click **Switch on**. From then on customers can pick it, and **Eva answers in that language**.
+No quality checks cover a new language, so rehearse it as a customer (Part 6). Greek and English always stay on.
+
 ### Every month: costs and housekeeping (Usage & audit)
 Open `/audit`.
 - **Period (UTC)** defaults to the last 30 days.
@@ -592,8 +634,12 @@ restore a backup, erase the same conversations again; the erasure log on this pa
 | Check the code | `pytest -q` |
 | Back up the database | `python ops.py backup --dir backups` |
 | Make a staff password hash | `python ops.py hash-password` |
+| Start the translation server (for Pre-translate; a second terminal) | `.venv\Scripts\libretranslate --load-only en,el,de,fr,it,es,bg,tr` |
 
 Restart Eva after changing `.env`. Changes made in the Settings tab need no restart.
+
+The translation server is optional: Eva works without it, only the Pre-translate button needs it. It is
+installed with Eva on Python 3.13 or newer; the first start downloads the language models.
 
 ### Troubleshooting
 | Symptom | Likely cause | What to do |
@@ -606,6 +652,10 @@ Restart Eva after changing `.env`. Changes made in the Settings tab need no rest
 | "Too many sign-in attempts for this username" | 5 wrong tries | Wait 15 minutes |
 | "Signed out after inactivity" | 30 minutes without a click | Sign in again |
 | Settings fields cannot be changed | You are not in `STAFF_ADMINS` | Ask an engineer to add you and restart |
+| "This account can open only the Translations page" | You are a translator | Use `/translations`; ask an engineer if you need more |
+| A translation does not show to customers | It is pending or under review | A translation admin approves it |
+| "Keep the placeholders exactly as in English" | A `{...}` was changed or removed | Copy the placeholders from the English text |
+| "The LibreTranslate server does not list …, or cannot be reached" | The translation server is not running, or cannot translate into that language | Start it (Part 9); its supported languages are en, el, de, fr, it, es, bg, tr |
 | A setting change did not apply | It was made on a copy of Eva running elsewhere | Restart the other copies; run only one |
 | Customers see "Eva isn't available right now" | The daily or monthly budget is used up, or a provider is down | Check the Budget and Reliability sections on `/audit`; raise the cap in Settings if it is intended |
 | Customers see "wait a minute" | The rate limit was hit | Normal for a burst; raise the rate settings only if real customers are blocked |

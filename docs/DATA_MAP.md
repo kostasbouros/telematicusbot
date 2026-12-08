@@ -4,7 +4,7 @@ For legal counsel. This file lists the personal data Eva handles, where it is ke
 
 ## How customer text flows
 
-1. A customer types a message in the chat (Greek or English). There is no login. A browser session is the only identity.
+1. A customer types a message in the chat (Greek, English, or a language staff switched on). There is no login. A browser session is the only identity.
 2. Before any model sees the message, the code replaces personal details with placeholders such as `[PHONE_1]`, `[NAME_1]`, `[COORDS]` (guardrails.redact_pii). The placeholder-to-real-value list stays in the browser session's memory only. It is never stored and never sent to a model.
 3. The redacted text goes to the model provider and is stored in the database exactly as sent.
 4. If the customer asks for a callback, the code puts the real phone, plate and name back on the support ticket, so staff can call. These are the only real contact details stored.
@@ -35,15 +35,19 @@ What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI
 | Staff sign-in activity (staff email, last seen) | `staff_activity` | Real (staff) | System | No | Kept while active; deleted at the first visit after the idle timeout |
 | Staff email on content edits | `content_revisions.actor` | Real (staff) | Staff | No | Kept (content is never deleted) |
 | Staff email on content approvals and publishes (K1), with the publish reason | `content_revisions.verified_by`, `content_publications.actor` | Real (staff) | Staff | No | Kept; triggers refuse deletion **[COUNSEL]** |
+| Customer-screen texts and their translations, with the translator's and approver's staff email | `ui_languages`, `ui_strings`, `ui_translations` | Staff text, no customer data; staff emails real | Staff (translations page); approved texts shown to customers | Only the fixed safety and limit replies, which become chat history like any reply | **Kept**; never deleted or edited (triggers). Staff emails kept **[COUNSEL]** |
+| Judge verdicts on closed chats (A07): pass, fail or unknown, judge model, rubric hash, cost; no text | `conversation_scores` | No (verdicts only) | Staff (Review page, Judge scores tab) | No | Append-only (triggers refuse deletes and edits); `conversation_id` is cleared when the chat is purged or erased |
+| Resume token, stored only as a SHA-256 hash (C06, the `?chat=` link) | `conversations.resume_hash` | Hash of a random token | System | No | Removed with the chat by the purge or erasure; a deleted or ended chat is never resumable |
 | Placeholder list | Browser session memory | Real | Nobody (code only) | **Never** | Gone when the session ends |
 
 ## Processors and recipients
 
 | Recipient | What it receives | Condition | Terms |
 |---|---|---|---|
-| Anthropic (Claude API) | Redacted chat text, Eva's instructions and knowledge | Always (main provider) | Retained data not used for training without permission. 30-day retention, longer for flagged content. No EU inference region listed **[COUNSEL]: DPA and transfer mechanism** |
+| Anthropic (Claude API) | Redacted chat text, Eva's instructions and knowledge; for judge scoring (A07), the redacted transcript of each closed chat, sent to `EVAL_JUDGE_MODEL` | Always (main provider) | Retained data not used for training without permission. 30-day retention, longer for flagged content. No EU inference region listed **[COUNSEL]: DPA and transfer mechanism** |
 | Google (Gemini API) | Same as above | Only if `GEMINI_PAID_TIER_CONFIRMED` is true (off by default) | Paid-service terms only. Free-tier terms allow human review and product use **[COUNSEL]: DPA** |
 | Ollama (self-hosted model) | Same as above | Only if `OLLAMA_HOST` is set | Runs on our own machine **[CONFIRM]: where it is hosted** |
+| LibreTranslate (in-project translation server) | The English customer-screen texts only (staff-written, no customer data), when a translation admin clicks Pre-translate | `LIBRETRANSLATE_URL`, by default `http://127.0.0.1:5000` on the same machine | None if kept local. If the address is changed to another host, that host receives the texts **[CONFIRM]** |
 | Staff identity provider (OIDC) | Staff sign-in only, no customer data | Staff pages | **[CONFIRM]: which provider** |
 | Hosting provider for the app and its database | Everything in the database | Always | **[CONFIRM]: provider, region, backups** |
 

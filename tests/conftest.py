@@ -20,7 +20,7 @@ def fresh_db(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "STAFF_VIEWERS", set())
     monkeypatch.setattr(config, "STAFF_TRANSLATORS", set())
     monkeypatch.setattr(config, "STAFF_TRANSLATION_ADMINS", set())
-    monkeypatch.setattr(config, "LIBRETRANSLATE_URL", "")  # pre-translation off; tests never call a real server
+    monkeypatch.setattr(config, "GOOGLE_TRANSLATE_API_KEY", "")  # pre-translation off; tests never call a real server
     monkeypatch.setattr(config, "STAFF_IDLE_MINUTES", 30.0)
     monkeypatch.setattr(config, "LIVE_CHAT_HOURS", "")  # C02: live chat off unless a test sets hours
     monkeypatch.setattr(config, "MAX_TICKETS_PER_CONVERSATION", 3)

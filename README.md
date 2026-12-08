@@ -15,8 +15,7 @@ Python 3.11+, Streamlit, the Anthropic SDK (plus `google-genai` and `ollama`), a
    copy .env.example .env      # cp on macOS/Linux; then paste your key yourself
    ```
    Dependencies (`requirements.txt`, minimums): streamlit, anthropic, python-dotenv, google-genai, ollama, pypdf,
-   python-docx, Authlib (OIDC staff sign-in), pillow (customer image checks, C08), pytest, and libretranslate on
-   Python 3.13+ only (Pre-translate server, see Translations page). `.env.example` lists most settings but not all; the
+   python-docx, Authlib (OIDC staff sign-in), pillow (customer image checks, C08), and pytest. `.env.example` lists most settings but not all; the
    admin **Settings** tab and the configuration reference below cover every one.
 
 ## Run
@@ -262,20 +261,11 @@ seeded as approved). A key added to `i18n.TEXT["en"]` registers itself on the ne
 - **New language:** add its code (`de`), its own name (`Deutsch`) and its English name (`German`). It starts off.
   Switching it on adds it to the customer's language picker, and **Eva replies in it** ("Always reply in German
   only…"). First add the language's words to the *Safety keywords* content item: no evals cover it.
-- **Pre-translate (free, local):** uses the LibreTranslate server installed in the project's `.venv`. Start it
-  before using the button (first start downloads the language models):
-
-  ```
-  .venv\Scripts\libretranslate --load-only en,el,de,fr,it,es,bg,tr
-  ```
-
-  It listens on `http://127.0.0.1:5000`, the default `LIBRETRANSLATE_URL` (`off` in `.env` hides the button). It is in
-  `requirements.txt` for Python 3.13+ only (`libretranslate>=1.10`, large). On 3.11/3.12 it needs NumPy < 2, which
-  breaks Streamlit, so there install it in its own venv. The app only talks to it over HTTP. A translation admin can
-  machine-translate the missing or outdated lines in the current filter. The names Eva and Telematix and every emoji
-  are sent as a glossary so they stay as written. The results are saved as *under review*,
-  never approved, and lines that lost a placeholder or an emoji are left for a person. Only the English screen texts
-  are sent.
+- **Pre-translate (Google Cloud Translation):** set `GOOGLE_TRANSLATE_API_KEY` (in `.env` or Admin > Settings) to a
+  key from a Google Cloud project with the Cloud Translation API enabled (Basic/v2; the first 500,000 characters a
+  month are free). Without a key the button is hidden. A translation admin can machine-translate the missing or
+  outdated lines in the current filter. The results are saved as *under review*, never approved, and lines that lost a
+  placeholder, an emoji or the names Eva / Telematix are left for a person. Only the English screen texts are sent.
 
 ## Admin page: Analytics and Settings
 The admin page (`/admin`) has three tabs: **Content** (below), **Analytics** and **Settings**.
@@ -468,7 +458,7 @@ More docs: `USER_GUIDE.md` (staff and operator walkthrough), `docs/BEST_PRACTICE
 | `evals/` | Golden set (`cases.jsonl`), the live and free runners, the judge scorer, the lesson A/B test and calibration. |
 | `static/eva-widget.js` | Website chat widget: launcher button, greeting bubble, chat panel (Eva in an iframe, `?widget=1`). One `<script>` line embeds it; `static/demo.html` shows it. Needs `server.enableStaticServing` (in `.streamlit/config.toml`). |
 | `i18n.py` | Customer-screen text: `texts(lang)` (approved translations, else English per line), the enabled languages, and the translation actions with their rights checks. `TEXT` is only the first-run defaults. |
-| `pages/translations.py`, `machine_translate.py` | Translations page (statuses, filters, languages) and the LibreTranslate client for Pre-translate. |
+| `pages/translations.py`, `machine_translate.py` | Translations page (statuses, filters, languages) and the Google Cloud Translation client for Pre-translate. |
 | `staff.py` | Staff sign-in (OIDC, or username + per-person hashed password; allowlist roles, idle timeout, sign-out), staff-page CSS and the links between the staff pages. |
 | `db.py` | The only module with SQL. Schema changes: append to `db.MIGRATIONS`. |
 | `config.py` | Every setting, overridable from `.env`. |
@@ -508,7 +498,7 @@ Defaults from `config.py`; all can be set in `.env`, and most on Admin > Setting
 | Privacy/data | `DB_PATH` (data/eva.db) 🔒, `REDACT_STORED` (true) 🔒, `RETENTION_DAYS` (90), `RESUME_MINUTES` (120; a refresh reopens the chat via a random `?chat=` token, only its SHA-256 is stored; deleted or ended chats never; 0 = off), `LIVE_CHAT_HOURS` (empty = off; e.g. `1-5 09:00-17:00`, when staff can join a handed-off chat live) |
 | Operations | `BACKUP_RETENTION_DAYS` (30), `HEALTH_MIN_FREE_MB` (500), `HEALTH_STALE_HOURS` (24) |
 | Staff | `STAFF_AUTH` (oidc) 🔒, `STAFF_ADMINS/EDITORS/VIEWERS/TRANSLATORS/TRANSLATION_ADMINS` 🔒, `STAFF_PASSWORD_HASHES` 🔒, `STAFF_IDLE_MINUTES` (30) |
-| Translations | `LIBRETRANSLATE_URL` (http://127.0.0.1:5000, the in-project server; `off` hides the button), `LIBRETRANSLATE_API_KEY` (secret, optional) |
+| Translations | `GOOGLE_TRANSLATE_API_KEY` (secret; empty hides the Pre-translate button) |
 | Evals | `EVAL_JUDGE_MODEL` (claude-opus-5-5; must differ from `MODEL` and `FAST_MODEL`), `EVAL_DB_PATH` (data/evals.db), `EVAL_MAX_REPLY_CHARS` (1500), all 🔒 |
 
 Streamlit config (`.streamlit/config.toml`): sidebar navigation off (pages link to each other), static serving on

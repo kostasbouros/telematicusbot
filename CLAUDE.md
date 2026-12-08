@@ -1,8 +1,8 @@
 # CLAUDE.md
 - Run: `streamlit run app.py` | Tests: `pytest -q` (Anthropic client always mocked) | Eval estimate: `python evals/run_evals.py` (free) | Live evals: `--yes` (costs money; ask first)
 - Python 3.11+. Deps pinned with minimums in requirements.txt (google-genai, ollama, pypdf, python-docx approved
-  2026-12-05; Authlib 2026-12-06; pillow 2026-12-07 (C08 image checks); libretranslate 2026-12-08, a separate local
-  server, never imported, 3.13+ only). No new deps without asking. Tests mock every model client; conftest pins config.MODELS.
+  2026-12-05; Authlib 2026-12-06; pillow 2026-12-07 (C08 image checks); Pre-translate = Google Cloud Translation v2 over
+  stdlib urllib, replaced libretranslate 2026-12-08). No new deps without asking. Tests mock every model client; conftest pins config.MODELS.
 - Prompt architecture (from Anthropic's customer support guide): system prompt = short IDENTITY only
   (prompts.identity(lang): the chat's one language, picked by the customer's toggle: Greek, English, or a language
   staff enabled on pages/translations.py, whose ui_languages.name_en goes into the prompt; el/en never read the DB).

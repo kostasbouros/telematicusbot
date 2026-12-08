@@ -1,4 +1,4 @@
-"""UI translations: approved-only display, English fallback, placeholders, roles, languages, LibreTranslate."""
+"""UI translations: approved-only display, English fallback, placeholders, roles, languages, Google pre-translate."""
 import io
 import json
 import sqlite3
@@ -115,8 +115,14 @@ def test_staff_text_is_escaped_on_the_customer_screen(roles):
     assert "<script>alert(1)</script>" not in html and "&lt;script&gt;" in html
 
 
-def _fake_server(monkeypatch, answer, sent=None):
+def _google(texts):
+    return {"data": {"translations": [{"translatedText": t} for t in texts]}}
+
+
+def _fake_server(monkeypatch, answer, sent=None, requests=None):
     def urlopen(request, timeout):
+        if requests is not None:
+            requests.append(request)
         if sent is not None:
             sent.append(json.loads(request.data))
         if isinstance(answer, Exception):
@@ -124,51 +130,50 @@ def _fake_server(monkeypatch, answer, sent=None):
         body = answer(json.loads(request.data)) if callable(answer) else answer
         return io.BytesIO(json.dumps(body).encode())
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    monkeypatch.setattr(config, "LIBRETRANSLATE_URL", "http://mt.local")
-    monkeypatch.setattr(config, "LIBRETRANSLATE_API_KEY", "k" * 24)
+    monkeypatch.setattr(config, "GOOGLE_TRANSLATE_API_KEY", "k" * 24)
 
 
 def test_pretranslate_saves_under_review_and_checks_placeholders(roles, monkeypatch):
     db.add_ui_language("de", "Deutsch", "German", ADMIN)
     i18n.save("history", "de", "Verlauf", TRANSLATOR)  # someone is on it: skipped
-    sent = []
-    _fake_server(monkeypatch, lambda p: {"translatedText": [
-        "Gespräch {nummer}" if "{id}" in q else "DE " + q for q in p["q"]]}, sent)
+    sent, requests = [], []
+    _fake_server(monkeypatch, lambda p: _google([
+        "Gespräch {nummer}" if "{id}" in q else "DE " + q for q in p["q"]]), sent, requests)
     added, rejected = i18n.pretranslate("de", ["new", "untitled", "history"], ADMIN)
     assert (added, rejected) == (1, ["untitled"])
     assert sent[0]["q"] == [TEXT["en"]["new"], TEXT["en"]["untitled"]] and sent[0]["target"] == "de"
+    assert requests[0].get_header("X-goog-api-key") == "k" * 24 and "k" * 24 not in requests[0].full_url
     row = {r["key"]: r for r in db.ui_translation_rows("de")}["new"]
-    assert row["status"] == "under_review" and row["actor"] == f"mt:libretranslate for {ADMIN}"
+    assert row["status"] == "under_review" and row["actor"] == f"mt:google for {ADMIN}"
     assert i18n.texts("de")["new"] == TEXT["en"]["new"]  # not approved: customers still see English
     with pytest.raises(PermissionError):
         i18n.pretranslate("de", ["new"], TRANSLATOR)
 
 
-def test_pretranslate_keeps_names_and_emoji(roles, monkeypatch):
-    """The local server translates "Eva" (-> Εύα) and turns emoji into "?": the glossary keeps them, the check catches
-    any that still go missing."""
-    sent = []
-    _fake_server(monkeypatch, lambda p: {"translatedText": ["Γεια, είμαι η Eva?" if "👋" in q else "ΕΛ " + q
-                                                            for q in p["q"]]}, sent)
+def test_pretranslate_rejects_lost_names_and_emoji(roles, monkeypatch):
+    """Google has no glossary in v2: a line that loses "Eva" (-> Εύα) or an emoji is left for a person."""
+    _fake_server(monkeypatch, lambda p: _google(["Γεια, είμαι η Εύα 👋" if "👋" in q else "ΕΛ " + q
+                                                 for q in p["q"]]))
     db.add_ui_language("de", "Deutsch", "German", ADMIN)
     added, rejected = i18n.pretranslate("de", ["hero_title", "image_attached"], ADMIN)
-    assert (added, rejected) == (1, ["hero_title"])  # the waving hand was lost: left for a person
-    assert {"Eva": "Eva", "Telematix": "Telematix", "👋": "👋", "📎": "📎"}.items() <= sent[0]["glossary"].items()
+    assert (added, rejected) == (1, ["hero_title"])
+    assert machine_translate.kept("Hi, I'm Eva 👋") == {"Eva", "👋"}
 
 
-def test_supported_reads_the_english_targets(monkeypatch):
-    _fake_server(monkeypatch, [{"code": "en", "targets": ["de", "el"]}, {"code": "pt", "targets": ["en"]}])
-    assert machine_translate.supported("de") and not machine_translate.supported("pt")
+def test_supported_reads_the_languages(monkeypatch):
+    _fake_server(monkeypatch, {"data": {"languages": [{"language": "de"}, {"language": "el"}]}})
+    assert machine_translate.supported("de") and not machine_translate.supported("xx")
     _fake_server(monkeypatch, OSError("down"))
     assert not machine_translate.supported("de")
 
 
-def test_default_is_the_in_project_server():
+def test_api_key_is_a_secret_and_off_by_default():
     import app_settings
-    assert app_settings.SETTINGS["LIBRETRANSLATE_URL"].default == "http://127.0.0.1:5000"
+    s = app_settings.SETTINGS["GOOGLE_TRANSLATE_API_KEY"]
+    assert s.kind == "secret" and s.default == ""
 
 
-@pytest.mark.parametrize("answer", [OSError("down"), {"translatedText": ["only one"]}, {"error": "bad key"}])
+@pytest.mark.parametrize("answer", [OSError("down"), _google(["only one"]), {"error": {"message": "bad key"}}])
 def test_pretranslate_failure_adds_nothing(roles, monkeypatch, answer):
     db.add_ui_language("de", "Deutsch", "German", ADMIN)
     _fake_server(monkeypatch, answer)
@@ -188,8 +193,7 @@ def test_translator_opens_translations_only(sign_in, monkeypatch, roles):
 
 def test_page_saves_a_pending_line_and_hides_the_api_key(sign_in, monkeypatch, roles):
     sign_in(ADMIN, None)
-    monkeypatch.setattr(config, "LIBRETRANSLATE_URL", "http://mt.local")
-    monkeypatch.setattr(config, "LIBRETRANSLATE_API_KEY", "secret-key-123456789012")
+    monkeypatch.setattr(config, "GOOGLE_TRANSLATE_API_KEY", "secret-key-123456789012")
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(OSError("secret-key-123456789012")))
     db.add_ui_language("de", "Deutsch", "German", ADMIN)
     at = AppTest.from_file(str(ROOT / "pages" / "translations.py")).run(timeout=30)

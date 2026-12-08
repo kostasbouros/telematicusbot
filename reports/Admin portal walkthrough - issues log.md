@@ -156,3 +156,63 @@ Bring the staff pages back in line with CLAUDE.md. Ask me before deciding item 2
 
 Summarise each item with the files touched and the pytest result.
 ```
+
+## Follow-up prompts (open items after PR #14)
+
+Prompt 4 is verification only. Prompts 5 to 7 are product decisions: each starts by asking you, then builds only what you approve.
+
+### Prompt 4: check the staff pages in a real browser
+
+```
+Verify the staff pages in a rendered browser. Change nothing in the app unless a defect is found; report first.
+
+Setup: use a throwaway database, never data/eva.db. In a shell set DB_PATH to a new temp file whose path contains "walk", STAFF_AUTH=password, STAFF_EDITORS/STAFF_ADMINS=ana@example.com, STAFF_VIEWERS=vic@example.com, and STAFF_PASSWORD_HASHES built with `python ops.py hash-password` (do not read .env or print any hash). Seed it with a few chats, a handoff ticket, feedback, and one proposed lesson via db.py functions. Start `streamlit run app.py --server.port 8599 --server.headless true`.
+
+Browser: use the Claude in Chrome tools. In an earlier session the page never reached "document idle" and screenshots timed out. If that happens again after 2 attempts, stop and tell me what you saw; do not install Playwright or any other dependency without asking me.
+
+Check, at 1280px and 390px wide, as editor and as viewer, and report pass/fail with a screenshot description for each:
+1. Admin > Settings: change a setting far down the page, click "Review change". The confirm panel (diff, reason, Apply, Cancel) must be visible next to the row without scrolling back to the top; Apply stays disabled until a reason is typed.
+2. Admin > Content: edit an item, save, submit, approve, publish; notices appear after each action and disappear on the next.
+3. Inbox: pick up a chat, type half a reply, wait 20 seconds; the queue and transcript refresh and the typed text is still there. Sign out in another tab or let the idle timeout pass: the refresh pauses with the warning.
+4. Viewer on Feedback and Usage & audit: no phone, plate, name or IP anywhere, including hover text.
+5. Keyboard only: Tab through the Admin page and Settings; focus is always visible, order follows the layout, Enter activates buttons.
+6. No horizontal scroll at 390px on any staff page; tables scroll inside their own frame.
+7. Contrast of disabled buttons and captions looks readable.
+
+Finish with a list of defects (page, steps, expected, actual, severity). Then append them to reports/Admin portal walkthrough - issues log.md as new items B-01, B-02, ... and stop the server.
+```
+
+### Prompt 5: names typed without a cue phrase (A-01 leftover)
+
+```
+Customer names are redacted only after a cue phrase ("my name is", "ονομάζομαι"), so "I am Giorgos Papadopoulos" or "Γιώργος Παπαδόπουλος here" reaches the model and the database. Ask me first, with a recommendation:
+
+Option A: accept the gap and say so in the customer privacy text and docs/OPEN_ITEMS.md.
+Option B: add cues for common patterns ("I am", "this is", "είμαι", "με λένε", signing off with a name) in guardrails._NAME_CUE.
+Option C: a model-based name check before storage. This needs a model call per customer message and cost/latency review, so only propose it with numbers.
+
+After I choose, implement it test-first (tests mock every model client). Measure false positives with at least 30 ordinary customer sentences from evals/cases.jsonl: ordinary text such as "I am having trouble", "this is urgent", "είμαι στο αυτοκίνητο" must not become [NAME]. Report the before/after redaction results on a small table. Do not edit stored history; this changes new text only.
+```
+
+### Prompt 6: foreign plates (A-01 leftover)
+
+```
+Plate redaction only matches the 14 Greek plate letters. tests/test_guardrails.py pins that on purpose ("not Greek plate letters") so codes like "ABC-1234" and "ISO 9001" are left alone. Ask me first: do customers drive foreign-registered vehicles, and which countries?
+
+If yes, propose country-specific patterns (not a blanket "3 letters + 4 digits" rule), for example Cyprus (3 letters + 3 digits), Bulgaria, Albania, Germany, UK. For each give the format, an example, and the false-positive risk against product codes in knowledge/*.md. Wait for my choice.
+
+Then implement only the chosen countries in guardrails.py, keep plate_key() matching for ticket lookup (db.find_conversations), and add tests: each format redacted, the existing negative cases still unchanged, and numbered tokens ([PLATE_1], [PLATE_2]) still map back correctly for tickets. Run pytest -q and report the result.
+```
+
+### Prompt 7: IP-based sign-in limit (A-02 leftover)
+
+```
+Failed password attempts are limited per username only (5 per 15 minutes), so anyone who knows a staff email can lock that person out. Ask me first how the app is deployed: is it behind a reverse proxy (and how many hops, config TRUSTED_PROXY_HOPS), or directly exposed? The client IP is only trustworthy when I confirm that.
+
+Propose one of:
+A) Keep per-username limiting, and add a second per-IP bucket (higher limit, e.g. 20 failures per 15 minutes) so one source cannot lock many accounts and a lockout needs the attacker's IP to stay clean.
+B) Per-IP only for unknown usernames, per-username for known ones.
+C) Leave as is and add an admin-visible lockout notice plus an email-free unlock (an admin clears the bucket from the Settings page).
+
+After I choose, implement it with tests (db.take_token and db.reset_bucket exist; reuse them): a locked username does not block a different username from another IP, 6 failures from one IP across usernames are limited, successful sign-ins still reset only that user's bucket, and the generic error message does not reveal which limit fired. Never log passwords or full IPs. Run pytest -q.
+```

@@ -137,7 +137,10 @@ def test_talk_to_person_works_when_the_model_is_down(monkeypatch):
 def test_talk_to_person_without_a_phone_opens_the_form_and_files_nothing():
     at = AppTest.from_file(APP).run(timeout=30)
     at.button(key="talk_to_person").click().run(timeout=30)
-    assert not at.exception and db.list_tickets() == [] and at.expander[0].proto.expanded
+    assert not at.exception and db.list_tickets() == [] and at.session_state.support_form_open
+    at.session_state.support_form_open = False  # the customer closes the form, then clicks again: it reopens
+    at.button(key="talk_to_person").click().run(timeout=30)
+    assert at.session_state.support_form_open and db.list_tickets() == []
 
 
 def test_blank_message_is_ignored(monkeypatch):

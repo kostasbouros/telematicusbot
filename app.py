@@ -142,7 +142,7 @@ def _talk_to_person():
     if bot._session_contact()["contact_phone"]:
         bot.request_human("customer_button")
     else:  # no phone yet: send them to the form, which checks it, instead of filing a request nobody can call back
-        st.session_state.open_form = True
+        st.session_state.support_form_open = True
 
 
 def _valid_phone(phone):
@@ -155,6 +155,7 @@ def _send_request():
     phone, message = ss.form_phone.strip(), ss.form_message.strip()
     ss.form_error = not _valid_phone(phone)
     if ss.form_error:
+        ss.support_form_open = True
         return
     contact = {"contact_phone": phone, "contact_name": ss.form_name.strip(), "plate": ss.form_plate.strip(),
                "preferred_contact_time": ss.form_time.strip()}
@@ -258,7 +259,7 @@ new_col.button(t["talk_to_person"], icon=":material/person:", key="talk_to_perso
 st.markdown(f'<div class="eva-disclosure" role="note" aria-label="{escape(t["disclosure_label"])}">'
             f'{escape(t["disclosure"])}</div>', unsafe_allow_html=True)
 if not ss.handoff_ticket:  # one ticket per chat: once it exists the banner below replaces the form
-    with st.expander(t["form_title"], icon=":material/call:", expanded=bool(ss.get("form_error") or ss.pop("open_form", False))):
+    with st.expander(t["form_title"], icon=":material/call:", key="support_form_open", on_change="rerun"):  # keyed state, so code can reopen it after the user closed it
         with st.form("support_form"):
             st.text_input(t["form_name"], key="form_name", max_chars=100)
             st.text_input(t["form_phone"], key="form_phone", max_chars=30)

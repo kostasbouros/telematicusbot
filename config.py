@@ -72,10 +72,8 @@ STAFF_ADMINS = {e.strip().lower() for e in _env("STAFF_ADMINS", "").split(",") i
 # approve, edit English and add languages. Env-only, locked like the other allowlists.
 STAFF_TRANSLATORS = {e.strip().lower() for e in _env("STAFF_TRANSLATORS", "").split(",") if e.strip()}
 STAFF_TRANSLATION_ADMINS = {e.strip().lower() for e in _env("STAFF_TRANSLATION_ADMINS", "").split(",") if e.strip()}
-# Machine pre-translation (machine_translate.py): the in-project LibreTranslate server by default (free, local).
-# Set it to "off" to hide the Pre-translate button.
-LIBRETRANSLATE_URL = _env("LIBRETRANSLATE_URL", "http://127.0.0.1:5000").rstrip("/")
-LIBRETRANSLATE_API_KEY = _env("LIBRETRANSLATE_API_KEY", "")
+# Machine pre-translation (machine_translate.py): Google Cloud Translation. Empty hides the Pre-translate button.
+GOOGLE_TRANSLATE_API_KEY = _env("GOOGLE_TRANSLATE_API_KEY", "")
 STAFF_IDLE_MINUTES = float(_env("STAFF_IDLE_MINUTES", "30"))  # accepted default 2026-12-06
 # C4: tickets the model may open in one conversation (code-triggered safety tickets are not limited). [CONFIRM]
 MAX_TICKETS_PER_CONVERSATION = int(_env("MAX_TICKETS_PER_CONVERSATION", "3"))

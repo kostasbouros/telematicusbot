@@ -575,11 +575,11 @@ safety texts (the 112 and 100 numbers, the AI notice) ask a native speaker to re
 **Change the English text** (translation admins): pick **English** as the language and edit the line the same
 way. Once approved, the line's translations show as **Outdated** until someone updates them.
 
-**Pre-translate** (translation admins, free): the page can machine-translate all missing or outdated lines in
-the current filter. It uses the LibreTranslate server installed with Eva, which must be running (Part 9,
-Starting and stopping). Machine output is saved as **under review**, never approved: read and correct it before
-approving. Lines where a placeholder or emoji went missing are listed and left for a person. The names Eva and
-Telematix are kept as written.
+**Pre-translate** (translation admins): the page can machine-translate all missing or outdated lines in
+the current filter with Google Translate. The button shows only once an admin has set the Google Translate API key
+(Admin > Settings > Translations). Machine output is saved as **under review**, never approved: read and correct it
+before approving. Lines where a placeholder, an emoji or the names Eva / Telematix went missing are listed and left
+for a person.
 
 **Add a language** (translation admins): open **Languages** at the bottom of the page and enter the code (for
 example `de`), the language's own name (`Deutsch`) and its English name (`German`). It is added switched off.
@@ -634,12 +634,8 @@ restore a backup, erase the same conversations again; the erasure log on this pa
 | Check the code | `pytest -q` |
 | Back up the database | `python ops.py backup --dir backups` |
 | Make a staff password hash | `python ops.py hash-password` |
-| Start the translation server (for Pre-translate; a second terminal) | `.venv\Scripts\libretranslate --load-only en,el,de,fr,it,es,bg,tr` |
 
 Restart Eva after changing `.env`. Changes made in the Settings tab need no restart.
-
-The translation server is optional: Eva works without it, only the Pre-translate button needs it. It is
-installed with Eva on Python 3.13 or newer; the first start downloads the language models.
 
 ### Troubleshooting
 | Symptom | Likely cause | What to do |
@@ -655,7 +651,7 @@ installed with Eva on Python 3.13 or newer; the first start downloads the langua
 | "This account can open only the Translations page" | You are a translator | Use `/translations`; ask an engineer if you need more |
 | A translation does not show to customers | It is pending or under review | A translation admin approves it |
 | "Keep the placeholders exactly as in English" | A `{...}` was changed or removed | Copy the placeholders from the English text |
-| "The LibreTranslate server does not list …, or cannot be reached" | The translation server is not running, or cannot translate into that language | Start it (Part 9); its supported languages are en, el, de, fr, it, es, bg, tr |
+| "Google Translate does not list …, or cannot be reached (check the API key)" | The key is wrong, the Cloud Translation API is not enabled in its Google project, or Google does not support that language code | Check the key on Admin > Settings and that the API is enabled in the Google Cloud console |
 | A setting change did not apply | It was made on a copy of Eva running elsewhere | Restart the other copies; run only one |
 | Customers see "Eva isn't available right now" | The daily or monthly budget is used up, or a provider is down | Check the Budget and Reliability sections on `/audit`; raise the cap in Settings if it is intended |
 | Customers see "wait a minute" | The rate limit was hit | Normal for a burst; raise the rate settings only if real customers are blocked |

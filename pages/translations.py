@@ -1,7 +1,7 @@
 """Staff page: translate the customer screen. English is the base text; a line reaches customers only when approved.
 
 Translators save lines (pending) and send them for review; translation admins approve, edit the English text, add
-languages and run the LibreTranslate pre-translation. Rights are checked in i18n.py, not here.
+languages and run the Google pre-translation. Rights are checked in i18n.py, not here.
 """
 import sqlite3
 
@@ -91,14 +91,14 @@ else:
         _act(i18n.set_status, latest, "pending", ME, done="Sent back to pending.")
 
 # --- machine pre-translation (admins) ------------------------------------------------------------------------------
-if ADMIN and lang != "en" and config.LIBRETRANSLATE_URL.startswith(("http://", "https://")):  # "off" hides it
-    st.subheader("Pre-translate with LibreTranslate")
+if ADMIN and lang != "en" and config.GOOGLE_TRANSLATE_API_KEY:  # no key hides it
+    st.subheader("Pre-translate with Google")
     todo = [r["key"] for r in shown if r["status"] == "missing" or (r["outdated"] and r["status"] == "approved")]
     st.caption(f"{len(todo)} missing or outdated lines in the current filter. Machine output is saved as "
                "under review, never approved; lines someone is already working on are skipped. Only the English screen "
-               f"texts are sent to {config.LIBRETRANSLATE_URL}.")
+               "texts are sent to Google Cloud Translation.")
     if not machine_translate.supported(lang):
-        st.warning(f"The LibreTranslate server does not list “{lang}”, or cannot be reached.")
+        st.warning(f"Google Translate does not list “{lang}”, or cannot be reached (check the API key).")
     if st.button(f"Pre-translate {len(todo)} lines", disabled=not todo):
         _act(i18n.pretranslate, lang, todo, ME,
              done=lambda r: f"{r[0]} lines saved as under review." + (

@@ -138,6 +138,7 @@ def test_talk_to_person_without_a_phone_opens_the_form_and_files_nothing():
     at = AppTest.from_file(APP).run(timeout=30)
     at.button(key="talk_to_person").click().run(timeout=30)
     assert not at.exception and db.list_tickets() == [] and at.session_state.support_form_open
+    assert '["form"]' in _a11y_script(at)  # scrolled into view: on a phone the page is pinned to the bottom
     at.session_state.support_form_open = False  # the customer closes the form, then clicks again: it reopens
     at.button(key="talk_to_person").click().run(timeout=30)
     assert at.session_state.support_form_open and db.list_tickets() == []
@@ -222,6 +223,7 @@ def test_accessibility_page_language_reply_announcement_and_delete_name(monkeypa
     at = AppTest.from_file(APP).run(timeout=30)
     script = _a11y_script(at)
     assert 'documentElement.lang = "el"' in script and 'const say = "";' in script
+    assert '["top"]' in script  # no conversation yet: show the page top, not Streamlit's pinned bottom
 
     at.chat_input[0].set_value("Γεια").run(timeout=30)
     assert not at.exception

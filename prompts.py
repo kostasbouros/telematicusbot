@@ -85,9 +85,17 @@ def business_hours_line(lang):
     return line if line and "[CONFIRM" not in line else None
 
 
+_safety_keywords_item_id = None
+
 def safety_keywords():
-    """The staff-managed C1 keyword list, or the default file while the item is missing or archived (never empty)."""
-    item = next((c for c in db.current_content() if c["title"] == SAFETY_KEYWORDS), None)
+    """The staff-managed C1 keyword list (by item_id, immune to rename), or the default file (never empty)."""
+    global _safety_keywords_item_id
+    if _safety_keywords_item_id is None:
+        content = db.current_content()
+        item = next((c for c in content if c["title"] == SAFETY_KEYWORDS), None)
+        if item:
+            _safety_keywords_item_id = item.get("item_id")
+    item = next((c for c in db.current_content() if c.get("item_id") == _safety_keywords_item_id), None) if _safety_keywords_item_id else None
     return item["body"] if item else _default_body("safety_keywords.md")
 
 

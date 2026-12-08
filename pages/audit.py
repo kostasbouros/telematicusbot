@@ -226,8 +226,20 @@ def _erasure():
         return
     if by == "Conversation #":
         ids = db.find_conversations(conversation_id=int(query)) if query.isdigit() else []
+        customer_id = None
     else:
         ids = db.find_conversations(contact=query)
+        # Verify all found conversations belong to the same customer (prevents cross-customer erasure)
+        if ids:
+            with db.connect() as conn:
+                customers = {r["verified_customer_id"] for r in conn.execute(
+                    "SELECT DISTINCT verified_customer_id FROM conversations WHERE id IN ({})".format(
+                        ",".join("?" * len(ids))), ids).fetchall() if r["verified_customer_id"]}
+            if len(customers) > 1:
+                st.error(f"Contact info found in {len(customers)} different customer accounts. Cannot proceed.")
+                return
+            customer_id = customers.pop() if customers else None
+            ids = db.find_conversations(contact=query, customer_id=customer_id) if customer_id else ids
     if not ids:
         st.caption("No conversations found.")
         return

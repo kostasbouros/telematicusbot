@@ -7,8 +7,9 @@ load_dotenv()
 
 
 def _env(name, default):
-    # .env.example puts comments after values; an empty value means "use the default".
-    value = os.getenv(name, "").split("#")[0].strip()
+    # Empty value means "use the default". Comments should be on separate lines in .env, not after values
+    # (which breaks passwords/API keys containing "#").
+    value = os.getenv(name, "").strip()
     return value or default
 
 

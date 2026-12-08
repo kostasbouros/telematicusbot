@@ -22,9 +22,17 @@ def test_redact_pii(raw, secrets, tokens):
     assert all(t in out for t in tokens)
 
 
+@pytest.mark.parametrize("iban", ["GR1601101250000000012300695", "GR16 0110 1250 0000 0001 2300 695",
+                                  "DE89 3704 0044 0532 0130 00", "GB29NWBK60161331926819"])
+def test_redact_pii_masks_ibans_whole(iban):
+    assert redact_pii(f"my iban is {iban} thanks") == "my iban is [IBAN] thanks"  # no digit fragment left behind
+
+
 def test_redact_pii_leaves_ordinary_text():
     raw = "The 2024 model, 12 V battery, alert at 11.5 V, 3 vehicles, request REQ-1234."
     assert redact_pii(raw) == raw
+    for raw in ("room A12", "50 euro", "Test Test Test Test", "AB12 is a code"):  # not IBANs
+        assert redact_pii(raw) == raw
     for raw in ("ISO 9001", "GPS 2025", "error code ABC-1234"):  # not Greek plate letters
         assert redact_pii(raw) == raw
 

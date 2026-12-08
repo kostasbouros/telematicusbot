@@ -14,7 +14,7 @@ import streamlit as st
 
 import db
 import limits
-from staff import browser, require_staff, staff_email, staff_nav, transcript
+from staff import browser, contact, require_staff, staff_email, staff_nav, transcript
 
 st.title("Usage & audit")
 ROLE = require_staff()
@@ -72,7 +72,7 @@ def _conversations(start, end):
         return
     st.dataframe([{"#": c["id"], "Title": c["title"], "Started (UTC)": c["created_at"],
                    "Ended (UTC)": c["ended_at"], "Language": c["language"], "Outcome": c["outcome"] or "open",
-                   "Deleted by customer": c["deleted_at"] or "", "IP": c["client_ip"] or "",
+                   "Deleted by customer": c["deleted_at"] or "", "IP": contact(c["client_ip"]) or "",
                    "Browser": browser(c["user_agent"]), "Messages": c["messages"], "Models": c["models"],
                    "Knowledge tokens": c["knowledge_tokens"], "Tokens": c["tokens"], "Cost (USD)": round(c["cost_usd"], 4)} for c in conversations],
                  hide_index=True)
@@ -92,7 +92,9 @@ def _budget():
     for warning in limits.unset_budget_warnings():
         st.warning(warning, icon=":material/savings:")
     for p in state["periods"]:
-        label = f"{p['period']}: {_money(p['spend'])} of {_money(p['cap'])} ({p['spend'] / p['cap']:.0%})"
+        kind, _, when = p["period"].partition(":")  # "day:2026-12-08" / "month:2026-12"
+        name = {"day": "Today", "month": "This month"}.get(kind, kind)
+        label = f"{name} ({when}, UTC): {_money(p['spend'])} of {_money(p['cap'])} ({p['spend'] / p['cap']:.0%})"
         {"ok": st.caption, "alert": st.warning, "degraded": st.error}[p["level"]](label)
     if state["level"] == limits.DEGRADED:
         st.error("Degraded mode: no model answers. Customers get the static reply and a ticket is opened.")
@@ -216,7 +218,7 @@ def _erasure():
     """S2 DSAR: find a customer's conversations, export them, then erase them for good (editors only)."""
     st.subheader("Erasure request (DSAR)")
     if ROLE != "editor":
-        st.info("Read-only: only editors (signed in with OIDC) can export or erase a customer's data.")
+        st.info("Read-only: only editors can export or erase a customer's data.")
         return
     st.caption("Finds conversations by number, or by the phone, plate or name on their tickets (chat text is stored "
                "redacted). Export first, then erase. Usage and tool-audit rows stay, without text.")
@@ -231,10 +233,7 @@ def _erasure():
         ids = db.find_conversations(contact=query)
         # Verify all found conversations belong to the same customer (prevents cross-customer erasure)
         if ids:
-            with db.connect() as conn:
-                customers = {r["verified_customer_id"] for r in conn.execute(
-                    "SELECT DISTINCT verified_customer_id FROM conversations WHERE id IN ({})".format(
-                        ",".join("?" * len(ids))), ids).fetchall() if r["verified_customer_id"]}
+            customers = db.verified_customer_ids(ids)
             if len(customers) > 1:
                 st.error(f"Contact info found in {len(customers)} different customer accounts. Cannot proceed.")
                 return

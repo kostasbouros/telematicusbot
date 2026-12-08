@@ -83,7 +83,7 @@ MAX_TICKETS_PER_CONVERSATION = int(_env("MAX_TICKETS_PER_CONVERSATION", "3"))
 CONTENT_TWO_PERSON = _bool("CONTENT_TWO_PERSON", False)
 CONTENT_EXPIRY_WARN_DAYS = int(_env("CONTENT_EXPIRY_WARN_DAYS", "14"))  # admin expiry queue window. Accepted default 2026-12-06
 CONTENT_REVIEW_DAYS = int(_env("CONTENT_REVIEW_DAYS", "180"))  # approve form prefills review due (decided 2026-12-06)
-# V3 lessons (db.activate_lesson, lessons.py). Hard caps: retire one to add one. Accepted defaults 2026-12-06; docs/OPEN_ITEMS.md,
+# V3 lessons (db.activate_lesson, lesson_policy.py). Hard caps: retire one to add one. Accepted defaults 2026-12-06; docs/OPEN_ITEMS.md,
 # except the 90-day review-by date, which was specified.
 LESSON_MAX_ACTIVE = int(_env("LESSON_MAX_ACTIVE", "5"))
 LESSON_MAX_TOKENS = int(_env("LESSON_MAX_TOKENS", "400"))  # estimated tokens (routing.estimate_tokens), all active

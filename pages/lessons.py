@@ -11,13 +11,14 @@ import streamlit as st
 
 import config
 import db
-import lessons
+import lesson_policy
 from guardrails import safe_markdown
-from staff import friendly_error, require_staff, staff_email, staff_nav
+from staff import friendly_error, notify, require_staff, show_notices, staff_email, staff_nav
 
 st.title("Lessons")
 EDITOR = require_staff() == "editor"
 staff_nav()
+show_notices()
 db.init_db()
 ME = staff_email()
 
@@ -25,16 +26,16 @@ active_count, tokens = db.lesson_usage()
 st.caption(f"{active_count} of {config.LESSON_MAX_ACTIVE} active lessons · ~{tokens} of {config.LESSON_MAX_TOKENS} "
            f"estimated tokens. Retire one to add one. Active lessons leave new conversations "
            f"{config.LESSON_REVIEW_DAYS} days after activation.")
-if notice := st.session_state.pop("lessons_notice", None):
-    st.error(notice)
 
 
-def _act(action, *args):
-    """Run a db or lessons action; a refusal (ValueError) is shown after the rerun."""
+def _act(action, *args, done):
+    """Run a db or lessons action; the result (done, or a refusal such as ValueError) is shown after the rerun."""
     try:
         action(*args)
     except (ValueError, sqlite3.Error) as exc:
-        st.session_state.lessons_notice = friendly_error(exc)
+        notify("error", friendly_error(exc))
+    else:
+        notify("success", done)
     st.rerun()
 
 
@@ -56,19 +57,19 @@ def _proposed(lesson):
     if not EDITOR:
         return
     case_col, link_col = st.columns([3, 1])
-    ids = lessons.case_ids()
+    ids = lesson_policy.case_ids()
     case = case_col.selectbox("Regression case", ids, key=f"case_{lesson['id']}", index=None,
                               placeholder="Pick a golden-set case")
     if link_col.button("Link case", key=f"link_{lesson['id']}", disabled=case is None):
-        _act(lessons.link_case, lesson["id"], case)
+        _act(lesson_policy.link_case, lesson["id"], case, done=f"Linked case {case} to L{lesson['id']}.")
     own = (lesson["owner"] or "") == (ME or "-")
     if own:
         st.caption("You wrote this lesson: another editor must approve it.")
     approve, reject = st.columns(2)
     if approve.button("Approve", key=f"approve_{lesson['id']}", disabled=own or not lesson["linked_case_id"]):
-        _act(db.approve_lesson, lesson["id"], ME)
+        _act(db.approve_lesson, lesson["id"], ME, done=f"L{lesson['id']} approved. Activate it to send it to new conversations.")
     if reject.button("Reject (retire)", key=f"reject_{lesson['id']}"):
-        _act(db.retire_lesson, lesson["id"], ME)
+        _act(db.retire_lesson, lesson["id"], ME, done=f"L{lesson['id']} rejected and retired.")
 
 
 def _approved(lesson):
@@ -76,9 +77,9 @@ def _approved(lesson):
         return
     activate, retire = st.columns(2)
     if activate.button("Activate", key=f"activate_{lesson['id']}"):
-        _act(db.activate_lesson, lesson["id"], ME)
+        _act(db.activate_lesson, lesson["id"], ME, done=f"L{lesson['id']} is active: new conversations get it.")
     if retire.button("Retire", key=f"retire_{lesson['id']}"):
-        _act(db.retire_lesson, lesson["id"], ME)
+        _act(db.retire_lesson, lesson["id"], ME, done=f"L{lesson['id']} retired.")
 
 
 def _active(lesson, now, categories):
@@ -90,13 +91,14 @@ def _active(lesson, now, categories):
         return
     retire, cat_col, promote = st.columns([1, 2, 1])
     if retire.button("Retire", key=f"retire_{lesson['id']}"):
-        _act(db.retire_lesson, lesson["id"], ME)
+        _act(db.retire_lesson, lesson["id"], ME, done=f"L{lesson['id']} retired. New conversations no longer get it.")
     if lesson["promoted_revision_id"] or not categories:
         return
     category = cat_col.selectbox("Knowledge category", categories, format_func=lambda c: c["name"],
                                  key=f"cat_{lesson['id']}", index=None, placeholder="Promote into…")
     if promote.button("Promote to knowledge", key=f"promote_{lesson['id']}", disabled=category is None):
-        _act(db.promote_lesson, lesson["id"], category["id"], ME)
+        _act(db.promote_lesson, lesson["id"], category["id"], ME,
+             done=f"L{lesson['id']} promoted into {category['name']} as a draft: review and publish it on the Admin page.")
 
 
 now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")  # same format as lessons.expires_at

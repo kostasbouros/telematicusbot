@@ -9,13 +9,15 @@ import streamlit as st
 
 import config
 import db
-import lessons
+import lesson_policy
 from guardrails import ECHOED, safe_markdown
-from staff import friendly_error, reply_details, require_staff, staff_email, staff_nav
+from staff import (contact, friendly_error, notify, reply_details, require_staff, sees_contact, show_notices, staff_email,
+                   staff_nav)
 
 st.title("Feedback review")
 EDITOR = require_staff() == "editor"  # approving a lesson changes Eva's prompt: editors only
 staff_nav()
+show_notices()
 db.init_db()  # this page may be the first one opened after a restart (empty database)
 
 st.subheader("Accuracy (share of replies rated helpful)")
@@ -29,9 +31,12 @@ outcomes = db.outcome_stats()
 st.caption("Conversations: " + ", ".join(f"{k} {v}" for k, v in sorted(outcomes.items())))
 
 st.subheader("To review")
-queue = db.list_feedback("new")
+QUEUE_LIMIT, TICKET_LIMIT = 100, 200
+queue = db.list_feedback("new", limit=QUEUE_LIMIT)
 if not queue:
     st.caption("Nothing to review.")
+elif (waiting := db.count_feedback("new")) > len(queue):
+    st.caption(f"Showing the latest {len(queue)} of {waiting}. Dismiss or handle these to see older ones.")
 for item in queue:
     with st.container(border=True):
         st.markdown("👍 Helpful" if item["value"] > 0 else "👎 Not helpful")
@@ -49,7 +54,7 @@ for item in queue:
             key=f"lesson_{item['id']}",
             help="Write it in your own words. Never paste the customer's text or personal data.",
         )
-        flagged = lessons.flags(lesson) if lesson.strip() else []
+        flagged = lesson_policy.flags(lesson) if lesson.strip() else []
         acknowledged = True
         if flagged:
             st.warning("This reads like an instruction to the model: " + ", ".join(flagged))
@@ -58,13 +63,15 @@ for item in queue:
         if approve.button("Propose lesson", key=f"approve_{item['id']}",
                           disabled=not lesson.strip() or not acknowledged):
             try:
-                lessons.propose(lesson, staff_email(), feedback_id=item["id"])
+                lesson_policy.propose(lesson, staff_email(), feedback_id=item["id"])
             except (ValueError, sqlite3.Error) as exc:
                 st.error(friendly_error(exc))
             else:
+                notify("success", "Lesson proposed. A second editor approves it on the Lessons page.")
                 st.rerun()
         if dismiss.button("Dismiss", key=f"dismiss_{item['id']}"):
             db.dismiss_feedback(item["id"])
+            notify("success", "Feedback dismissed.")
             st.rerun()
 
 st.subheader("Unsupported figures")
@@ -98,12 +105,16 @@ st.caption(f"{active} of {config.LESSON_MAX_ACTIVE} active lessons, ~{tokens} of
            "Review, approve, activate and retire them on the Lessons page.")
 
 st.subheader("Support requests")
-st.caption("Phone and plate are the customer's real details; every other field is redacted.")
-tickets = db.list_tickets()
+st.caption("Phone, plate and name are the customer's real details; every other field is redacted."
+           if sees_contact() else "Phone, plate and name are hidden: only editors see a customer's real details.")
+tickets = db.list_tickets(limit=TICKET_LIMIT)
+if tickets and (total := db.count_tickets()) > len(tickets):
+    st.caption(f"Showing the latest {len(tickets)} of {total} support requests.")
 if tickets:
     st.dataframe(
         [{"request": f"REQ-{t['id']}", "created": t["created_at"], "kind": t["kind"], "type": t["request_type"],
-          "urgency": t["urgency"], "plate": t["plate"], "phone": t["contact_phone"], "name": t["contact_name"],
+          "urgency": t["urgency"], "plate": contact(t["plate"]), "phone": contact(t["contact_phone"]),
+          "name": contact(t["contact_name"]),
           "call": t["preferred_contact_time"], "language": t["language"], "summary": t["summary"],
           "reason": t["reason"], "conversation": t["conversation_id"],
           "handoff payload": t["payload"]} for t in tickets],  # set on button and code-triggered handoffs

@@ -15,7 +15,7 @@ import kpi
 from staff import friendly_error, require_staff, staff_email, staff_nav, transcript
 
 st.title("Weekly review")
-EDITOR = require_staff() == "editor"  # findings are attributed to a person: editors with a company sign-in only
+EDITOR = require_staff() == "editor"  # findings are attributed to a person: editors only
 staff_nav()
 
 _LABEL = {t: t.replace("_", " ") for t in config.REVIEW_TAGS + config.DISPOSITIONS + config.SAMPLE_REASONS}
@@ -65,7 +65,15 @@ def _week_picker():
     weeks = [this]
     for _ in range(11):
         weeks.append(kpi.previous_week(weeks[-1]))
-    return st.selectbox("Week (ISO, UTC)", weeks, index=1, key="review_week")  # last complete week by default
+    names = {w: w + (" · this week, in progress" if i == 0 else " · last week" if i == 1 else "")
+             for i, w in enumerate(weeks)}
+    week = st.selectbox("Week (ISO, UTC)", weeks, index=1, key="review_week",  # last complete week by default
+                        format_func=names.get)
+    if not kpi.weekly_sample(week):
+        busy = next((w for w in weeks if w != week and kpi.weekly_sample(w)), None)
+        if busy:
+            st.info(f"No conversations in {week}. Conversations exist in {busy}.", icon=":material/info:")
+    return week
 
 
 def _finding_form(cid, week, reason, supersedes=None):
@@ -106,7 +114,7 @@ def _findings(cid, week, reason):
                        "revision": r["linked_revision_id"], "replaces": r["supersedes"], "by": r["reviewer"],
                        "at (UTC)": r["created_at"]} for r in history], hide_index=True)
     if not EDITOR or not staff_email():
-        st.caption("Only editors with a company sign-in can record findings.")
+        st.caption("Only editors can record findings.")
         return
     st.markdown("**New finding**")
     _finding_form(cid, week, reason)

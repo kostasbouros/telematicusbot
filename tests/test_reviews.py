@@ -291,4 +291,4 @@ def test_viewer_cannot_record_findings(fixture, sign_in):
     at = _page(sign_in, role="viewer")
     at.selectbox(key="review_conversation").set_value(cid).run(timeout=30)
     assert not any(b.key == f"save_{cid}_new" for b in at.button)
-    assert "Only editors with a company sign-in can record findings." in [c.value for c in at.caption]
+    assert "Only editors can record findings." in [c.value for c in at.caption]

@@ -51,6 +51,11 @@ def _input(s, value, help_text, disabled):
     return st.text_input(title(s.name), value, key=key, help=help_text, disabled=disabled)
 
 
+def _is_pending(name):
+    pending = st.session_state.get("settings_pending")
+    return bool(pending) and pending["name"] == name
+
+
 def _row(s, overrides, last, admin):
     value, source = aps.current(s.name, overrides)
     field, action = st.columns([3, 2], vertical_alignment="bottom", gap="medium")
@@ -65,10 +70,11 @@ def _row(s, overrides, last, admin):
         if error:
             field.error(error, icon=":material/error:")
         elif normalised != value or s.kind == "secret":
-            if action.button("Review change", key=f"rev_{s.name}", type="primary"):
+            pending = st.session_state.get("settings_pending")
+            if not (pending and pending["name"] == s.name) and action.button("Review change", key=f"rev_{s.name}", type="primary"):
                 st.session_state.settings_pending = {"name": s.name, "raw": raw}
                 st.rerun()
-    elif source == "override" and action.button("Use .env value", key=f"reset_{s.name}",
+    elif source == "override" and not _is_pending(s.name) and action.button("Use .env value", key=f"reset_{s.name}",
                                                 help="Remove the change made here: the value from .env "
                                                      "(or the default) applies again."):
         st.session_state.settings_pending = {"name": s.name, "reset": True}
@@ -158,8 +164,7 @@ def render(admin, actor):
     else:
         st.info("Read-only: only administrators can change settings. Ask someone listed in STAFF_ADMINS.",
                 icon=":material/visibility:")
-    if pending := st.session_state.get("settings_pending"):
-        _confirm(pending, actor)
+    pending = st.session_state.get("settings_pending")
     query = st.text_input("Find a setting", placeholder="e.g. budget, rate, gemini", key="set_query").strip().lower()
     overrides = db.settings_overrides()
     last = {}
@@ -167,12 +172,16 @@ def render(admin, actor):
         last[r["name"]] = r
     for group in aps.GROUPS:
         items = [s for s in aps.SETTINGS.values() if s.group == group
-                 and (not query or query in s.name.lower() or query in s.help.lower())]
+                 and (not query or query in s.name.lower() or query in s.help.lower()
+                      or (pending and s.name == pending["name"]))]
         if not items:
             continue
         changed = sum(s.name in overrides for s in items)
         title = f"{group} ({len(items)})" + (f" · {changed} changed here" if changed else "")
-        with st.expander(title, expanded=bool(query), icon=":material/lock:" if group == "Locked" else None):
+        holds_pending = bool(pending) and any(s.name == pending["name"] for s in items)
+        with st.expander(title, expanded=bool(query) or holds_pending, icon=":material/lock:" if group == "Locked" else None):
             for s in items:
                 _row(s, overrides, last, admin)
+                if holds_pending and s.name == pending["name"]:
+                    _confirm(pending, actor)  # right under the row that was changed, not at the top of the page
     _history(admin)

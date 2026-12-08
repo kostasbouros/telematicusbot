@@ -26,7 +26,7 @@ import staff_settings
 from guardrails import instruction_flags, url_hosts
 from prompts import (CONFIRM_ITEMS, confirm_mode, ensure_default_content, knowledge_tokens, seed_messages,
                      seed_text)
-from staff import friendly_error, is_admin, require_staff, staff_email, staff_nav
+from staff import friendly_error, is_admin, notify, require_staff, show_notices, staff_email, staff_nav
 from uploads import TYPES, extract_text
 
 SAFETY_CATEGORIES = ("Guardrails", "Escalation policy")
@@ -95,7 +95,7 @@ def _category_label(category):
 
 def _overview():
     content = db.current_content()
-    seed = seed_messages(content)
+    seed = seed_messages(content, [lesson["text"] for lesson in db.active_lessons()])  # as ChatBot.new_conversation
     tokens = knowledge_tokens(seed)  # K3: the block a new conversation gets
     items_col, size_col = st.columns(2)
     items_col.metric("Published items", len(content),
@@ -118,7 +118,7 @@ def _overview():
     budget = limits.budget_state()["level"]  # O3: details on the audit page
     if budget != limits.OK:
         st.warning(f"Spend budget: {budget}. See the Usage & audit page.", icon=":material/savings:")
-    with st.expander("Preview the knowledge Eva receives (published)"):
+    with st.expander("Preview what a new conversation receives (published knowledge and active lessons)"):
         st.code(seed_text(seed[0]), language="markdown", wrap_lines=True)
 
 
@@ -355,15 +355,20 @@ def _categories_tab(categories):
             save_col, archive_col = st.columns(2)
             save = save_col.form_submit_button("Save")
             toggle = archive_col.form_submit_button("Restore" if not category["active"] else "Archive")
-        if save or toggle:
+        if save and not name.strip():
+            st.error("Name is required.")
+        elif save or toggle:
             try:
                 if save:
-                    db.update_category(category["id"], name=name.strip() or None, position=int(position))
+                    db.update_category(category["id"], name=name.strip(), position=int(position))
+                    done = f"Category “{name.strip()}” saved."
                 else:
                     db.update_category(category["id"], active=not category["active"])
+                    done = f"Category “{category['name']}” " + ("archived." if category["active"] else "restored.")
             except (ValueError, sqlite3.Error) as exc:
                 st.error(friendly_error(exc))
             else:
+                notify("success", done)
                 st.rerun()
     with st.form("new_category", clear_on_submit=True):
         name = st.text_input("New category (for example Products)")
@@ -373,6 +378,7 @@ def _categories_tab(categories):
             except (ValueError, sqlite3.Error) as exc:
                 st.error(friendly_error(exc))
             else:
+                notify("success", f"Category “{name.strip()}” added.")
                 st.rerun()
 
 
@@ -414,6 +420,7 @@ def _never_verified_tab():
 
 
 def _content_section():
+    show_notices()
     if notice := st.session_state.pop("admin_notice", None):
         st.success(notice)
     if error := st.session_state.pop("admin_error", None):

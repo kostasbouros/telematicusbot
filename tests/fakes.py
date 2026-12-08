@@ -77,9 +77,9 @@ def go_live(item_id, approver="approver@example.com"):
 
 def live_lesson(text, author="author@example.com", approver="approver@example.com", feedback_id=None):
     """V3 for tests where the lifecycle is incidental: propose, link the first golden case, approve, activate."""
-    import lessons
-    lesson_id = lessons.propose(text, author, feedback_id=feedback_id)
-    lessons.link_case(lesson_id, lessons.case_ids()[0])
+    import lesson_policy
+    lesson_id = lesson_policy.propose(text, author, feedback_id=feedback_id)
+    lesson_policy.link_case(lesson_id, lesson_policy.case_ids()[0])
     db.approve_lesson(lesson_id, approver)
     db.activate_lesson(lesson_id, approver)
     return lesson_id

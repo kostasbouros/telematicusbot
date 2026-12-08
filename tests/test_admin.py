@@ -83,6 +83,38 @@ def test_password_mode_limits_attempts_per_username(monkeypatch):
     assert any("Too many sign-in attempts" in e.value for e in at.error) and not at.tabs
 
 
+def test_successful_sign_ins_do_not_use_up_the_limit(monkeypatch):
+    import staff
+    _password_mode(monkeypatch, STAFF_EDITORS={"ana@example.com"})
+    for _ in range(staff.LOGIN_ATTEMPTS + 2):  # more sign-ins than the failure budget
+        at = AppTest.from_file(PAGE).run(timeout=30)
+        _sign_in_with(at, "ana@example.com", PASSWORD)
+        assert at.tabs and not at.error
+
+
+def test_success_clears_earlier_failures_and_failures_still_lock(monkeypatch):
+    import staff
+    _password_mode(monkeypatch, STAFF_EDITORS={"ana@example.com"})
+    at = AppTest.from_file(PAGE).run(timeout=30)
+    for _ in range(staff.LOGIN_ATTEMPTS - 1):
+        _sign_in_with(at, "ana@example.com", "wrong password")
+    _sign_in_with(at, "ana@example.com", PASSWORD)  # the last token still signs in, and resets the bucket
+    assert at.tabs
+    at = AppTest.from_file(PAGE).run(timeout=30)
+    for _ in range(staff.LOGIN_ATTEMPTS):
+        _sign_in_with(at, "ana@example.com", "wrong password")
+    assert not db.take_token("login:ana@example.com", staff.LOGIN_ATTEMPTS, 0)  # drained by failures only
+
+
+def test_unknown_username_is_limited_like_a_known_one(monkeypatch):
+    import staff
+    _password_mode(monkeypatch, STAFF_EDITORS={"ana@example.com"})
+    at = AppTest.from_file(PAGE).run(timeout=30)
+    for _ in range(staff.LOGIN_ATTEMPTS + 1):
+        _sign_in_with(at, "ghost@example.com", "whatever")
+    assert any("Too many sign-in attempts" in e.value for e in at.error)
+
+
 def test_password_hashes_never_match_a_malformed_or_missing_entry(monkeypatch):
     import staff
     digest = staff.hash_password(PASSWORD)

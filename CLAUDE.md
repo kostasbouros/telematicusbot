@@ -20,7 +20,7 @@
 - Renderer v3 (V3) = v2 + LESSONS_PRECEDENCE (knowledge wins) in the lessons block. Lessons: proposed -> approved
   (linked golden case, approver != owner, always) -> active (caps LESSON_MAX_ACTIVE/TOKENS, expires_at +90d) ->
   retired (final). db.active_lessons() = active and unexpired; lessons_by_ids ignores status (resume). Policy
-  (staff words only, no PII) in lessons.py; triggers forbid delete/text edit. evals/lesson_ab.py: mocked by default.
+  (staff words only, no PII) in lesson_policy.py; triggers forbid delete/text edit. evals/lesson_ab.py: mocked by default.
 - All model calls go through chatbot.ChatBot. app.py never imports anthropic for generation. Gemini and Ollama
   live in providers.py (same stream interface as the Anthropic SDK; only ChatBot calls it). routing.rank picks the
   cheapest enabled model by tier, context and estimated cost; models and prices are in config.MODELS.
@@ -30,7 +30,8 @@
   and its cost frozen at call time (routing.cost, config.PRICE_VERSION). Append-only. No text in it, not even str(exc).
 - A customer's delete is a soft delete (conversations.deleted_at); only purge_older_than hard-deletes.
 - conversations.client_ip / user_agent (set in app.py from st.context) are for staff audit only: never send them
-  to a model. Reply rows in usage_log carry the routing reason (routing.explain).
+  to a model. Real customer details on staff pages (ticket phone/plate/name, visitor IP, full User-Agent) are shown
+  to editors only; viewers see staff.HIDDEN (staff.contact / sees_contact, decided 2026-12-08). Reply rows in usage_log carry the routing reason (routing.explain).
 - Tool schemas live in config.TOOLS; implementations in tools.py; dispatch in ChatBot.handle_tool_use.
 - Tools that touch customer data take identity from session state, never from model-supplied input.
 - Persistence is SQLite (stdlib sqlite3) behind db.py ONLY. No SQL anywhere else. Parameterized queries only,

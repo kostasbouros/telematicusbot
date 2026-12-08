@@ -447,7 +447,7 @@ More docs: `USER_GUIDE.md` (staff and operator walkthrough), `docs/BEST_PRACTICE
 | `tools.py`, `escalation.py` | Tool input checks and the redacted ticket write. |
 | `guardrails.py` | PII redaction, competitor filtering (`COMPETITORS`, empty by default), `[CONFIRM]` stripping, the Haiku screen and router (`SCREEN_INPUTS`). |
 | `pages/feedback.py` | Staff review: accuracy, feedback queue, proposing lessons. |
-| `pages/lessons.py`, `lessons.py` | Lesson lifecycle page (link case, approve, activate, retire, promote) and the proposal checks. |
+| `pages/lessons.py`, `lesson_policy.py` | Lesson lifecycle page (link case, approve, activate, retire, promote) and the proposal checks. |
 | `pages/admin.py` | Admin: Content, Analytics (`staff_analytics.py`, `analytics.py`) and Settings (`staff_settings.py`, `app_settings.py`) tabs. Content: file upload (.md/.txt/.pdf/.docx), categories (Manuals, FAQ, Products, ...), items, version history. |
 | `pages/inbox.py` | Live inbox (C02/A05): open handoffs, pick up, reply inside the customer's chat, hand back. |
 | `pages/audit.py` | Usage & audit: tokens and cost per model and day, CSV export, conversations with timestamped transcripts. |

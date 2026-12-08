@@ -916,6 +916,19 @@ def find_conversations(conversation_id=None, contact=None, customer_id=None):
     return sorted(ids, reverse=True)
 
 
+def verified_customer_ids(conversation_ids):
+    """The distinct verified customer ids behind these conversations (unverified ones left out). S2: an erasure
+    found by contact must not span two customers."""
+    ids = [int(i) for i in conversation_ids]
+    if not ids:
+        return set()
+    marks = ",".join("?" * len(ids))  # placeholders only; the values are bound
+    with connect() as conn:
+        rows = conn.execute("SELECT DISTINCT verified_customer_id FROM conversations WHERE id IN (" + marks + ") "
+                            "AND verified_customer_id IS NOT NULL", ids).fetchall()
+    return {r["verified_customer_id"] for r in rows}
+
+
 def _same_contact(a, b):
     """Two _contact_key values name the same contact. A phone of 8+ digits also matches with or without a prefix."""
     short, long_ = sorted((a, b), key=len)
@@ -1037,10 +1050,11 @@ def list_tool_calls(conversation_id=None):
     return [dict(r) for r in rows]
 
 
-def list_tickets(conversation_id=None):
+def list_tickets(conversation_id=None, limit=-1):
+    """Newest first. limit=-1 (SQLite: no limit) returns every ticket; staff pages pass a number."""
     with connect() as conn:
         if conversation_id is None:
-            rows = conn.execute("SELECT * FROM handoff_tickets ORDER BY id DESC").fetchall()
+            rows = conn.execute("SELECT * FROM handoff_tickets ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         else:
             rows = conn.execute(
                 "SELECT * FROM handoff_tickets WHERE conversation_id = ? ORDER BY id DESC", (conversation_id,)
@@ -1092,6 +1106,16 @@ def list_feedback(status="new", limit=100):
     return [dict(r) for r in rows]
 
 
+def count_tickets():
+    with connect() as conn:
+        return conn.execute("SELECT COUNT(*) FROM handoff_tickets").fetchone()[0]
+
+
+def count_feedback(status="new"):
+    with connect() as conn:
+        return conn.execute("SELECT COUNT(*) FROM feedback WHERE status = ?", (status,)).fetchone()[0]
+
+
 def get_feedback(feedback_id):
     with connect() as conn:
         row = conn.execute("SELECT * FROM feedback WHERE id = ?", (feedback_id,)).fetchone()
@@ -1104,7 +1128,7 @@ def dismiss_feedback(feedback_id):
 
 
 # V3 lifecycle: proposed -> approved -> active -> retired. Policy checks on the text (staff words only, no PII) are in
-# lessons.py; the rules that must hold whatever page calls them are enforced here and by migration 20's triggers.
+# lesson_policy.py; the rules that must hold whatever page calls them are enforced here and by migration 20's triggers.
 LESSON_SELF_APPROVAL = "Someone other than the lesson's author must approve it."
 LESSON_NO_CASE = "Link a regression case from the golden set before approving."
 
@@ -1749,6 +1773,15 @@ def staff_seen(email, idle_minutes):
     return True
 
 
+def staff_idle(email, idle_minutes):
+    """Read-only twin of staff_seen for background refreshes: True when the last recorded activity is older than
+    idle_minutes. Records nothing, so an auto-refreshing page never counts as activity."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=idle_minutes)).strftime("%Y-%m-%d %H:%M:%S")
+    with connect() as conn:
+        return conn.execute("SELECT 1 FROM staff_activity WHERE email = ? AND last_seen < ?",
+                            ((email or "").lower(), cutoff)).fetchone() is not None
+
+
 # --- O3 budgets and rate limits (limits.py) -------------------------------------------------
 
 def spend_between(start, end):
@@ -1824,6 +1857,12 @@ def take_token(key, capacity, per_second, now=None):
                      "ON CONFLICT(key) DO UPDATE SET tokens = excluded.tokens, updated_at = excluded.updated_at",
                      (key, tokens - 1 if allowed else tokens, now))
     return allowed
+
+
+def reset_bucket(key):
+    """Forget a rate bucket: the next take_token starts from a full one (a successful sign-in clears its failures)."""
+    with connect(write=True) as conn:
+        conn.execute("DELETE FROM rate_buckets WHERE key = ?", (key,))
 
 
 def thinking_billing_stats(start, end):

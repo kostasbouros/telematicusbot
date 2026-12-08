@@ -564,10 +564,7 @@ class ChatBot:
         try:
             yield from self._attempts(start, candidates, self._turn_started + config.TURN_DEADLINE_S, protected)
         except Exception as exc:
-            partial = self._fail(start, protected)
-            if not partial:  # O5 degraded mode: no model answered at all, so a person does (one ticket per chat)
-                self.request_human("ai_unavailable")
-                self.last_reply = self._degraded_text()
+            partial = self._fail(start, protected)  # no words: no ticket (audit F2); the app offers Try again
             if isinstance(exc, ReplyFailed) and not partial:
                 raise
             raise (PartialReply if partial else ReplyFailed)(type(exc).__name__) from exc

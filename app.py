@@ -460,7 +460,7 @@ if shown or retry:
                     ss.display.append({"role": "assistant", "content": reply})
         except ReplyFailed as exc:
             # O5: the customer's message (and any partial reply) is stored; the rerun shows the retry offer.
-            # No words at all: last_reply is the degraded-mode text and a ticket is open (the banner shows it).
+            # No words at all: last_reply is empty and no ticket opens; the rerun shows the warning and Try again.
             if bot.last_reply:
                 ss.display.append({"role": "assistant", "content": bot.last_reply,
                                    "partial": isinstance(exc, PartialReply), "model": bot.last_model})

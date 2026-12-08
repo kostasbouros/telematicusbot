@@ -246,9 +246,8 @@ def test_widget_teaser_is_a_button_and_phone_is_marked_required():
 
 
 def test_a_model_outage_keeps_the_message_on_screen_and_offers_a_retry(monkeypatch):
-    """O2/O5: when every model fails, the customer's words stay on screen (and stored), the degraded-mode text
-    shows with an ai_unavailable ticket, and a Retry button re-runs the turn from SQLite without storing the
-    message twice."""
+    """O2/F2: when every model fails, the customer's words stay on screen (and stored), a warning and a Retry
+    button show, no ticket opens, and Retry re-runs the turn from SQLite without storing the message twice."""
     class Outage(FakeClient):
         down = True
 
@@ -265,18 +264,16 @@ def test_a_model_outage_keeps_the_message_on_screen_and_offers_a_retry(monkeypat
     at.run(timeout=30)
     at.chat_input[0].set_value("Is my tracker online?").run(timeout=30)
     assert not at.exception
-    assert _messages(at) == ["Is my tracker online?", TEXT["en"]["degraded"]]  # hours line hidden: [CONFIRM]
-    assert not at.warning  # the degraded text and the banner say it; the Retry button stays
-    assert "REQ-" in at.info[0].value
+    assert _messages(at) == ["Is my tracker online?"]
+    assert [w.value for w in at.warning] == [TEXT["en"]["unavailable_saved"]]
     cid = at.session_state.conversation_id
-    assert [r["content"] for r in db.load_messages(cid)] == ["Is my tracker online?"]  # fallback is display-only
-    [ticket] = db.list_tickets(cid)
-    assert ticket["reason"] == "ai_unavailable" and "Is my tracker online?" in ticket["payload"]
+    assert [r["content"] for r in db.load_messages(cid)] == ["Is my tracker online?"]
+    assert db.list_tickets(cid) == [] and not at.button(key="talk_to_person").disabled
 
     client.down = False
     at.button(key="retry_turn").click().run(timeout=30)
     assert not at.exception
-    assert _messages(at) == ["Is my tracker online?", TEXT["en"]["degraded"], "Back again."]
+    assert _messages(at) == ["Is my tracker online?", "Back again."]
     assert not at.warning and at.session_state.retry_pending is None
     assert [r["role"] for r in db.load_messages(cid)] == ["user", "assistant"]  # one user row, not two
 

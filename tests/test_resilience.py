@@ -485,10 +485,10 @@ def test_migration_13_adds_partial_status_and_error_kind_with_checks():
                          ("anthropic", "m", "reply", "maybe"))
 
 
-# --- 11. degraded mode when every provider fails (O5) ----------------------------------------------------------
+# --- 11. every provider fails: no ticket, a retry (audit F2) --------------------------------------------------------
 
-def test_every_provider_failing_opens_one_ai_unavailable_ticket_and_shows_the_static_text():
-    from i18n import TEXT
+def test_every_provider_failing_opens_no_ticket_and_offers_a_retry():
+    """Audit F2: a failed turn never files a request by itself; the customer retries or asks for a person."""
     client = ScriptClient(_anthropic(anthropic.InternalServerError, 500, "api_error"))
     bot, _ = _bot(client)
     bot.fallbacks = [config.MODEL]
@@ -498,14 +498,11 @@ def test_every_provider_failing_opens_one_ai_unavailable_ticket_and_shows_the_st
     assert {c["model"] for c in client.calls} == {config.FAST_MODEL, config.MODEL}  # both providers were tried
     cid = bot.ss.conversation_id
     assert [r["content"] for r in db.load_messages(cid)] == ["my tracker [PHONE_1] is offline"]  # stored, redacted
-    [ticket] = db.list_tickets(cid)
-    assert ticket["reason"] == "ai_unavailable" and ticket["contact_phone"] == "6912345678"
-    assert "my tracker [PHONE_1] is offline" in json.loads(ticket["payload"])["customer_words"]
-    assert bot.last_reply == TEXT[bot.ss.lang]["degraded"]  # hours line hidden while it holds [CONFIRM]
-    assert bot.ss.retry_pending is not None  # Retry still offered
-    with pytest.raises(ReplyFailed):  # a second failing turn: still one ticket for the chat
+    assert db.list_tickets(cid) == [] and bot.last_reply == "" and not bot.ss.handoff_ticket
+    assert bot.ss.retry_pending is not None  # Retry offered
+    with pytest.raises(ReplyFailed):  # a second failing turn: still no ticket
         bot.process_user_input("hello?")
-    assert len(db.list_tickets(cid)) == 1
+    assert db.list_tickets(cid) == []
 
 
 def test_a_partial_reply_opens_no_degraded_ticket():

@@ -524,3 +524,11 @@ def test_reply_rows_carry_what_is_needed_to_measure_thinking_billing():
     assert stats == [{"model": "claude-haiku-5-5", "with_thinking": 1, "calls": 1, "avg_output": 900.0,
                       "avg_visible_est": float(row["visible_output_est"]),
                       "avg_gap": float(900 - row["visible_output_est"]), "avg_thinking_reported": None}]
+
+
+def test_blank_user_turns_are_not_sent_to_the_model():
+    ss = session()
+    ss.messages = [{"role": "user", "content": "s"}, {"role": "assistant", "content": "ok"},
+                   {"role": "user", "content": "  "}, {"role": "user", "content": "hi"}]
+    bot = ChatBot(ss)
+    assert [m["content"] for m in bot._trimmed()] == ["s", "ok", "hi"]

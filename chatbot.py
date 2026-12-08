@@ -459,6 +459,8 @@ class ChatBot:
     def _trimmed(self):
         """Seed + the last MAX_HISTORY messages, never starting the tail with a tool_result or assistant turn."""
         seed, tail = self.ss.messages[:2], self.ss.messages[2:][-config.MAX_HISTORY:]
+        # The API refuses empty user text; drop blank turns stored before blank input was rejected (sent only, never edited).
+        tail = [m for m in tail if not (m["role"] == "user" and isinstance(m["content"], str) and not m["content"].strip())]
         while tail and not _is_plain_user(tail[0]):
             tail = tail[1:]
         return seed + tail

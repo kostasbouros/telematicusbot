@@ -138,7 +138,11 @@ def _new_chat():
 
 def _talk_to_person():
     """C2: a ticket for a person with no model call, so it works even when every model is down."""
-    ChatBot(st.session_state).request_human("customer_button")
+    bot = ChatBot(st.session_state)
+    if bot._session_contact()["contact_phone"]:
+        bot.request_human("customer_button")
+    else:  # no phone yet: send them to the form, which checks it, instead of filing a request nobody can call back
+        st.session_state.open_form = True
 
 
 def _valid_phone(phone):
@@ -254,7 +258,7 @@ new_col.button(t["talk_to_person"], icon=":material/person:", key="talk_to_perso
 st.markdown(f'<div class="eva-disclosure" role="note" aria-label="{escape(t["disclosure_label"])}">'
             f'{escape(t["disclosure"])}</div>', unsafe_allow_html=True)
 if not ss.handoff_ticket:  # one ticket per chat: once it exists the banner below replaces the form
-    with st.expander(t["form_title"], icon=":material/call:", expanded=bool(ss.get("form_error"))):
+    with st.expander(t["form_title"], icon=":material/call:", expanded=bool(ss.get("form_error") or ss.pop("open_form", False))):
         with st.form("support_form"):
             st.text_input(t["form_name"], key="form_name", max_chars=100)
             st.text_input(t["form_phone"], key="form_phone", max_chars=30)
@@ -327,7 +331,7 @@ if config.IMAGE_UPLOADS:
             prompt = None  # nothing from this message is sent or stored; the customer sends it again
 else:
     prompt = st.chat_input(t["input"], max_chars=config.MAX_INPUT_CHARS)
-prompt = prompt or ("" if image else ss.pop("pending_prompt", None))
+prompt = (prompt or "").strip() or ("" if image else ss.pop("pending_prompt", None))  # blank input is no message
 shown = " ".join(filter(None, [prompt, image and t["image_attached"]]))  # the image itself is never echoed
 
 if not ss.display and not shown:

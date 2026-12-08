@@ -125,12 +125,26 @@ def test_talk_to_person_works_when_the_model_is_down(monkeypatch):
     client = FakeClient(error=RuntimeError("provider down"))
     monkeypatch.setattr(chatbot, "_default_client", lambda: client)
     at = AppTest.from_file(APP).run(timeout=30)
+    at.session_state.pii["[PHONE_1]"] = "6912345678"  # a phone from the chat: the button may file at once
     at.button(key="talk_to_person").click().run(timeout=30)
     assert not at.exception and client.calls == []
-    assert "REQ-1" in at.info[0].value and TEXT["el"]["handoff_no_phone"] in at.info[0].value
+    assert "REQ-1" in at.info[0].value
     assert at.button(key="talk_to_person").disabled
     conversation = db.get_conversation(at.session_state.conversation_id)
     assert conversation["handoff_reason"] == "customer_button" and conversation["disclosure_shown_at"]
+
+
+def test_talk_to_person_without_a_phone_opens_the_form_and_files_nothing():
+    at = AppTest.from_file(APP).run(timeout=30)
+    at.button(key="talk_to_person").click().run(timeout=30)
+    assert not at.exception and db.list_tickets() == [] and at.expander[0].proto.expanded
+
+
+def test_blank_message_is_ignored(monkeypatch):
+    client = _fake(monkeypatch)
+    at = AppTest.from_file(APP).run(timeout=30)
+    at.chat_input[0].set_value("   ").run(timeout=30)
+    assert not at.exception and client.calls == [] and not at.session_state.display
 
 
 def test_two_unknown_answers_offer_a_person_and_the_third_opens_a_ticket(monkeypatch):
@@ -309,6 +323,7 @@ def test_end_chat_asks_whether_it_was_solved(monkeypatch, answer, outcome):
 def test_end_chat_with_a_ticket_open_is_escalated_without_the_question(monkeypatch):
     monkeypatch.setattr(chatbot, "_default_client", lambda: FakeClient(error=RuntimeError("down")))
     at = AppTest.from_file(APP).run(timeout=30)
+    at.session_state.pii["[PHONE_1]"] = "6912345678"
     at.button(key="talk_to_person").click().run(timeout=30)
     cid = at.session_state.conversation_id
     next(b for b in at.sidebar.button if b.label == TEXT["el"]["end_chat"]).click().run(timeout=30)

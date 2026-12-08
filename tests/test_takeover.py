@@ -186,6 +186,7 @@ def test_customer_sees_the_labelled_staff_reply_and_eva_stays_quiet_while_held(m
     client = FakeClient()  # any model call would fail: there are no replies
     monkeypatch.setattr(chatbot, "_default_client", lambda: client)
     at = AppTest.from_file(APP).run(timeout=30)
+    at.session_state.pii["[PHONE_1]"] = "6912345678"
     at.button(key="talk_to_person").click().run(timeout=30)
     cid = at.session_state.conversation_id
     db.pickup(cid, ANA)

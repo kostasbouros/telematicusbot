@@ -242,8 +242,8 @@ def test_migration_18_keeps_live_content_and_old_chats_identical(tmp_path, monke
         conn.execute("INSERT INTO content_revisions (item_id, body, actor) VALUES (1, 'Open 9-6.', 'a@example.com')")
         conn.execute("INSERT INTO content_revisions (item_id, body) VALUES (2, 'Install €89 [CONFIRM: finance]')")
         conn.execute("INSERT INTO conversations (title, content_revision_ids) VALUES ('old', '[1, 3]')")
-    live_before = [{"revision_id": 2, "category": "FAQ", "title": "Hours", "body": "Open 9-6."},
-                   {"revision_id": 3, "category": "FAQ", "title": "Prices", "body": "Install €89 [CONFIRM: finance]"}]
+    live_before = [{"revision_id": 2, "item_id": 1, "category": "FAQ", "title": "Hours", "body": "Open 9-6."},
+                   {"revision_id": 3, "item_id": 2, "category": "FAQ", "title": "Prices", "body": "Install €89 [CONFIRM: finance]"}]
     old_seed = seed_messages(db.content_by_revision_ids([1, 3]), renderer_version=1)
 
     db.init_db()

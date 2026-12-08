@@ -59,8 +59,8 @@ _PII = [
 _CONFIRM = re.compile(r"[ \t]*\**\[CONFIRM[^\]]*\]\**")
 
 
-_NUMBERED = ("[PHONE]", "[PLATE]", "[NAME]", "[DEVICE_ID]")  # C5: numbered so the confirmation can echo them
-_TOKEN = re.compile(r"\[(?:PHONE|PLATE|NAME|DEVICE_ID)_\d+\]")
+_NUMBERED = ("[PHONE]", "[PLATE]", "[NAME]", "[DEVICE_ID]", "[IMEI]")  # C5: numbered so the confirmation can echo them
+_TOKEN = re.compile(r"\[(?:PHONE|PLATE|NAME|DEVICE_ID|IMEI)_\d+\]")
 # C5: the 14 Greek plate letters -> their Latin look-alikes (after casefold), so ΙΚΧ-1234 and ikx 1234 are one plate.
 _PLATE_LATIN = str.maketrans("αβεζηικμνορτυχ", "abezhikmnoptyx")
 

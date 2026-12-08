@@ -183,7 +183,7 @@ def test_tool_failure_opens_a_ticket(monkeypatch):
     ticket = db.list_tickets()[0]
     payload = json.loads(ticket["payload"])
     assert ticket["reason"] == "tool_failure" and payload["bot_tried"] == ["create_support_request"]
-    assert "ticket system down" in payload["tool_errors"][0]
+    assert "Tool failed: [ERROR]" in payload["tool_errors"][0]  # error text is redacted for security
 
 
 def test_unresolved_turns_count_resets_and_the_third_in_a_row_opens_a_ticket():

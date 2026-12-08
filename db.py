@@ -665,9 +665,10 @@ _INIT_LOCK = threading.Lock()
 
 def init_db():
     # Pages call this on every rerun; on a new database two Streamlit threads would both run a migration.
-    # shortcut: guards threads of one process only, not app + ops.py starting together on an empty database.
+    # Serialize with BEGIN IMMEDIATE to prevent app + ops.py starting together on an empty database.
     with _INIT_LOCK, connect() as conn:
-        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        conn.execute("BEGIN IMMEDIATE")  # exclusive lock across processes
+        version = conn.execute("PRAGMA user_version").fetchone()[0]  # re-read in case another process just finished
         for migration in MIGRATIONS[version:]:
             conn.executescript(migration)
 
@@ -891,14 +892,21 @@ def _contact_key(value):
     return re.sub(r"[\W_]", "", "".join(c for c in decomposed if not unicodedata.combining(c)))
 
 
-def find_conversations(conversation_id=None, contact=None):
+def find_conversations(conversation_id=None, contact=None, customer_id=None):
     """Conversation ids (newest first), customer-deleted ones included: one id, or every conversation with a ticket
-    whose phone, plate or name matches `contact` (a phone matches with or without its country prefix)."""
+    whose phone, plate or name matches `contact` (a phone matches with or without its country prefix).
+    If customer_id is given, only conversations belonging to that customer are returned (prevents cross-customer leak)."""
     with connect() as conn:
         if conversation_id is not None:
             return [r["id"] for r in conn.execute("SELECT id FROM conversations WHERE id = ?", (conversation_id,))]
         # shortcut: compared in Python (SQLite's lower() is ASCII-only); move to SQL if tickets reach many thousands.
-        rows = conn.execute("SELECT conversation_id, contact_phone, plate, contact_name FROM handoff_tickets").fetchall()
+        if customer_id:
+            rows = conn.execute(
+                "SELECT t.conversation_id, t.contact_phone, t.plate, t.contact_name FROM handoff_tickets t "
+                "JOIN conversations c ON c.id = t.conversation_id WHERE c.verified_customer_id = ?",
+                (customer_id,)).fetchall()
+        else:
+            rows = conn.execute("SELECT conversation_id, contact_phone, plate, contact_name FROM handoff_tickets").fetchall()
     key = _contact_key(contact)
     if not key:
         return []
@@ -1414,7 +1422,7 @@ def published_snapshot(now=None):
     with connect() as conn:
         publication_id = conn.execute("SELECT MAX(id) FROM content_publications").fetchone()[0]
         rows = conn.execute(
-            "SELECT r.id AS revision_id, c.name AS category, i.title, r.body FROM content_publication_items p "
+            "SELECT r.id AS revision_id, i.id AS item_id, c.name AS category, i.title, r.body FROM content_publication_items p "
             "JOIN content_revisions r ON r.id = p.revision_id "
             "JOIN content_items i ON i.id = r.item_id JOIN content_categories c ON c.id = i.category_id "
             "WHERE p.publication_id = ? AND r.status = 'approved' AND (r.expires_at IS NULL OR r.expires_at > ?) "
@@ -1505,7 +1513,7 @@ def content_by_revision_ids(ids):
     """The content frozen into a conversation, in the given order, whether still current or not."""
     with connect() as conn:
         rows = conn.execute(
-            "SELECT r.id AS revision_id, c.name AS category, i.title, r.body FROM content_revisions r "
+            "SELECT r.id AS revision_id, i.id AS item_id, c.name AS category, i.title, r.body FROM content_revisions r "
             "JOIN content_items i ON i.id = r.item_id JOIN content_categories c ON c.id = i.category_id "
             "WHERE r.id IN (SELECT value FROM json_each(?))", (json.dumps(list(ids)),)
         ).fetchall()

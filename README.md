@@ -1,4 +1,4 @@
-# Eva: bilingual (Greek/English) support assistant for a vehicle telematics company
+# Eva: Greek/English support assistant for a vehicle telematics company (more languages from the staff UI)
 
 A customer-support chatbot built on the architecture in Anthropic's "Customer support agent" guide, plus
 streaming. Claude by default, with optional Gemini and local Ollama models, routed per message by cost.
@@ -15,7 +15,8 @@ Python 3.11+, Streamlit, the Anthropic SDK (plus `google-genai` and `ollama`), a
    copy .env.example .env      # cp on macOS/Linux; then paste your key yourself
    ```
    Dependencies (`requirements.txt`, minimums): streamlit, anthropic, python-dotenv, google-genai, ollama, pypdf,
-   python-docx, Authlib (OIDC staff sign-in) and pytest. `.env.example` lists most settings but not all; the
+   python-docx, Authlib (OIDC staff sign-in), pillow (customer image checks, C08), pytest, and libretranslate on
+   Python 3.13+ only (Pre-translate server, see Translations page). `.env.example` lists most settings but not all; the
    admin **Settings** tab and the configuration reference below cover every one.
 
 ## Run
@@ -121,7 +122,8 @@ punctuation and treats Greek and Latin lookalike letters as equal. Other redacti
 (`[NAME_n]`, `[DEVICE_ID_n]`).
 
 ## Customer chat
-- Greek/English toggle (one language at a time); `?lang=el|en` picks it on the first visit; `?widget=1` is the
+- Language toggle: Greek and English, plus any language staff switched on (Translations page); one language at a
+  time. `?lang=<code>` picks it on the first visit; `?widget=1` is the
   embedded-widget layout. A notice tells the customer they are talking to an AI (S1).
 - Accessibility (C05, WCAG 2.1 AA; audit in `docs/accessibility-audit.md`): `<html lang>` follows the toggle,
   screen readers hear "Eva replied" when a reply arrives (fixed i18n text in a `role="status"` region, never the
@@ -212,7 +214,7 @@ python evals/lesson_ab.py --lesson-id 7 --yes                 # live: two full r
 ```
 
 ## Staff sign-in
-The staff pages (`/admin`, `/audit`, `/feedback`, `/review`, `/lessons`) use Streamlit's OIDC sign-in (`st.login`) against the company
+The staff pages (`/admin`, `/audit`, `/feedback`, `/review`, `/lessons`, `/inbox`, `/translations`) use Streamlit's OIDC sign-in (`st.login`) against the company
 identity provider. Configure it in two places:
 - `.streamlit/secrets.toml` (git-ignored, or the app's Secrets on Streamlit Cloud), section `[auth]` with the keys
   `redirect_uri` (`https://<your-app>/oauth2callback`), `cookie_secret` (a long random string), `client_id`,
@@ -296,7 +298,7 @@ page run calls `app_settings.refresh()`, which puts them into the environment an
 recorded change). The history is append-only and shows secrets only as `set, ends …ab12`.
 
 Locked (shown with a lock and the reason, never changeable here): `STAFF_ADMINS`, `STAFF_EDITORS`, `STAFF_VIEWERS`,
-`STAFF_AUTH`, `STAFF_PASSWORD_HASHES` (nobody may grant themselves rights), `CONTENT_TWO_PERSON`,
+`STAFF_TRANSLATORS`, `STAFF_TRANSLATION_ADMINS`, `STAFF_AUTH`, `STAFF_PASSWORD_HASHES` (nobody may grant themselves rights), `CONTENT_TWO_PERSON`,
 `REDACT_STORED`, `REPEAT_CONTACT_USE_IP` (safeguards), and `DB_PATH`, `MAX_CONCURRENT_MODEL_CALLS`, `EVAL_*`
 (read once at startup).
 
@@ -439,10 +441,11 @@ python evals/score_conversations.py --yes  # live, costs money: score them withi
 python evals/score_conversations.py --export labels.csv run.csv  # judge vs human findings, for calibrate.py
 ```
 CI (`.github/workflows/tests.yml`) runs `pytest` on Python 3.11 and 3.14; `BRANCH_PROTECTION.md` describes the
-required check. The golden set has 61 cases; the schema has 24 migrations (24, C06: `conversations.resume_hash`).
+required check. The golden set has 73 cases (55 Greek, 18 English); the schema has 26 migrations (26: the UI translation tables).
 
 More docs: `USER_GUIDE.md` (staff and operator walkthrough), `docs/BEST_PRACTICES.md`, `docs/DATA_MAP.md`,
-`docs/GAP_CHECK.md`, `docs/OPEN_ITEMS.md`, `docs/RETRIEVAL_TRIGGER.md`.
+`docs/GAP_CHECK.md`, `docs/OPEN_ITEMS.md`, `docs/RETRIEVAL_TRIGGER.md`, `docs/greek-review.md`,
+`docs/accessibility-audit.md`.
 
 ## How it fits together
 | File | Role |
@@ -459,8 +462,13 @@ More docs: `USER_GUIDE.md` (staff and operator walkthrough), `docs/BEST_PRACTICE
 | `pages/inbox.py` | Live inbox (C02/A05): open handoffs, pick up, reply inside the customer's chat, hand back. |
 | `pages/audit.py` | Usage & audit: tokens and cost per model and day, CSV export, conversations with timestamped transcripts. |
 | `uploads.py` | Text extraction for uploaded files. |
+| `limits.py` | O3 budgets and abuse limits: global spend caps, per-conversation caps, rate buckets and the degraded-mode check. No SQL (db.py). |
+| `logs.py` | Stdlib JSON logging. Only ids, enums and numbers go in the log lines; never customer or model text. |
+| `kpi.py`, `pages/review.py` | Weekly review sample, review findings and the KPI dashboard (V2). |
+| `evals/` | Golden set (`cases.jsonl`), the live and free runners, the judge scorer, the lesson A/B test and calibration. |
 | `static/eva-widget.js` | Website chat widget: launcher button, greeting bubble, chat panel (Eva in an iframe, `?widget=1`). One `<script>` line embeds it; `static/demo.html` shows it. Needs `server.enableStaticServing` (in `.streamlit/config.toml`). |
-| `i18n.py` | Customer-facing text in Greek and English; the customer picks one. |
+| `i18n.py` | Customer-screen text: `texts(lang)` (approved translations, else English per line), the enabled languages, and the translation actions with their rights checks. `TEXT` is only the first-run defaults. |
+| `pages/translations.py`, `machine_translate.py` | Translations page (statuses, filters, languages) and the LibreTranslate client for Pre-translate. |
 | `staff.py` | Staff sign-in (OIDC, or username + per-person hashed password; allowlist roles, idle timeout, sign-out), staff-page CSS and the links between the staff pages. |
 | `db.py` | The only module with SQL. Schema changes: append to `db.MIGRATIONS`. |
 | `config.py` | Every setting, overridable from `.env`. |
@@ -524,4 +532,7 @@ for the widget, light theme with the brand red and Poppins font. Staff OIDC secr
   `knowledge/safety_keywords.md` in the admin page, so a "can it be stolen?" sales question is not answered as a
   theft report. Also copy the Greeklish terms added in C03 (2026-12-07) from that file into each category line;
   without them an older database misses spellings such as "mou piran to amaxi".
+- **Extra languages** (Translations page): before switching one on, add its words to the "Safety keywords" item
+  and have a native speaker approve its screen texts; no evals cover it. Fill `STAFF_TRANSLATORS` and
+  `STAFF_TRANSLATION_ADMINS` in `.env`.
 - Open decisions for counsel, operations and the Greek reviewer: docs/OPEN_ITEMS.md.

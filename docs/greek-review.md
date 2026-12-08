@@ -6,6 +6,11 @@ Customer-facing text must stay one language at a time.
 
 Generated 2026-12-07 from i18n.py and knowledge/*.md (gap C03). Line numbers are as of that date.
 
+**Since 2026-12-07 the customer-screen texts (the `i18n.py` rows below) live in the database.** The Greek was
+seeded from `i18n.py` as approved; make corrections on the **Translations** page (`/translations`, language
+Ελληνικά), where each change is saved, reviewed and approved. Editing `i18n.py` no longer changes what
+customers see. The `knowledge/*.md` rows are still corrected on Admin > Content.
+
 ## 1. Customer-facing text and knowledge
 
 | # | File:line | Context | Current Greek | OK / suggested wording | Notes |

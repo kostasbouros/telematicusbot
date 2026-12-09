@@ -236,6 +236,17 @@ def test_accessibility_page_language_reply_announcement_and_delete_name(monkeypa
     assert 'const say = "";' in _a11y_script(at)
 
 
+def test_a_too_long_paste_is_cut_to_the_limit_with_a_note(monkeypatch):
+    """Audit F4: st.chat_input ignores a change longer than max_chars, so a long paste vanished silently. The page
+    script cuts the paste to config.MAX_INPUT_CHARS and shows (and announces) the language's note."""
+    _fake(monkeypatch)
+    at = AppTest.from_file(APP).run(timeout=30)
+    script = _a11y_script(at)
+    note = TEXT["el"]["input_too_long"].format(max=f"{config.MAX_INPUT_CHARS:,}")
+    assert f"limit = {config.MAX_INPUT_CHARS}, note = {json.dumps(note)};" in script
+    assert 'addEventListener("paste"' in script and 'stChatInputTextArea' in script
+
+
 def test_widget_teaser_is_a_button_and_phone_is_marked_required():
     """C05: A7 the greeting is a real button, hidden from the Tab order when not shown; A8 phone says required."""
     widget = (Path(APP).parent / "static" / "eva-widget.js").read_text(encoding="utf-8")

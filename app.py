@@ -176,12 +176,15 @@ def _change_language():
             db.set_conversation_language(ss.conversation_id, ss.lang)
 
 
-def _page_a11y(lang, message, nonce, scroll=None):
+def _page_a11y(lang, message, nonce, scroll=None, note=""):
     """A3: set the page's lang (Streamlit always serves lang="en"). A1: say `message` (fixed i18n text, never model
     text) through a role="status" region kept in the page body, outside Streamlit's React tree. The component frame is
     same-origin; `nonce` changes the frame so the script runs again for each new reply.
     scroll: "form" shows the support form's top, "top" the page top; Streamlit pins chat pages to the bottom, which on
-    a phone hides the header and the form's phone field."""
+    a phone hides the header and the form's phone field.
+    note (F4): st.chat_input ignores any change longer than max_chars, so a long paste vanished without a word. A
+    paste that would pass config.MAX_INPUT_CHARS is cut to fit, and `note` is shown and announced. The handler is
+    re-added by each new frame (the old frame's functions die with it)."""
     script = """<script>/* %s */
 try {
   const doc = window.parent.document;
@@ -198,8 +201,35 @@ try {
   if (say) { live.textContent = ""; setTimeout(() => { live.textContent = say; }, 150); }
   const target = {form: ".st-key-support_form_open", top: '[data-testid="stMainBlockContainer"]'}[%s];
   if (target) [300, 900].forEach(ms => setTimeout(() => doc.querySelector(target)?.scrollIntoView({block: "start"}), ms));
+  const view = doc.defaultView, limit = %s, note = %s;
+  if (view.evaPaste) doc.removeEventListener("paste", view.evaPaste, true);
+  view.evaPaste = ev => {
+    const box = ev.target;
+    if (!box || box.dataset?.testid !== "stChatInputTextArea") return;
+    const pasted = ev.clipboardData?.getData("text") || "";
+    const start = box.selectionStart, end = box.selectionEnd, kept = box.value.length - (end - start);
+    if (kept + pasted.length <= limit) return;
+    ev.preventDefault();
+    const value = box.value.slice(0, start) + pasted.slice(0, Math.max(0, limit - kept)) + box.value.slice(end);
+    Object.getOwnPropertyDescriptor(view.HTMLTextAreaElement.prototype, "value").set.call(box, value);
+    box.dispatchEvent(new view.Event("input", {bubbles: true}));  // React's onChange, now within max_chars
+    let tip = doc.getElementById("eva-limit");
+    if (!tip) {
+      tip = doc.createElement("div");
+      tip.id = "eva-limit";
+      tip.setAttribute("role", "status");
+      tip.style.cssText = "position:fixed;left:50%%;bottom:6.5rem;transform:translateX(-50%%);z-index:1000;"
+        + "max-width:min(90vw,40rem);padding:.6rem .9rem;border-radius:12px;background:#242323;color:#FFFFFF;font-size:.9rem";
+      doc.body.appendChild(tip);
+    }
+    tip.textContent = note;
+    tip.hidden = false;
+    view.clearTimeout(view.evaTip);
+    view.evaTip = view.setTimeout(() => { tip.hidden = true; }, 8000);
+  };
+  doc.addEventListener("paste", view.evaPaste, true);
 } catch (e) { /* not same-origin: nothing to do */ }
-</script>""" % (nonce, json.dumps(lang), json.dumps(message), json.dumps(scroll))
+</script>""" % (nonce, json.dumps(lang), json.dumps(message), json.dumps(scroll), config.MAX_INPUT_CHARS, json.dumps(note))
     with st.container(key="a11y"):
         components.html(script, height=0)
 
@@ -244,7 +274,8 @@ elif "chat" in st.query_params:
 t = i18n.texts(ss.lang)  # staff-edited text: escape it before any HTML
 scroll = "form" if ss.pop("scroll_to_form", False) else (None if ss.display else "top")
 ss.scroll_n = ss.get("scroll_n", 0) + bool(scroll)  # a new frame each time, so the scroll runs again
-_page_a11y(ss.lang, t["replied"] if ss.pop("announce_reply", False) else "", f"{len(ss.display)}.{ss.scroll_n}", scroll)
+_page_a11y(ss.lang, t["replied"] if ss.pop("announce_reply", False) else "", f"{len(ss.display)}.{ss.scroll_n}", scroll,
+           t["input_too_long"].format(max=f"{config.MAX_INPUT_CHARS:,}"))
 
 ss.lang_picker = ss.lang  # follows ss.lang when a reopened conversation restores its language
 if WIDGET:

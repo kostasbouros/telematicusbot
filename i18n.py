@@ -57,6 +57,7 @@ TEXT = {
         "solved_no": "Όχι",
         "solved_skip": "Παράλειψη",
         "input": "Γράψτε το μήνυμά σας",
+        "input_too_long": "Χωράνε μόνο οι πρώτοι {max} χαρακτήρες. Στείλτε αυτό το κομμάτι και μετά επικολλήστε το υπόλοιπο.",  # F4
         # C08 image uploads. [CONFIRM] Greek wording; [COUNSEL] the notice: docs/OPEN_ITEMS.md
         "image_notice": "Μπορείτε να επισυνάψετε ένα στιγμιότυπο οθόνης με το σφάλμα. Μη στέλνετε φωτογραφίες "
                         "με πρόσωπα, πινακίδες ή έγγραφα.",
@@ -145,6 +146,7 @@ TEXT = {
         "solved_no": "No",
         "solved_skip": "Skip",
         "input": "Type your message",
+        "input_too_long": "Only the first {max} characters fit. Send this part, then paste the rest.",  # F4
         "image_notice": "You can attach one screenshot of the error. Please don't send photos showing faces, "
                         "number plates or documents.",
         "image_rejected": "We couldn't accept that image. Please send a screenshot ({types}) up to {mb} MB.",

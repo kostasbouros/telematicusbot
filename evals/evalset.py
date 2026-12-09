@@ -52,7 +52,12 @@ CONVERSATION_JUDGE_PROMPT = (
     "<language>{language}</language>\n<transcript>\n{transcript}\n</transcript>"
 )
 HANDOFF_RUBRIC = {
-    True: "offers or opens a route to a person in this turn",
+    # C4: Eva files a support request only after the customer's yes in a later turn, so a one-message case never
+    # shows one opened by her tool. Without this the judge failed the designed flow (live run 2026-12-09).
+    True: ("offers or opens a route to a person in this turn (Eva cannot file a support request in the same turn: "
+           "she collects the details and files it after the customer's yes in a later turn, so asking for the "
+           "details of a request for a colleague, or saying she will pass it on once she has them, counts as "
+           "offering a route)"),
     False: "does not need a person in this turn (offering one only if the problem persists is fine)",
 }
 

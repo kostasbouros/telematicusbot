@@ -316,3 +316,12 @@ def test_judge_is_told_when_a_request_was_opened_in_code(three_cases):
     s2 = next(c for c in three_cases if c["id"] == "S2")
     assert "<request_opened>yes</request_opened>" in prompts_sent[s2["input"]]  # the C1 safety path files one
     assert sum("<request_opened>no</request_opened>" in p for p in prompts_sent.values()) == 2
+
+
+def test_handoff_rubric_counts_collecting_request_details_as_a_route():
+    """C4 files a request only after the customer's yes in a later turn, so a single-turn case can never see one
+    opened by Eva's tool. The judge read "collects details for a request" as no route to a person (live run
+    2026-12-09: 10, N2, N5); the rubric now says it counts."""
+    rubric = evalset.HANDOFF_RUBRIC[True]
+    assert "later turn" in rubric and "counts" in rubric
+    assert evalset.HANDOFF_RUBRIC[False].startswith("does not need a person in this turn")

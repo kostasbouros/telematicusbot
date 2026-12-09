@@ -119,6 +119,14 @@ def _save_reply_feedback(entry, question):
                      entry.get("model"), 1 if ss[key] == 1 else -1, redact_pii(ss.get(f"{key}_comment", "")))
 
 
+def _send_reply_comment(entry, question):
+    """F11: the comment form's Send button. The thumb was saved already; a blank comment sends nothing."""
+    key = f"fb_{entry['message_id']}"
+    if (st.session_state.get(f"{key}_comment") or "").strip():
+        _save_reply_feedback(entry, question)
+        st.session_state[f"{key}_sent"] = True
+
+
 def _save_rating():
     ss = st.session_state
     key = f"rating_{ss.conversation_id}"
@@ -428,9 +436,14 @@ for i, entry in enumerate(ss.display):
             key = f"fb_{entry['message_id']}"
             st.feedback("thumbs", key=key, on_change=_save_reply_feedback, args=(entry, question))
             if ss.get(key) is not None:
-                st.text_input(t["reply_feedback"], key=f"{key}_comment",
-                              on_change=_save_reply_feedback, args=(entry, question))
-                st.caption(t["feedback_thanks"])  # F11: the thumbs (and a comment on Enter) are saved at once
+                st.caption(t["feedback_thanks"])  # F11: the thumb is saved at once
+                if ss.get(f"{key}_sent"):
+                    st.caption(t["feedback_sent"])
+                else:
+                    with st.form(f"{key}_form", border=False):
+                        st.text_input(t["reply_feedback"], key=f"{key}_comment")
+                        st.form_submit_button(t["send_feedback"], icon=":material/send:",
+                                              on_click=_send_reply_comment, args=(entry, question))
 
 if ss.get("unresolved_turns", 0) >= UNRESOLVED_LIMIT - 1 and not ss.handoff_ticket:
     st.info(t["offer_human"], icon=":material/person:")  # display-only; the next unresolved turn opens a ticket

@@ -394,6 +394,26 @@ def test_feedback_form_saves_the_rating_on_submit(monkeypatch):
     assert [(r["value"], r["comment"]) for r in db.list_ratings()] == [(1, "fast")]
 
 
+def test_reply_comment_has_a_send_button_and_a_sent_state(monkeypatch):
+    """Audit F11: a thumb is saved at once ("Thanks, noted."); the optional comment goes with a Send button, and
+    once sent the form is replaced by a confirmation."""
+    _fake(monkeypatch, message(text("S")), message(text("Hello!")))
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    at.chat_input[0].set_value("Hi").run(timeout=30)
+    key = f"fb_{at.session_state.display[-1]['message_id']}"
+    at.feedback(key=key).set_value(0).run(timeout=30)
+    assert [(f["value"], f["comment"]) for f in db.list_feedback()] == [(-1, "")]
+    assert TEXT["en"]["feedback_thanks"] in [c.value for c in at.caption]
+    at.text_input(key=f"{key}_comment").set_value("wrong menu name")
+    next(b for b in at.button if b.label == TEXT["en"]["send_feedback"]).click().run(timeout=30)
+    assert not at.exception
+    assert [(f["value"], f["comment"]) for f in db.list_feedback()] == [(-1, "wrong menu name")]
+    assert TEXT["en"]["feedback_sent"] in [c.value for c in at.caption]
+    assert not [w for w in at.text_input if w.key == f"{key}_comment"]
+
+
 def test_refresh_reopens_the_chat_from_the_address_bar_token(monkeypatch):
     """C06: the URL carries a random token (never the id); a new session with it shows the same chat."""
     _fake(monkeypatch, message(text("S")), message(text("Hello Maria")))

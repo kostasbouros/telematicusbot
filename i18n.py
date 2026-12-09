@@ -75,8 +75,9 @@ TEXT = {
         "live_open": "Ένας συνάδελφος μπορεί επίσης να συμμετάσχει εδώ, σε αυτή τη συνομιλία.",
         "live_held": "Ένας συνάδελφος βρίσκεται τώρα σε αυτή τη συνομιλία. Η Eva δεν απαντά μέχρι να ολοκληρώσει.",
         "staff_label": "Συνάδελφος υποστήριξης",
-        "reply_feedback": "Τι ήταν σωστό ή λάθος; (προαιρετικό, πατήστε Enter για αποστολή)",
+        "reply_feedback": "Τι ήταν σωστό ή λάθος; (προαιρετικό)",
         "feedback_thanks": "Ευχαριστούμε, το σημειώσαμε.",
+        "feedback_sent": "Ευχαριστούμε, το σχόλιό σας στάλθηκε.",  # F11
         "typing": "Η Eva γράφει…",
         "replied": "Η Eva απάντησε.",  # A1: screen-reader announcement only, never shown
         "delete": "Αφαίρεση",  # A2: the delete button's name for screen readers (hidden visually)
@@ -162,8 +163,9 @@ TEXT = {
         "live_open": "A colleague may also join you here, in this chat.",
         "live_held": "A colleague is now in this chat. Eva will not answer until they are done.",
         "staff_label": "Support colleague",
-        "reply_feedback": "What was right or wrong? (optional, press Enter to send)",
+        "reply_feedback": "What was right or wrong? (optional)",
         "feedback_thanks": "Thanks, noted.",
+        "feedback_sent": "Thanks, your comment was sent.",  # F11
         "typing": "Eva is typing…",
         "replied": "Eva replied.",  # A1: screen-reader announcement only, never shown
         "delete": "Remove",  # A2: the delete button's name for screen readers (hidden visually)

@@ -17,6 +17,8 @@
 - Renderer v2 (K2/K4): seed user turn = text blocks [knowledge with ids r<revision_id> + SOURCES_RULE (cache
   breakpoint 1), lessons]; read it with prompts.seed_text. Replies end with [sources: r12]; ids go to
   messages.source_ids, the marker is stripped from display only (guardrails.strip_markers); none -> C3 queue.
+- Renderer v4 (audit F9) = v3, but 'exclude' cuts only [CONFIRM: ...] notes (prompts.rendered_body_v4); bare [CONFIRM]
+  lines and marked table rows still drop whole.
 - Renderer v3 (V3) = v2 + LESSONS_PRECEDENCE (knowledge wins) in the lessons block. Lessons: proposed -> approved
   (linked golden case, approver != owner, always) -> active (caps LESSON_MAX_ACTIVE/TOKENS, expires_at +90d) ->
   retired (final). db.active_lessons() = active and unexpired; lessons_by_ids ignores status (resume). Policy

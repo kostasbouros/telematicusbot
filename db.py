@@ -1336,7 +1336,7 @@ def _flags(flags):
 
 
 def _confidence(body):
-    return "unverified" if "[CONFIRM" in body else "verified"  # same marker test as prompts._rendered_body
+    return "unverified" if "[CONFIRM" in body else "verified"  # same marker test as prompts._rendered_body (v1-v3)
 
 
 def _insert_revision(conn, item_id, body, actor, flags, status="draft"):

@@ -6,6 +6,7 @@ import re
 import chatbot
 import config
 import db
+import prompts
 import providers
 from chatbot import ChatBot
 from fakes import FakeClient, message, session, text
@@ -122,12 +123,36 @@ def test_gemini_and_ollama_get_no_cache_control():
     assert "A lesson." in providers.to_ollama(seed, identity("el"))[1]["content"]
 
 
+def test_renderer_v4_keeps_the_verified_part_of_a_line_with_a_confirm_note():
+    """Audit F9: 'exclude' dropped every line containing [CONFIRM, so 15 of 17 FAQ answers (FAQ 1's "Forgot
+    password" route among them) never reached Eva. v4 drops only the [CONFIRM: ...] note; a line starting with a bare
+    [CONFIRM] (wholly unverified) or holding nothing but a note is still left out. v3 is unchanged."""
+    content = db.current_content()
+    v3, v4 = seed_text(seed_messages(content, [], 3)[0]), seed_text(seed_messages(content, [], 4)[0])
+    answer = '- **Answer:** Use "Forgot password" on the login page first.'
+    assert answer in v4 and answer not in v3
+    assert "[CONFIRM" not in v4 and "exact reset page names" not in v4
+    assert "Support hours, response time" not in v4  # "EN: [CONFIRM] Support hours...": the whole line is unverified
+    body = "Fact one.\n- **Answer:** **[CONFIRM: only a question]**\nFact two **[CONFIRM: detail?]** and more."
+    assert prompts.rendered_body_v4(body, "exclude") == "Fact one.\nFact two and more."
+    # A label left with no value, and a line that only describes the marker ("[CONFIRM: ...]"), are left out too.
+    assert prompts.rendered_body_v4("Contact: **[CONFIRM: phone?]**.\nText in [CONFIRM: ...] is NOT verified.\nKept.",
+                                    "exclude") == "Kept."
+    assert "Contact:." not in v4 and "Text in is NOT verified" not in v4
+    assert set(v3.splitlines()) <= set(v4.splitlines())  # v4 only adds lines; the rest is byte-for-byte v3
+    # A note in a table cell qualifies that cell (glossary: "[CONFIRM: preferred Greek term]"): the row stays out.
+    assert prompts.rendered_body_v4("| keypad | πληκτρολόγιο [CONFIRM: term] |\n| a | b |", "exclude") == "| a | b |"
+    assert "μονάδα εντοπισμού" not in v4
+    assert prompts.rendered_body_v4(body, "mark") == body
+    assert seed_messages(content, ["A lesson."], 4)[1] == seed_messages(content, ["A lesson."], 3)[1]
+
+
 def test_old_v1_conversation_keeps_its_seed_hash():
     content = _content()
     ids = [c["revision_id"] for c in content]
     cid = db.create_conversation("old", [], ids, "el", seed_renderer_version=1)
     v1 = seed_messages(db.content_by_revision_ids(ids), [], 1)
-    assert SEED_RENDERER_VERSION == 3 and isinstance(v1[0]["content"], str)
+    assert SEED_RENDERER_VERSION == 4 and isinstance(v1[0]["content"], str)
     resumed = session()
     ChatBot(resumed, FakeClient()).load_conversation(cid)
     assert _sha(resumed.messages[:2]) == _sha(v1)

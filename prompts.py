@@ -43,7 +43,8 @@ DEFAULT_CONTENT = [
     ("Guardrails", [("Guardrails", "guardrails.md"), ("AI identity", "ai_identity.md"),
                     (SAFETY_KEYWORDS, "safety_keywords.md"), ("Grounding", "grounding.md"),
                     (CONFIRM_ITEMS, "confirm_items.md"), ("Reference data and tools", "reference_data.md"),
-                    ("Language, Greeklish and mixed input", "language_rule.md"), ("Register", "register.md")]),
+                    ("Language, Greeklish and mixed input", "language_rule.md"), ("Register", "register.md"),
+                    ("Buttons without a name", "manual_buttons.md")]),  # audit F10: icons lost in the manual's text
     ("Escalation policy", [("Tools & escalation", "tools_and_escalation.md"),
                            ("Pending requests", "pending_requests.md"),  # audit F8: one mention, then drop it
                            (BUSINESS_HOURS, "business_hours.md")]),

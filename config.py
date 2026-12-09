@@ -7,8 +7,9 @@ load_dotenv()
 
 
 def _env(name, default):
-    # .env.example puts comments after values; an empty value means "use the default".
-    value = os.getenv(name, "").split("#")[0].strip()
+    # Empty value means "use the default". Comments should be on separate lines in .env, not after values
+    # (which breaks passwords/API keys containing "#").
+    value = os.getenv(name, "").strip()
     return value or default
 
 
@@ -72,10 +73,8 @@ STAFF_ADMINS = {e.strip().lower() for e in _env("STAFF_ADMINS", "").split(",") i
 # approve, edit English and add languages. Env-only, locked like the other allowlists.
 STAFF_TRANSLATORS = {e.strip().lower() for e in _env("STAFF_TRANSLATORS", "").split(",") if e.strip()}
 STAFF_TRANSLATION_ADMINS = {e.strip().lower() for e in _env("STAFF_TRANSLATION_ADMINS", "").split(",") if e.strip()}
-# Machine pre-translation (machine_translate.py): the in-project LibreTranslate server by default (free, local).
-# Set it to "off" to hide the Pre-translate button.
-LIBRETRANSLATE_URL = _env("LIBRETRANSLATE_URL", "http://127.0.0.1:5000").rstrip("/")
-LIBRETRANSLATE_API_KEY = _env("LIBRETRANSLATE_API_KEY", "")
+# Machine pre-translation (machine_translate.py): Google Cloud Translation. Empty hides the Pre-translate button.
+GOOGLE_TRANSLATE_API_KEY = _env("GOOGLE_TRANSLATE_API_KEY", "")
 STAFF_IDLE_MINUTES = float(_env("STAFF_IDLE_MINUTES", "30"))  # accepted default 2026-12-06
 # C4: tickets the model may open in one conversation (code-triggered safety tickets are not limited). [CONFIRM]
 MAX_TICKETS_PER_CONVERSATION = int(_env("MAX_TICKETS_PER_CONVERSATION", "3"))
@@ -84,7 +83,7 @@ MAX_TICKETS_PER_CONVERSATION = int(_env("MAX_TICKETS_PER_CONVERSATION", "3"))
 CONTENT_TWO_PERSON = _bool("CONTENT_TWO_PERSON", False)
 CONTENT_EXPIRY_WARN_DAYS = int(_env("CONTENT_EXPIRY_WARN_DAYS", "14"))  # admin expiry queue window. Accepted default 2026-12-06
 CONTENT_REVIEW_DAYS = int(_env("CONTENT_REVIEW_DAYS", "180"))  # approve form prefills review due (decided 2026-12-06)
-# V3 lessons (db.activate_lesson, lessons.py). Hard caps: retire one to add one. Accepted defaults 2026-12-06; docs/OPEN_ITEMS.md,
+# V3 lessons (db.activate_lesson, lesson_policy.py). Hard caps: retire one to add one. Accepted defaults 2026-12-06; docs/OPEN_ITEMS.md,
 # except the 90-day review-by date, which was specified.
 LESSON_MAX_ACTIVE = int(_env("LESSON_MAX_ACTIVE", "5"))
 LESSON_MAX_TOKENS = int(_env("LESSON_MAX_TOKENS", "400"))  # estimated tokens (routing.estimate_tokens), all active

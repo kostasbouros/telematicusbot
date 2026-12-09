@@ -29,6 +29,7 @@ CSS = """
 <style>
 .block-container {max-width: 760px; padding-top: 4rem !important; padding-bottom: 5rem;}
 header[data-testid="stHeader"] {background: #FFFFFF; border-top: 4px solid #ED1C24;}  /* scrolled text passes under it */
+.st-key-support_form_open {scroll-margin-top: 4.5rem;}  /* _page_a11y scrolls the form in below the fixed header */
 .st-key-lang_picker {display: flex; justify-content: flex-end;}
 h1 {font-size: 1.5rem !important; font-weight: 700 !important; letter-spacing: -0.01em; padding: 0 !important;}
 .eva-sub {color: #727272; font-size: 0.9rem; margin-top: -0.4rem;}
@@ -138,7 +139,11 @@ def _new_chat():
 
 def _talk_to_person():
     """C2: a ticket for a person with no model call, so it works even when every model is down."""
-    ChatBot(st.session_state).request_human("customer_button")
+    bot = ChatBot(st.session_state)
+    if bot._session_contact()["contact_phone"]:
+        bot.request_human("customer_button")
+    else:  # no phone yet: send them to the form, which checks it, instead of filing a request nobody can call back
+        st.session_state.support_form_open = st.session_state.scroll_to_form = True
 
 
 def _valid_phone(phone):
@@ -151,6 +156,7 @@ def _send_request():
     phone, message = ss.form_phone.strip(), ss.form_message.strip()
     ss.form_error = not _valid_phone(phone)
     if ss.form_error:
+        ss.support_form_open = ss.scroll_to_form = True
         return
     contact = {"contact_phone": phone, "contact_name": ss.form_name.strip(), "plate": ss.form_plate.strip(),
                "preferred_contact_time": ss.form_time.strip()}
@@ -169,10 +175,12 @@ def _change_language():
             db.set_conversation_language(ss.conversation_id, ss.lang)
 
 
-def _page_a11y(lang, message, nonce):
+def _page_a11y(lang, message, nonce, scroll=None):
     """A3: set the page's lang (Streamlit always serves lang="en"). A1: say `message` (fixed i18n text, never model
     text) through a role="status" region kept in the page body, outside Streamlit's React tree. The component frame is
-    same-origin; `nonce` changes the frame so the script runs again for each new reply."""
+    same-origin; `nonce` changes the frame so the script runs again for each new reply.
+    scroll: "form" shows the support form's top, "top" the page top; Streamlit pins chat pages to the bottom, which on
+    a phone hides the header and the form's phone field."""
     script = """<script>/* %s */
 try {
   const doc = window.parent.document;
@@ -187,8 +195,10 @@ try {
   }
   const say = %s;
   if (say) { live.textContent = ""; setTimeout(() => { live.textContent = say; }, 150); }
+  const target = {form: ".st-key-support_form_open", top: '[data-testid="stMainBlockContainer"]'}[%s];
+  if (target) [300, 900].forEach(ms => setTimeout(() => doc.querySelector(target)?.scrollIntoView({block: "start"}), ms));
 } catch (e) { /* not same-origin: nothing to do */ }
-</script>""" % (nonce, json.dumps(lang), json.dumps(message))
+</script>""" % (nonce, json.dumps(lang), json.dumps(message), json.dumps(scroll))
     with st.container(key="a11y"):
         components.html(script, height=0)
 
@@ -231,7 +241,9 @@ if resume_token:
 elif "chat" in st.query_params:
     del st.query_params["chat"]
 t = i18n.texts(ss.lang)  # staff-edited text: escape it before any HTML
-_page_a11y(ss.lang, t["replied"] if ss.pop("announce_reply", False) else "", len(ss.display))
+scroll = "form" if ss.pop("scroll_to_form", False) else (None if ss.display else "top")
+ss.scroll_n = ss.get("scroll_n", 0) + bool(scroll)  # a new frame each time, so the scroll runs again
+_page_a11y(ss.lang, t["replied"] if ss.pop("announce_reply", False) else "", f"{len(ss.display)}.{ss.scroll_n}", scroll)
 
 ss.lang_picker = ss.lang  # follows ss.lang when a reopened conversation restores its language
 if WIDGET:
@@ -254,7 +266,7 @@ new_col.button(t["talk_to_person"], icon=":material/person:", key="talk_to_perso
 st.markdown(f'<div class="eva-disclosure" role="note" aria-label="{escape(t["disclosure_label"])}">'
             f'{escape(t["disclosure"])}</div>', unsafe_allow_html=True)
 if not ss.handoff_ticket:  # one ticket per chat: once it exists the banner below replaces the form
-    with st.expander(t["form_title"], icon=":material/call:", expanded=bool(ss.get("form_error"))):
+    with st.expander(t["form_title"], icon=":material/call:", key="support_form_open", on_change="rerun"):  # keyed state, so code can reopen it after the user closed it
         with st.form("support_form"):
             st.text_input(t["form_name"], key="form_name", max_chars=100)
             st.text_input(t["form_phone"], key="form_phone", max_chars=30)
@@ -327,7 +339,7 @@ if config.IMAGE_UPLOADS:
             prompt = None  # nothing from this message is sent or stored; the customer sends it again
 else:
     prompt = st.chat_input(t["input"], max_chars=config.MAX_INPUT_CHARS)
-prompt = prompt or ("" if image else ss.pop("pending_prompt", None))
+prompt = (prompt or "").strip() or ("" if image else ss.pop("pending_prompt", None))  # blank input is no message
 shown = " ".join(filter(None, [prompt, image and t["image_attached"]]))  # the image itself is never echoed
 
 if not ss.display and not shown:

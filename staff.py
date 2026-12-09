@@ -79,6 +79,29 @@ def _signed_in_role():
     return role
 
 
+def notify(kind, text):
+    """Queue a message for the next run: staff actions end in st.rerun(), which would wipe anything shown now."""
+    st.session_state.setdefault("staff_notices", []).append((kind, text))
+
+
+def show_notices():
+    """Show (once) what notify() queued. Call it near the top of a page, after staff_nav()."""
+    for kind, text in st.session_state.pop("staff_notices", []):
+        (st.success if kind == "success" else st.error)(text)
+
+
+def session_active(role="editor"):
+    """For st.fragment auto-refreshes, which skip require_staff: still on the allowlist with this role and not idle.
+    Checks only; never records activity (a refresh is not the person clicking)."""
+    email = staff_email()
+    if not email or _role(email) != role:
+        return False
+    if config.STAFF_AUTH == "password":
+        seen = st.session_state.get("staff_seen")
+        return not (seen and time.time() - seen > config.STAFF_IDLE_MINUTES * 60)
+    return not db.staff_idle(email, config.STAFF_IDLE_MINUTES)
+
+
 def staff_email():
     """The signed-in staff member's email: the actor recorded on every change."""
     if config.STAFF_AUTH == "password":
@@ -113,7 +136,7 @@ def friendly_error(exc):
 
 _SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1, "dklen": 32}
 _DUMMY = "scrypt$" + "00" * 16 + "$" + "00" * 32  # checked for unknown usernames, so timing does not reveal them
-LOGIN_ATTEMPTS, LOGIN_WINDOW_S = 5, 900  # per username: 5 tries, refilled over 15 minutes
+LOGIN_ATTEMPTS, LOGIN_WINDOW_S = 5, 900  # per username: 5 failed tries, refilled over 15 minutes; a success resets
 
 
 def hash_password(password, salt=None):
@@ -179,6 +202,7 @@ def _password_gate():
         st.error("Too many sign-in attempts for this username. Wait 15 minutes, then try again.")
         st.stop()
     if check_password(email, password) and _role(email):
+        db.reset_bucket(f"login:{email}")  # only failures count against the limit; a success clears them
         st.session_state.staff_user, st.session_state.staff_seen = email, now
         st.rerun()
     st.error("Wrong username or password, or this account has no staff access. Check both and try again.")
@@ -189,6 +213,20 @@ _BROWSERS = [("Edge", r"Edg/"), ("Opera", r"OPR/"), ("Samsung Internet", r"Samsu
              ("Chrome", r"(?:Chrome|CriOS)/"), ("Firefox", r"(?:Firefox|FxiOS)/"), ("Safari", r"Safari/")]
 _SYSTEMS = [("iOS", r"iPhone|iPad"), ("Android", r"Android"), ("Windows", r"Windows"), ("macOS", r"Mac OS X"),
             ("Linux", r"Linux")]
+
+
+HIDDEN = "hidden (editors only)"
+
+
+def sees_contact():
+    """A07 (decided 2026-12-08): customers' real phone, plate and name, and visitor IPs, are for editors only.
+    Viewers are read-only and get HIDDEN in their place."""
+    return st.session_state.get("staff_role") == "editor"
+
+
+def contact(value):
+    """A customer's real detail for display: the value for editors, HIDDEN for anyone else, empty stays empty."""
+    return value if not value or sees_contact() else HIDDEN
 
 
 def browser(user_agent):
@@ -204,10 +242,10 @@ def browser(user_agent):
 
 def reply_details(model, created_at, client_ip, user_agent, tokens, cost_usd, estimated, reason):
     """Caption for one reply on the staff pages: model, time, visitor IP and browser, tokens, cost, and why."""
-    parts = [model or "unknown model", f"{created_at} UTC", f"IP {client_ip or '—'}", browser(user_agent)]
+    parts = [model or "unknown model", f"{created_at} UTC", f"IP {contact(client_ip) or '—'}", browser(user_agent)]
     if tokens:
         parts.append(f"{tokens:,} tokens{' (estimated)' if estimated else ''} · ${cost_usd:.4f}")
-    st.caption(" · ".join(parts), help=user_agent or None)
+    st.caption(" · ".join(parts), help=(user_agent or None) if sees_contact() else None)
     if reason:
         st.caption(f"**Why this model:** {reason}")
 
@@ -216,7 +254,12 @@ def staff_nav():
     """Who is signed in, and links between the staff pages (the customer chat hides page navigation)."""
     who, role = staff_email(), st.session_state.get("staff_role")
     if who:
-        label = "administrator" if is_admin() else "translation admin" if is_translation_admin() and role == "translator"             else role
+        if is_admin():
+            label = "administrator"
+        elif is_translation_admin() and role == "translator":
+            label = "translation admin"
+        else:
+            label = role
         info, action = st.columns([6, 1], vertical_alignment="center")
         info.caption(f":material/account_circle: Signed in as `{who}` · {label}")
         action.button("Sign out", on_click=_sign_out, width="stretch")

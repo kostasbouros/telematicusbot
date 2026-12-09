@@ -1,7 +1,8 @@
 # CLAUDE.md
 - Run: `streamlit run app.py` | Tests: `pytest -q` (Anthropic client always mocked) | Eval estimate: `python evals/run_evals.py` (free) | Live evals: `--yes` (costs money; ask first)
 - Python 3.11+. Deps pinned with minimums in requirements.txt (google-genai, ollama, pypdf, python-docx approved
-  2026-12-05; libretranslate 2026-12-08, a separate local server, never imported). No new deps without asking. Tests mock every model client; conftest pins config.MODELS.
+  2026-12-05; Authlib 2026-12-06; pillow 2026-12-07 (C08 image checks); Pre-translate = Google Cloud Translation v2 over
+  stdlib urllib, replaced libretranslate 2026-12-08). No new deps without asking. Tests mock every model client; conftest pins config.MODELS.
 - Prompt architecture (from Anthropic's customer support guide): system prompt = short IDENTITY only
   (prompts.identity(lang): the chat's one language, picked by the customer's toggle: Greek, English, or a language
   staff enabled on pages/translations.py, whose ui_languages.name_en goes into the prompt; el/en never read the DB).
@@ -19,7 +20,7 @@
 - Renderer v3 (V3) = v2 + LESSONS_PRECEDENCE (knowledge wins) in the lessons block. Lessons: proposed -> approved
   (linked golden case, approver != owner, always) -> active (caps LESSON_MAX_ACTIVE/TOKENS, expires_at +90d) ->
   retired (final). db.active_lessons() = active and unexpired; lessons_by_ids ignores status (resume). Policy
-  (staff words only, no PII) in lessons.py; triggers forbid delete/text edit. evals/lesson_ab.py: mocked by default.
+  (staff words only, no PII) in lesson_policy.py; triggers forbid delete/text edit. evals/lesson_ab.py: mocked by default.
 - All model calls go through chatbot.ChatBot. app.py never imports anthropic for generation. Gemini and Ollama
   live in providers.py (same stream interface as the Anthropic SDK; only ChatBot calls it). routing.rank picks the
   cheapest enabled model by tier, context and estimated cost; models and prices are in config.MODELS.
@@ -29,7 +30,8 @@
   and its cost frozen at call time (routing.cost, config.PRICE_VERSION). Append-only. No text in it, not even str(exc).
 - A customer's delete is a soft delete (conversations.deleted_at); only purge_older_than hard-deletes.
 - conversations.client_ip / user_agent (set in app.py from st.context) are for staff audit only: never send them
-  to a model. Reply rows in usage_log carry the routing reason (routing.explain).
+  to a model. Real customer details on staff pages (ticket phone/plate/name, visitor IP, full User-Agent) are shown
+  to editors only; viewers see staff.HIDDEN (staff.contact / sees_contact, decided 2026-12-08). Reply rows in usage_log carry the routing reason (routing.explain).
 - Tool schemas live in config.TOOLS; implementations in tools.py; dispatch in ChatBot.handle_tool_use.
 - Tools that touch customer data take identity from session state, never from model-supplied input.
 - Persistence is SQLite (stdlib sqlite3) behind db.py ONLY. No SQL anywhere else. Parameterized queries only,
@@ -47,7 +49,8 @@
 - Customer text is redacted (guardrails.redact_pii, REDACT_STORED) BEFORE the model sees it. Stored history
   must equal what was sent, thinking blocks included, and stays append-only: never edit or filter an earlier
   message (replayed thinking blocks are bound to the exact prior history). Filter only what is displayed.
-- Staff pages: staff.require_staff() (OIDC st.login + STAFF_EDITORS/STAFF_VIEWERS allowlist re-checked every run,
+- Staff pages: staff.require_staff() (OIDC st.login + STAFF_EDITORS/STAFF_VIEWERS allowlist re-checked every run;
+  STAFF_TRANSLATORS get role 'translator' and open only pages that pass allow=(..., 'translator'), i.e. translations.py;
   server-side idle timeout in staff_activity; STAFF_AUTH=password = username + per-person scrypt hash in STAFF_PASSWORD_HASHES, same allowlist roles). Content saves go through
   admin._save (instruction_flags -> diff + acknowledgement, actor recorded). unsafe_allow_html only for app.py's
   CSS/i18n and staff.STAFF_CSS (tests/test_security.py); customer and model text goes through guardrails.safe_markdown.

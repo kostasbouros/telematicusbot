@@ -184,11 +184,10 @@ SETTINGS = {s.name: s for s in [
        "time). Inside these hours the customer is told a colleague can join; outside them only the callback is offered. "
        "Empty = live chat off. Staff can always pick up a chat from the Inbox page."),
     # --- Translations
-    _s("LIBRETRANSLATE_URL", "Translations", "url", "http://127.0.0.1:5000",
-       "LibreTranslate server for the Pre-translate button. Default: the in-project server (free, on this machine; "
-       "start it with .venv/Scripts/libretranslate). Empty = this default.",
-       warn="The English screen texts are sent to this server. Keep it on this machine unless you trust the host."),
-    _s("LIBRETRANSLATE_API_KEY", "Translations", "secret", "", "LibreTranslate API key, if the server needs one."),
+    _s("GOOGLE_TRANSLATE_API_KEY", "Translations", "secret", "",
+       "Google Cloud Translation API key for the Pre-translate button (a project with the Cloud Translation API "
+       "enabled; 500,000 characters a month free). Empty = the button is hidden.",
+       warn="The English screen texts are sent to Google. Customer and model text never is."),
     # --- Locked: shown, never changed here
     _s("STAFF_ADMINS", "Locked", "list", "", "Emails that may change settings here.", lock=RIGHTS),
     _s("STAFF_EDITORS", "Locked", "list", "", "Emails that may change content and lessons.", lock=RIGHTS),

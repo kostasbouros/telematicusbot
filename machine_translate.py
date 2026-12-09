@@ -1,6 +1,5 @@
-"""LibreTranslate client (https://docs.libretranslate.com/api/) for the Pre-translate button.
-
-Default: the in-project server (`.venv\\Scripts\\libretranslate`, http://127.0.0.1:5000), free and local.
+"""Google Cloud Translation (Basic, v2 REST: https://cloud.google.com/translate/docs/reference/rest/v2) client for the
+Pre-translate button. Needs GOOGLE_TRANSLATE_API_KEY (a project with the Cloud Translation API enabled).
 Only staff-written English screen text is sent, never customer or model text. Stdlib only.
 """
 import json
@@ -9,42 +8,43 @@ import urllib.request
 
 import config
 
-BATCH = 50
-TIMEOUT_S = 60  # ~3.5 s per 50 lines on CPU once warm; the first call after start loads the model
-KEEP = ("Eva", "Telematix")  # names the models translate otherwise ("Eva" -> "Εύα")
+URL = "https://translation.googleapis.com/language/translate/v2"
+BATCH = 50  # v2 allows up to 128 texts per request
+TIMEOUT_S = 60
+KEEP = ("Eva", "Telematix")  # names a translator may change ("Eva" -> "Εύα"); v2 has no glossary, so checked after
 
 
 def _call(path, payload=None):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(config.LIBRETRANSLATE_URL + path, data=data,
-                                     headers={"Content-Type": "application/json"})
+    # The key goes in a header, never the URL, so it cannot show up in error text or logs.
+    request = urllib.request.Request(URL + path, data=data, headers={
+        "Content-Type": "application/json", "X-goog-api-key": config.GOOGLE_TRANSLATE_API_KEY})
     with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
         return json.load(response)
 
 
-def emoji(text):
-    """Symbols (emoji included) the models drop or turn into '?': kept via the glossary and checked afterwards."""
-    return {c for c in text if unicodedata.category(c) == "So"}
+def kept(text):
+    """Symbols (emoji included) and KEEP names in `text`: a translation must still contain the same ones."""
+    return {c for c in text if unicodedata.category(c) == "So"} | {name for name in KEEP if name in text}
 
 
 def translate(texts, target):
     """English texts -> `target`, same order. Raises on any failure or an answer of the wrong shape."""
-    if not config.LIBRETRANSLATE_URL.startswith(("http://", "https://")):
-        raise ValueError("LIBRETRANSLATE_URL is not set.")
-    keep = set(KEEP).union(*(emoji(t) for t in texts))
-    payload = {"q": list(texts), "source": "en", "target": target, "format": "text",
-               "glossary": {word: word for word in sorted(keep)}}  # LibreTranslate >= 1.10: kept as written
-    if config.LIBRETRANSLATE_API_KEY:
-        payload["api_key"] = config.LIBRETRANSLATE_API_KEY
-    out = _call("/translate", payload).get("translatedText")
-    if not isinstance(out, list) or len(out) != len(texts) or not all(isinstance(t, str) for t in out):
-        raise ValueError("LibreTranslate returned an unexpected answer.")
+    if not config.GOOGLE_TRANSLATE_API_KEY:
+        raise ValueError("GOOGLE_TRANSLATE_API_KEY is not set.")
+    answer = _call("", {"q": list(texts), "source": "en", "target": target, "format": "text"})
+    try:
+        out = [t["translatedText"] for t in answer["data"]["translations"]]
+    except (KeyError, TypeError):
+        raise ValueError("Google Translate returned an unexpected answer.") from None
+    if len(out) != len(texts) or not all(isinstance(t, str) for t in out):
+        raise ValueError("Google Translate returned an unexpected answer.")
     return out
 
 
 def supported(target):
-    """Can the server translate English into `target`? False when it cannot be reached."""
+    """Can Google translate into `target`? False when it cannot be reached or the key is refused."""
     try:
-        return any(lang.get("code") == "en" and target in lang.get("targets", []) for lang in _call("/languages"))
+        return target in {lang.get("language") for lang in _call("/languages")["data"]["languages"]}
     except Exception:  # shown as a hint only; translate() reports real failures
         return False

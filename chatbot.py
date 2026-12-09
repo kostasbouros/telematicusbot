@@ -459,15 +459,11 @@ class ChatBot:
     def _trimmed(self):
         """Seed + the last MAX_HISTORY messages, never starting the tail with a tool_result or assistant turn."""
         seed, tail = self.ss.messages[:2], self.ss.messages[2:][-config.MAX_HISTORY:]
+        # The API refuses empty user text; drop blank turns stored before blank input was rejected (sent only, never edited).
+        tail = [m for m in tail if not (m["role"] == "user" and isinstance(m["content"], str) and not m["content"].strip())]
         while tail and not _is_plain_user(tail[0]):
             tail = tail[1:]
         return seed + tail
-
-    def generate_message(self, messages, max_tokens, model=None):
-        try:
-            return self.client.beta.messages.create(**self._params(messages, max_tokens, model or config.FAST_MODEL))
-        except anthropic.APIError as exc:
-            return {"error": str(exc)}
 
     def judge(self, prompt, max_tokens):
         """(text, usage) from config.EVAL_JUDGE_MODEL for one grading prompt (A07). No identity, tools or
@@ -736,15 +732,16 @@ class ChatBot:
         blocks = [(m["role"], b) for m in history if isinstance(m["content"], list) for b in m["content"]]
         category = category or (handoff_category(words[-1]) if words else None)
         cid = self._conversation_id(words[-1] if words else self._t()["talk_to_person"])
+        from guardrails import redact_pii
         payload = {
             "trigger": trigger, "category": category or "general", "language": self.ss.lang,
             "session_conversation_ids": list(self.ss.session_conversation_ids),  # no login: the session is the id
-            "customer_words": words,
+            "customer_words": [redact_pii(w) for w in words],  # redact before JSON encoding to prevent corruption
             "bot_said": [_text_of(m["content"]) for m in history if m["role"] == "assistant" and _text_of(m["content"])],
             "bot_tried": [b["name"] for role, b in blocks if b.get("type") == "tool_use"],
-            "tool_errors": [b["content"] for role, b in blocks if b.get("type") == "tool_result" and b.get("is_error")],
+            "tool_errors": [redact_pii(b["content"]) for role, b in blocks if b.get("type") == "tool_result" and b.get("is_error")],
         }
-        fields = {"reason": trigger, "summary": (words[-1] if words else trigger)[:300], "urgency": urgency,
+        fields = {"reason": redact_pii(trigger), "summary": redact_pii((words[-1] if words else trigger)[:300]), "urgency": urgency,
                   "request_type": _REQUEST_TYPE.get(category, "other"), "language": self.ss.lang,
                   "payload": json.dumps(payload, ensure_ascii=False)}
         ticket = escalation.create_handoff(cid, "escalation", fields,
@@ -883,7 +880,7 @@ class ChatBot:
                 output = self.handle_tool_use(block.name, block.input)
             except Exception as exc:
                 self._tool_failed = True  # a real failure, not a validation error the model can fix
-                output = {"error": f"Tool failed: {exc}"}
+                output = {"error": "Tool failed: [ERROR]"}  # don't send exception text to model (may contain PII)
             results.append({"type": "tool_result", "tool_use_id": block.id,
                             "content": json.dumps(output), "is_error": "error" in output})
         return results
@@ -928,12 +925,17 @@ class ChatBot:
             value = func_params[field] if field in func_params else ""
             if UNRESOLVED.search(unmask(value, self.ss.pii)):
                 return "invalid", {"error": FORGOTTEN_DETAIL}
-            if value.strip() and value.strip() not in said and value.strip() not in self.ss.pii:  # identity comes from the session, never the model
-                return "invalid", {"error": NOT_FROM_CUSTOMER.format(field=field)}
+            value_clean = value.strip()
+            if value_clean and value_clean not in self.ss.pii:  # identity comes from the session, never the model
+                # Check with word boundaries to prevent "6" matching "0691234567"
+                if not re.search(rf"\b{re.escape(value_clean)}\b", said):
+                    return "invalid", {"error": NOT_FROM_CUSTOMER.format(field=field)}
             contact[field] = unmask(value, self.ss.pii)
         if "contact_name" in func_params:  # a name is not identity: no "from the customer" check, only its token
             contact["contact_name"] = unmask(func_params["contact_name"], self.ss.pii)
-        key =hashlib.sha256(" ".join(_norm(func_params["summary"]).split()).encode()).hexdigest()
+        # Include func_name in the key so support_request and handoff_to_human with the same summary are not duplicates
+        summary_text = " ".join(_norm(func_params["summary"]).split())
+        key = hashlib.sha256(f"{func_name}:{summary_text}".encode()).hexdigest()
         if existing := db.ticket_by_key(cid, key):
             return "duplicate", {"request_number": f"REQ-{existing}", "message": TICKET_MESSAGE}
         tickets = db.list_tickets(cid)

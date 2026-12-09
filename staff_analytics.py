@@ -1,5 +1,5 @@
 """Admin page, Analytics tab: KPI cards with hover help and deltas, then trends per area (analytics.py)."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import altair as alt
 import streamlit as st
@@ -10,11 +10,16 @@ import config
 _PERIODS = {"Last 7 days": 7, "Last 30 days": 30, "Last 90 days": 90, "Custom": None}
 
 
+def _today():
+    """The UTC date, as the labels say (the server's local date can differ around midnight)."""
+    return datetime.now(timezone.utc).date()
+
+
 def _period():
     choice = st.segmented_control("Period", list(_PERIODS), default="Last 30 days", key="an_period",
                                   help="Days are UTC and include today. Every number is compared with the period "
                                        "of the same length just before it.")
-    today = date.today()
+    today = _today()
     if _PERIODS.get(choice):
         return today - timedelta(days=_PERIODS[choice] - 1), today
     picked = st.date_input("From – to", (today - timedelta(days=29), today), max_value=today, key="an_range")

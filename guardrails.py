@@ -31,6 +31,8 @@ _PII = [
     # Greek mobiles (69x) and landlines (2xx), optional +30 / 0030 prefix.
     (re.compile(r"(?<!\d)(?:(?:\+|00)30[ -]?)?(?:69\d|2\d{2})[ -]?\d{3}[ -]?\d{4}(?!\d)"), "[PHONE]"),
     (re.compile(r"\+\d[\d -]{7,15}\d"), "[PHONE]"),  # any other international number
+    # IBAN (2 letters, 2 check digits, 3+ groups), before [CARD] so its digits are not half-masked.
+    (re.compile(r"\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){3,7}(?:[ -]?[A-Z0-9]{1,3})?\b"), "[IBAN]"),
     (re.compile(r"\b(?:\d[ -]?){12,18}\d\b"), "[CARD]"),
     # Greek plates, Latin or Greek letters: ΙΚΧ-1234, IKX 1234, ikx1234 (lowercase only without a space,
     # so "the 2024 model" is left alone).
@@ -59,8 +61,8 @@ _PII = [
 _CONFIRM = re.compile(r"[ \t]*\**\[CONFIRM[^\]]*\]\**")
 
 
-_NUMBERED = ("[PHONE]", "[PLATE]", "[NAME]", "[DEVICE_ID]")  # C5: numbered so the confirmation can echo them
-_TOKEN = re.compile(r"\[(?:PHONE|PLATE|NAME|DEVICE_ID)_\d+\]")
+_NUMBERED = ("[PHONE]", "[PLATE]", "[NAME]", "[DEVICE_ID]", "[IMEI]")  # C5: numbered so the confirmation can echo them
+_TOKEN = re.compile(r"\[(?:PHONE|PLATE|NAME|DEVICE_ID|IMEI)_\d+\]")
 # C5: the 14 Greek plate letters -> their Latin look-alikes (after casefold), so ΙΚΧ-1234 and ikx 1234 are one plate.
 _PLATE_LATIN = str.maketrans("αβεζηικμνορτυχ", "abezhikmnoptyx")
 

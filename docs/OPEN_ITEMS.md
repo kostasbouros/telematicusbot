@@ -263,7 +263,7 @@ Every number below is a placeholder. The report calls budget layers and loop gua
 | Decided 2026-12-06: approver ≠ author is always enforced for lessons, independent of `CONTENT_TWO_PERSON`. With a single editor no lesson can be approved; use "Promote to knowledge" instead | db.py `approve_lesson` | Decided; management names the approvers |
 | Hard caps: 5 active lessons and ~400 estimated tokens in total (characters ÷ 4, which undercounts Greek). Accepted 2026-12-06 as the default. | config.py `LESSON_MAX_ACTIVE`, `LESSON_MAX_TOKENS` | Accepted; Product and engineering, after a with/without eval revisits from audit or review data |
 | **[CONFIRM]** Wording of the precedence sentence "If a lesson below conflicts with the knowledge above, follow the knowledge." It lives in renderer v3; a change needs a new renderer | prompts.py `LESSONS_PRECEDENCE` | Product and engineering |
-| **[CONFIRM]** "Customer's words" rule: a run of 8 consecutive words (accents, case and punctuation ignored) from the source feedback's question or comment is refused. Shorter messages cannot trip it, and a paraphrase that keeps customer specifics passes. A heuristic; the second-editor review is the real control | config.py `LESSON_VERBATIM_WORDS`, lessons.py `_copies` | Support lead |
+| **[CONFIRM]** "Customer's words" rule: a run of 8 consecutive words (accents, case and punctuation ignored) from the source feedback's question or comment is refused. Shorter messages cannot trip it, and a paraphrase that keeps customer specifics passes. A heuristic; the second-editor review is the real control | config.py `LESSON_VERBATIM_WORDS`, lesson_policy.py `_copies` | Support lead |
 | **[CONFIRM]** Longest lesson: 500 characters | config.py `LESSON_MAX_CHARS` | Support lead |
 | An expired but still `active` lesson keeps its cap slot until someone retires it; the page highlights it. There is no "renew": re-propose it (new id, new case link, new approval) | db.py `activate_lesson`, pages/lessons.py | Support lead |
 | Instruction-like patterns (S3) in a proposal must be acknowledged on the feedback page, but unlike content revisions the acknowledgement is not stored on the lesson | pages/feedback.py | Security owner, if it should be recorded |
@@ -282,6 +282,26 @@ Every number below is a placeholder. The report calls budget layers and loop gua
 | Rule conditions 2-4 (A/B correctness, cache-read share and cost, the Haiku 100k cliff counting history) are not automated: checked by hand from evals and the audit page | docs/RETRIEVAL_TRIGGER.md | Engineering |
 | Not built (needs approval): the `search_knowledge` tool, FTS5 index, embeddings, sqlite-vec (new dependency) | docs/RETRIEVAL_TRIGGER.md | Product and engineering |
 | Conversations from before migration 21 have no `knowledge_tokens` (NULL, blank on the audit page); it is not backfilled | db.py migration 21 | Engineering, if a backfill matters |
+
+## UI translations and extra languages (2026-12-07)
+
+Built 2026-12-07 (migration 26, pages/translations.py). Decided 2026-12-07: a new language also sets Eva's reply
+language; translation admins may approve their own lines; the Greek from i18n.py was seeded as approved; English
+is edited in the UI with the same review. Decided 2026-12-08: pre-translation uses the in-project LibreTranslate
+server, installed from requirements.txt on Python 3.13+ only.
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| Who is in `STAFF_TRANSLATORS` and `STAFF_TRANSLATION_ADMINS` | `.env` (locked) | Support lead |
+| A new language has no safety-keyword (C1) or golden-set (V1) coverage. Switching one on needs a tick-box acknowledgement only | pages/translations.py; content item "Safety keywords" | Support lead, before each language goes live; engineering for eval cases |
+| Self-approval lets one admin change safety and legal texts (the 112/100 numbers, the AI disclosure) alone. The revision rows are the only audit trail | i18n.py `set_status` | Support lead; **[COUNSEL]** for the disclosure text |
+| Machine translations (Argos models) are rough, especially Greek; the ellipsis "…" comes back as ".." | machine_translate.py | A native speaker reviews every line before approving |
+| The Greek seeded on 2026-12-07 still carries the open [CONFIRM] markers of docs/greek-review.md; it is now reviewed on the Translations page | ui_translations (actor `seed`) | Native Greek reviewer |
+| Analytics count chats in a new language as Greek (`per_day` and the language chart know only el/en) | analytics.py `_volume` | Engineering, when a third language goes live |
+| An extra language's conversations are evaluated by nothing: the eval language check knows only el/en | evals/evalset.py | Engineering |
+| LibreTranslate is installed only on Python 3.13+ (on 3.11/3.12 it pins numpy<2, which breaks Streamlit). On 3.13+ it pins numpy==2.3.5, which a future Streamlit could conflict with | requirements.txt | Engineering, at each Streamlit upgrade |
+| LibreTranslate is AGPL-3.0. Fine to run unmodified as a separate service; modifying it and offering it over a network requires publishing the changes | requirements.txt | **[COUNSEL]**, if it is ever modified |
+| Staff emails on translations are kept forever (append-only) | db.py migration 26 | **[COUNSEL]** |
 
 ## Greek handling (C5)
 

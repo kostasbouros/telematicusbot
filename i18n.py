@@ -327,8 +327,9 @@ def pretranslate(lang, keys, actor):
         for key, text in zip(batch, out):
             text = text.strip()
             english = rows[key]["english"]
-            if text and placeholders(text) == placeholders(english) and                     machine_translate.emoji(text) == machine_translate.emoji(english):
-                db.add_ui_translation(key, lang, text, f"mt:libretranslate for {actor.lower()}", "under_review")
+            if text and placeholders(text) == placeholders(english) and \
+                    machine_translate.kept(text) == machine_translate.kept(english):
+                db.add_ui_translation(key, lang, text, f"mt:google for {actor.lower()}", "under_review")
                 added += 1
             else:
                 rejected.append(key)

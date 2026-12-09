@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import config  # noqa: E402
 import db  # noqa: E402
-import lessons  # noqa: E402
+import lesson_policy  # noqa: E402
 import run_evals  # noqa: E402
 from evalset import check_balance, load_cases, validate_set  # noqa: E402
 from mock_clients import ScriptedClient  # noqa: E402
@@ -29,8 +29,8 @@ EVAL_AUTHOR, EVAL_APPROVER = "eval:author", "eval:approver"  # synthetic actors,
 
 def _add_lesson(text, case_id):
     """The real lifecycle in the current (temporary) database. Returns the active lesson's id."""
-    lesson_id = lessons.propose(text, EVAL_AUTHOR)
-    lessons.link_case(lesson_id, case_id)
+    lesson_id = lesson_policy.propose(text, EVAL_AUTHOR)
+    lesson_policy.link_case(lesson_id, case_id)
     db.approve_lesson(lesson_id, EVAL_APPROVER)
     db.activate_lesson(lesson_id, EVAL_APPROVER)
     return lesson_id

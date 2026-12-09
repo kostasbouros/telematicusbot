@@ -245,7 +245,7 @@ class ChatBot:
         # Real values from an earlier session are gone; reserve their tokens so new numbers never collide.
         self.ss.pii = dict.fromkeys(known_tokens(json.dumps([r["content"] for r in rows])))
         self.ss.display = []
-        t = i18n.texts(conversation["language"])
+        t = self._t()  # F7: the interface language is the customer's setting; the chat takes it below
         for r in rows:
             text = _text_of(r["content"])
             if r["role"] == "user" and _has_image(r["content"]):  # C08: a marker, never the image itself
@@ -263,8 +263,8 @@ class ChatBot:
                                        | ({"staff": True} if r["staff"] else {}))
         self.ss.staff_seen = max((r["id"] for r in rows if r["staff"]), default=0)
         self.ss.conversation_id = conversation_id
-        enabled = i18n.languages()
-        self.ss.lang = conversation["language"] if conversation["language"] in enabled else i18n.DEFAULT_LANGUAGE
+        if conversation["language"] != self.ss.lang:  # as the language toggle does (app._change_language)
+            db.set_conversation_language(conversation_id, self.ss.lang)
         tickets = db.list_tickets(conversation_id)
         self.ss.handoff_ticket = tickets[0]["id"] if tickets else None
         self.ss.handoff_urgency = tickets[0]["urgency"] if tickets else None

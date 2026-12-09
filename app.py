@@ -59,9 +59,10 @@ h1 {font-size: 1.5rem !important; font-weight: 700 !important; letter-spacing: -
 [data-testid="stForm"] {border: 1px solid #E8E6E6; border-radius: 20px; padding: 1rem 1.1rem;}
 /* Starter questions: large, left-aligned tap targets. */
 .st-key-suggestions button {justify-content: flex-start; text-align: left; min-height: 3.25rem;
-                            background: #FFFFFF; transition: border-color .15s, background .15s;}
+                            background: #FFFFFF; border-color: #8A8A8A; color: #242323;
+                            transition: border-color .15s, background .15s;}  /* neutral: red reads as an error */
 .st-key-suggestions button > div, .st-key-suggestions button p {justify-content: flex-start; text-align: left;}
-.st-key-suggestions button:hover {border-color: #ED1C24; background: #FDECEC;}
+.st-key-suggestions button:hover {border-color: #242323; background: #F3F3F3;}
 @media (max-width: 640px) {
     .block-container {padding-bottom: 1rem;}
     .eva-hero {padding: 1.1rem 1rem; margin: 0.75rem 0 0.5rem;}
@@ -250,7 +251,7 @@ if WIDGET:
     lang_col, new_col = st.columns([3, 2], vertical_alignment="center")
 else:
     title_col, lang_col = st.columns([3, 2], vertical_alignment="center")
-    title_col.title(TITLE)
+    title_col.title(TITLE, anchor=False)
     title_col.markdown(f'<div class="eva-sub">{escape(t["subtitle"], quote=False)}</div>', unsafe_allow_html=True)
     new_col = lang_col
 with lang_col:
@@ -268,20 +269,34 @@ st.markdown(f'<div class="eva-disclosure" role="note" aria-label="{escape(t["dis
 if not ss.handoff_ticket:  # one ticket per chat: once it exists the banner below replaces the form
     with st.expander(t["form_title"], icon=":material/call:", key="support_form_open", on_change="rerun"):  # keyed state, so code can reopen it after the user closed it
         with st.form("support_form"):
-            st.text_input(t["form_name"], key="form_name", max_chars=100)
-            st.text_input(t["form_phone"], key="form_phone", max_chars=30)
+            st.text_input(t["form_name"], key="form_name", max_chars=100, autocomplete="name")
+            st.text_input(t["form_phone"], key="form_phone", max_chars=30, autocomplete="tel")
             st.text_input(t["form_plate"], key="form_plate", max_chars=20)
             st.text_input(t["form_time"], key="form_time", max_chars=60)
             st.text_area(t["form_message"], key="form_message", max_chars=config.MAX_INPUT_CHARS)
             st.form_submit_button(t["send_request"], type="primary", icon=":material/send:", on_click=_send_request)
         if ss.get("form_error"):
             st.error(t["form_phone_invalid"])
+# The request banner sits where the form was, so a callback confirmation shows next to it (audit).
+held = bool(ss.conversation_id and db.takeover_holder(ss.conversation_id))  # C02: a person holds the chat
+live = held or bool(ss.handoff_ticket and app_settings.live_hours_open())
+if ss.handoff_ticket:
+    ticket = db.list_tickets(ss.conversation_id)[0]
+    details = " · ".join(filter(None, [
+        ticket["plate"] and f"{t['plate']}: **{ticket['plate']}**",
+        ticket["contact_phone"] and f"{t['phone']}: **{ticket['contact_phone']}**",
+    ]))
+    hours = business_hours_line(ss.lang)  # staff-managed content only; hidden while unconfirmed
+    st.info(f"{t['request_number']}: **REQ-{ss.handoff_ticket}**  \n" + (details + "  \n" if details else "")
+            + t["colleague"] + (f"  \n{hours}" if hours else "")
+            + ("" if ticket["contact_phone"] else f"  \n{t['handoff_no_phone']}")
+            + (f"  \n{t['live_held' if held else 'live_open']}" if live else ""), icon=":material/confirmation_number:")
 if "disclosure_shown_at" not in ss:  # stored on the conversation when it is created (chatbot._conversation_id)
     ss.disclosure_shown_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 with st.sidebar:
     st.button(t["new_chat"], icon=":material/add:", type="primary", on_click=_new_chat, use_container_width=True)
-    st.subheader(t["history"])
+    st.subheader(t["history"], anchor=False)
     mine = ss.session_conversation_ids  # only conversations started in this browser session
     conversations = db.list_conversations(mine)
     if not conversations:
@@ -355,19 +370,6 @@ if not ss.display and not shown:
                 col.button(question, icon=icon, key=f"suggest_{offset + i}", use_container_width=True,
                            on_click=lambda text=question: ss.update(pending_prompt=text))
 
-held = bool(ss.conversation_id and db.takeover_holder(ss.conversation_id))  # C02: a person holds the chat
-live = held or bool(ss.handoff_ticket and app_settings.live_hours_open())
-if ss.handoff_ticket:
-    ticket = db.list_tickets(ss.conversation_id)[0]
-    details = " · ".join(filter(None, [
-        ticket["plate"] and f"{t['plate']}: **{ticket['plate']}**",
-        ticket["contact_phone"] and f"{t['phone']}: **{ticket['contact_phone']}**",
-    ]))
-    hours = business_hours_line(ss.lang)  # staff-managed content only; hidden while unconfirmed
-    st.info(f"{t['request_number']}: **REQ-{ss.handoff_ticket}**  \n" + (details + "  \n" if details else "")
-            + t["colleague"] + (f"  \n{hours}" if hours else "")
-            + ("" if ticket["contact_phone"] else f"  \n{t['handoff_no_phone']}")
-            + (f"  \n{t['live_held' if held else 'live_open']}" if live else ""), icon=":material/confirmation_number:")
 
 
 @st.fragment(run_every=LIVE_POLL_S)
@@ -397,6 +399,7 @@ for i, entry in enumerate(ss.display):
             if ss.get(key) is not None:
                 st.text_input(t["reply_feedback"], key=f"{key}_comment",
                               on_change=_save_reply_feedback, args=(entry, question))
+                st.caption(t["feedback_thanks"])  # F11: the thumbs (and a comment on Enter) are saved at once
 
 if ss.get("unresolved_turns", 0) >= UNRESOLVED_LIMIT - 1 and not ss.handoff_ticket:
     st.info(t["offer_human"], icon=":material/person:")  # display-only; the next unresolved turn opens a ticket

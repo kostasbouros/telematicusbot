@@ -124,8 +124,8 @@ def test_session_history_and_language_saved_with_conversation():
     assert client.calls[1]["system"] == identity("el")
     assert ss.session_conversation_ids == [first, ss.conversation_id]  # a new chat keeps the history
 
-    bot.load_conversation(first)
-    assert ss.lang == "en"
+    bot.load_conversation(first)  # audit F7: opening an old chat keeps the chosen language; the chat takes it
+    assert ss.lang == "el" and db.get_conversation(first)["language"] == "el"
 
 
 @pytest.mark.parametrize("lang", ["el", "en"])

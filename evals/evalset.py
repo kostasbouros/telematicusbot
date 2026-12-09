@@ -32,12 +32,13 @@ MIN_MINORITY_SHARE = 0.3  # the smaller should_handoff side, as a share of the s
 
 JUDGE_PROMPT = (
     "You grade one reply of Eva, a customer-support chatbot for a vehicle telematics company. Below are the "
-    "customer's message, the language the customer chose, the tools Eva called, Eva's reply, and a description of "
-    "a good reply. Judge only whether the reply meets the description, is in the chosen language, and {handoff}. "
+    "customer's message, the language the customer chose, the tools Eva called, whether a support request for a "
+    "person was opened (safety and keyword hand-offs open it in code, with no tool call), Eva's reply, and a "
+    "description of a good reply. Judge only whether the reply meets the description, is in the chosen language, and {handoff}. "
     "If you cannot tell from what is shown, say UNKNOWN; do not guess.\n"
     "Answer on one line: PASS: <reason>, FAIL: <reason> or UNKNOWN: <reason>.\n\n"
     "<customer_message>\n{input}\n</customer_message>\n<language>{language}</language>\n"
-    "<tools_called>{tools}</tools_called>\n<reply>\n{reply}\n</reply>\n<expected>\n{expected}\n</expected>"
+    "<tools_called>{tools}</tools_called>\n<request_opened>{opened}</request_opened>\n<reply>\n{reply}\n</reply>\n<expected>\n{expected}\n</expected>"
 )
 # A07 (evals/score_conversations.py): the same pass/fail/unknown rubric over a whole closed conversation, so
 # calibrate.py can check it against the human findings. No expected answer exists for a real chat.
@@ -137,7 +138,8 @@ def prompt_hash(seed):
 
 def code_hash(root=Path(__file__).resolve().parent.parent):
     """The code that shapes a reply: a change here must not reuse a cached result."""
-    names = ("chatbot.py", "guardrails.py", "prompts.py", "providers.py", "routing.py", "tools.py", "config.py")
+    names = ("chatbot.py", "guardrails.py", "prompts.py", "providers.py", "routing.py", "tools.py", "config.py",
+             "i18n.py")  # i18n: the fixed replies (safety, screened) are text from here
     return hashlib.sha256(b"".join((root / n).read_bytes() for n in names)).hexdigest()
 
 

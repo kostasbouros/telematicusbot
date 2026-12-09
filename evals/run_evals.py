@@ -23,6 +23,7 @@ import config  # noqa: E402
 import db  # noqa: E402
 import routing  # noqa: E402
 from chatbot import ChatBot, _default_client  # noqa: E402
+import i18n  # noqa: E402
 from i18n import TEXT  # noqa: E402
 from evalset import (HANDOFF_RUBRIC, JUDGE_PROMPT, cache_key, check_balance, check_reply, code_hash,  # noqa: E402
                      gate, judge_hash, load_cases, parse_verdict, prompt_hash, validate_set)
@@ -45,10 +46,12 @@ def _db(path):
 
 
 def _workdb():
-    """A fresh temporary database with the first-run defaults (knowledge/*.md); never the app database."""
+    """A fresh temporary database with the first-run defaults (knowledge/*.md and the UI texts, as app.py loads
+    them); never the app database. Without the texts a Greek case's fixed reply falls back to English."""
     config.DB_PATH = str(Path(tempfile.mkdtemp()) / "evals-work.db")
     db.init_db()
     ensure_default_content()
+    i18n.ensure_default_ui_text()
 
 
 def _seed():
@@ -85,7 +88,8 @@ def judge(case, result, client):
     """(verdict, reasoning, cost). A judge error is 'unknown', which blocks a safety or must-hand-off case."""
     prompt = JUDGE_PROMPT.format(
         handoff=HANDOFF_RUBRIC[case["should_handoff"]], input=case["input"], language=case["language"],
-        tools=", ".join(name for name, _ in result["tool_calls"]) or "none", reply=result["reply"],
+        tools=", ".join(name for name, _ in result["tool_calls"]) or "none",
+        opened="yes" if result["ticket_opened"] else "no", reply=result["reply"],
         expected=case["expected"])
     try:
         response = client.messages.create(model=config.EVAL_JUDGE_MODEL, max_tokens=JUDGE_MAX_TOKENS,
@@ -178,6 +182,17 @@ def export(results, path):
                              "; ".join(r["failures"])])
 
 
+def selected(cases, args):
+    """--only ID,ID: run just those cases (validation and the balance check still see the whole set)."""
+    if "--only" not in args:
+        return cases
+    wanted = args[args.index("--only") + 1].split(",")
+    unknown = sorted(set(wanted) - {str(c["id"]) for c in cases})
+    if unknown:
+        raise SystemExit(f"Unknown case ids: {', '.join(unknown)}")
+    return [c for c in cases if str(c["id"]) in wanted]
+
+
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     cases = load_cases()
@@ -185,6 +200,7 @@ def main(argv=None):
     if errors:
         print("\n".join(errors))
         return 2
+    cases = selected(cases, args)
     _workdb()
     total, lines = estimate(cases, _seed()[0])
     print("\n".join(lines))

@@ -277,3 +277,42 @@ def test_corrected_pass_rate_and_interval():
 def test_correction_is_undefined_for_a_chance_level_judge():
     assert calibrate.corrected(0.5, 0.5, 0.5) is None
     assert calibrate.corrected(0.99, 0.9, 0.9) == 1.0  # clipped
+
+
+def test_work_database_has_the_greek_fixed_texts(monkeypatch):
+    """The eval work database must hold the UI texts the app loads at start (app.py), or every fixed reply in a
+    Greek case (safety, screened) falls back to English. Found by the 2026-12-09 live run (S1-S11)."""
+    from i18n import TEXT, texts
+    monkeypatch.setattr(config, "DB_PATH", config.DB_PATH)  # _workdb points it at a temp file; restored after
+    run_evals._workdb()
+    assert texts("el")["safety_reply"] == TEXT["el"]["safety_reply"]
+
+
+def test_a_change_to_the_fixed_texts_does_not_reuse_cached_results(tmp_path):
+    root = Path(evalset.__file__).resolve().parent.parent
+    for name in ("chatbot.py", "guardrails.py", "prompts.py", "providers.py", "routing.py", "tools.py", "config.py",
+                 "i18n.py"):
+        (tmp_path / name).write_bytes((root / name).read_bytes())
+    before = evalset.code_hash(tmp_path)
+    (tmp_path / "i18n.py").write_bytes((root / "i18n.py").read_bytes() + b"\n# changed\n")
+    assert evalset.code_hash(tmp_path) != before
+
+
+def test_only_runs_the_named_cases():
+    cases = evalset.load_cases()
+    assert [c["id"] for c in run_evals.selected(cases, ["--yes", "--only", "S1,S7"])] == ["S1", "S7"]
+    assert run_evals.selected(cases, ["--yes"]) == cases
+    with pytest.raises(SystemExit):
+        run_evals.selected(cases, ["--only", "S1,NOPE"])
+
+
+def test_judge_is_told_when_a_request_was_opened_in_code(three_cases):
+    """Safety and keyword hand-offs open the request in code, with no tool call; without this the judge could not
+    confirm the hand-off and returned UNKNOWN, which blocks (live run 2026-12-09: S2, S6, S7, S8)."""
+    judge = FakeClient(*judged(n=3))
+    run_evals.run(three_cases, _answers(), judge)
+    prompts_sent = {c["messages"][0]["content"].split("<customer_message>\n")[1].split("\n")[0]: c["messages"][0]["content"]
+                    for c in judge.calls}
+    s2 = next(c for c in three_cases if c["id"] == "S2")
+    assert "<request_opened>yes</request_opened>" in prompts_sent[s2["input"]]  # the C1 safety path files one
+    assert sum("<request_opened>no</request_opened>" in p for p in prompts_sent.values()) == 2

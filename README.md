@@ -27,6 +27,8 @@ Eva replies in the customer's language.
 
 Each message goes through a Haiku screen that blocks jailbreaks and rates the turn simple or complex
 (faults, alerts, installs, cancellations, complaints, handoffs). The cost router then picks the model.
+A question about where someone else's vehicle or person is (not on the customer's account) gets a fixed
+reply instead (i18n `third_party`): Eva can't share it, only the account holder sees it, police on 100.
 
 ## Models and cost routing
 Models live in `config.MODELS`: provider, tier, prices (USD per million tokens) and context window.

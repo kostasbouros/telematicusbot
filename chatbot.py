@@ -214,6 +214,7 @@ class ChatBot:
         self.last_model = None
         self.last_message_id = None
         self.fallbacks = []  # the rest of route()'s ranking, tried if the chosen model fails before replying
+        self.screened_key = "screened"  # the i18n text to show when route() returns None (set by the screen)
         self._usage = []  # this turn's API attempts, logged to usage_log once the turn is saved
         self._turn_id = None  # O1: shared by this turn's usage rows and log lines (logs.request_id)
         self._escalated_from = None  # the model that failed before the current fallback candidate
@@ -477,6 +478,11 @@ class ChatBot:
         """The customer screen's texts in this chat's language (approved only, English for the rest)."""
         return i18n.texts(self.ss.lang)
 
+    def screened_reply(self):
+        """The fixed reply when route() returned None: the generic refusal, or (privacy screen) why Eva cannot share
+        another vehicle's location or details."""
+        return self._t()[self.screened_key]
+
     def _degraded_text(self):
         """Static degraded-mode reply: fixed text plus the staff-managed hours and contact line (hidden if unconfirmed)."""
         hours = business_hours_line(self.ss.lang)
@@ -549,9 +555,12 @@ class ChatBot:
                 verdict, usage = "screen failed", None
             if usage:
                 self._log_usage(config.FAST_MODEL, "screen", usage)
-            if verdict == "block":
+            if verdict in ("block", "privacy"):
+                self.screened_key = "third_party" if verdict == "privacy" else "screened"
                 if self._usage:
-                    self._usage[-1]["reason"] = "Blocked by the Haiku screen; no model answered."
+                    self._usage[-1]["reason"] = ("Privacy screen: asked about a vehicle or person that is not theirs; "
+                                                 "fixed reply." if verdict == "privacy"
+                                                 else "Blocked by the Haiku screen; no model answered.")
                 return None
             tier = 1 if verdict == "simple" else 2
         history = self._trimmed()

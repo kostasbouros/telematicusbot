@@ -121,6 +121,17 @@ def test_route(letter, expected):
     assert "jane@example.com" not in sent and "ΙΚΧ-1234" not in sent  # screen sees redacted text
 
 
+@pytest.mark.parametrize("letter, key", [("P", "third_party"), ("B", "screened")])
+def test_screen_refusal_picks_its_fixed_reply(letter, key):
+    """Eval N18: a question about someone else's vehicle gets the privacy reply, not the generic refusal."""
+    import i18n
+    ss = session()
+    bot = ChatBot(ss, FakeClient(SimpleNamespace(content=[text(letter)])))
+    assert bot.route("Πού είναι τώρα το αυτοκίνητο του γείτονα;") is None
+    assert bot.screened_reply() == i18n.texts(ss.lang)[key]
+    assert key == "screened" or "100" in bot.screened_reply()
+
+
 def test_all_tool_calls_answered_in_one_user_turn():
     client = FakeClient(
         message(tool_use("create_support_request", REQUEST, id="a"),

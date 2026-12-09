@@ -541,7 +541,7 @@ if shown or retry:
                 if model:
                     _stream_into(placeholder, bot.stream_reply(prompt, model, image))
                 else:
-                    reply = t["screened"]
+                    reply = bot.screened_reply()
                     bot.save_hidden_turn(prompt, reply)
                     placeholder.markdown(reply)
                     ss.display.append({"role": "assistant", "content": reply})

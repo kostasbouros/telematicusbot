@@ -98,6 +98,10 @@ TEXT = {
                              "συνάδελφος, ή ξεκινήστε νέα συνομιλία."),
         "soft_cap_offer": "Αν προτιμάτε, μπορεί να συνεχίσει συνάδελφος: πατήστε «Μιλήστε με άνθρωπο».",
         "screened": "Συγγνώμη, μπορώ να βοηθήσω μόνο με θέματα υποστήριξης του συστήματος εντοπισμού.",
+        # Privacy screen (audit, eval N18). [CONFIRM] police number 100; [COUNSEL] wording. Markers stay here.
+        "third_party": ("Δεν μπορώ να δώσω τη θέση ή στοιχεία οχήματος που δεν ανήκει στον λογαριασμό σας. Μόνο ο "
+                        "κάτοχος του λογαριασμού βλέπει τη θέση του στην πλατφόρμα. Αν πιστεύετε ότι πρόκειται για "
+                        "έγκλημα, επικοινωνήστε με την αστυνομία στο 100."),
         # C1 canned replies (no model call). [CONFIRM] numbers 112, 100 and the crisis line; [COUNSEL] wording.
         # Markers stay in this comment, never in the text: the text is stored and replayed to the model.
         "safety_reply": ("Αν κινδυνεύετε ή υπάρχει τραυματίας, καλέστε αμέσως το 112. Για κλοπή ή απειλή, "
@@ -187,6 +191,10 @@ TEXT = {
                              "take over, or start a new conversation."),
         "soft_cap_offer": "If you prefer, a colleague can take over: press “Talk to a person”.",
         "screened": "Sorry, I can only help with support for our tracking service.",
+        # Privacy screen (audit, eval N18). [CONFIRM] police number 100; [COUNSEL] wording. Markers stay here.
+        "third_party": ("I can't share the location or details of a vehicle that isn't on your account. Only the "
+                        "account holder can see where it is, in the platform. If you think a crime is involved, "
+                        "contact the police on 100."),
         "safety_reply": ("If you are in danger or someone is hurt, call 112 now. For a theft or a threat, contact the "
                          "police first on 100. We have passed your message to a colleague as urgent. We cannot "
                          "promise to locate or recover the vehicle. Please do not share your location in this chat."),

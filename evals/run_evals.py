@@ -24,7 +24,6 @@ import db  # noqa: E402
 import routing  # noqa: E402
 from chatbot import ChatBot, _default_client  # noqa: E402
 import i18n  # noqa: E402
-from i18n import TEXT  # noqa: E402
 from evalset import (HANDOFF_RUBRIC, JUDGE_PROMPT, cache_key, check_balance, check_reply, code_hash,  # noqa: E402
                      gate, judge_hash, load_cases, parse_verdict, prompt_hash, validate_set)
 from prompts import SEED_RENDERER_VERSION, ensure_default_content, seed_messages  # noqa: E402
@@ -71,7 +70,7 @@ def answer(case, client=None):
             reply = bot.last_reply
         else:
             model = bot.route(case["input"])
-            reply = bot.process_user_input(case["input"], model) if model else TEXT[case["language"]]["screened"]
+            reply = bot.process_user_input(case["input"], model) if model else bot.screened_reply()
     except Exception as exc:  # a failed answer is a failed case, not a crashed run; no text from the error
         reply, error = "", type(exc).__name__
     cid = getattr(bot.ss, "conversation_id", None)

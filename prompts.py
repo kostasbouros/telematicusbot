@@ -44,6 +44,7 @@ DEFAULT_CONTENT = [
                     (CONFIRM_ITEMS, "confirm_items.md"), ("Reference data and tools", "reference_data.md"),
                     ("Language, Greeklish and mixed input", "language_rule.md"), ("Register", "register.md")]),
     ("Escalation policy", [("Tools & escalation", "tools_and_escalation.md"),
+                           ("Pending requests", "pending_requests.md"),  # audit F8: one mention, then drop it
                            (BUSINESS_HOURS, "business_hours.md")]),
 ]
 

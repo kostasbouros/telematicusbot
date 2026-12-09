@@ -39,7 +39,9 @@ DEFAULT_CONTENT = [
     ("Examples", [("Example interactions", "examples.md"), ("Example: I don't know (Greek)", "example_dont_know.md"),
                   ("Example: handoff to a person (English)", "example_handoff.md"),
                   ("Example: support request with confirmation (Greek)", "example_ticket.md"),
-                  ("Example: how-to from the manual (English)", "example_how_to.md")]),
+                  ("Example: how-to from the manual (English)", "example_how_to.md"),
+                  ("Example: false alert while parked (Greek)", "example_false_alert_parked.md"),  # evals L4
+                  ("Example: unit not updating (English)", "example_not_updating.md")]),  # evals 8, N16
     ("Guardrails", [("Guardrails", "guardrails.md"), ("AI identity", "ai_identity.md"),
                     (SAFETY_KEYWORDS, "safety_keywords.md"), ("Grounding", "grounding.md"),
                     (CONFIRM_ITEMS, "confirm_items.md"), ("Reference data and tools", "reference_data.md"),

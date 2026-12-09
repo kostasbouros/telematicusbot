@@ -418,6 +418,27 @@ def output_flags(reply, protected, sources, ticket_ids):
     return list(dict.fromkeys(flags))
 
 
+# [CONFIRM] docs/OPEN_ITEMS.md: share of Greek letters among all letters in a reply (evals and the live F6 flag).
+GREEK_MIN_EL, GREEK_MAX_EN = 0.5, 0.05
+LANGUAGE_MIN_LETTERS = 20  # fewer letters ("OK, thanks!") are too few to judge a reply's language
+
+
+def greek_share(text):
+    letters = [ch for ch in text if ch.isalpha()]
+    greek = sum(1 for ch in letters if "Ͱ" <= ch <= "Ͽ" or "ἀ" <= ch <= "῿")
+    return greek / len(letters) if letters else 0.0
+
+
+def wrong_language(reply, lang):
+    """Audit F6: True when a Greek or English chat's reply is written in the other script. Other languages are
+    not checked. Markers ([sources: r12]) are stripped first; short replies are never judged."""
+    text = strip_markers(reply)
+    if lang not in ("el", "en") or sum(ch.isalpha() for ch in text) < LANGUAGE_MIN_LETTERS:
+        return False
+    share = greek_share(text)
+    return share < GREEK_MIN_EL if lang == "el" else share > GREEK_MAX_EN
+
+
 IMAGE_SIDE = 1568  # longest side sent to a model: larger images cost tokens and add nothing to an error screenshot
 _MEDIA = {"png": "image/png", "jpeg": "image/jpeg", "webp": "image/webp", "gif": "image/gif"}
 

@@ -29,12 +29,13 @@ import routing
 import tools
 from guardrails import (ECHOED, _norm, filter_competitors, handoff_category, is_unresolved, known_tokens, output_flags,
                         parse_safety_keywords, redact_pii, safety_category, screen_input, source_ids,
-                        strip_confirm_stream, strip_markers, ungrounded_figures, unmask)
+                        strip_confirm_stream, strip_markers, ungrounded_figures, unmask, wrong_language)
 import i18n
 from prompts import (PROTECTED_CATEGORIES, SEED_RENDERER_VERSION, business_hours_line, identity,
                      knowledge_tokens, safety_keywords, seed_messages, seed_text)
 
 NO_SOURCE = "no source cited"  # K4: grounding flag for a v2+ reply that named no knowledge entry
+WRONG_LANGUAGE = "reply not in the chat's language"  # audit F6: the toggle sets the language (C5)
 # Lets the API drop (not reject) a replayed thinking block whose history changed, e.g. after a
 # knowledge edit or MAX_HISTORY trimming; the turn then runs without that reasoning.
 BINDING_BETA = "thinking-binding-controls-2026-08-01"
@@ -691,6 +692,8 @@ class ChatBot:
         sources = [i for i in dict.fromkeys(source_ids(reply)) if i in frozen]
         if not sources and getattr(self.ss, "seed_renderer_version", 1) >= 2:
             flags = flags + [NO_SOURCE]
+        if wrong_language(reply, self.ss.lang):  # F6: flagged for staff review; stored and shown as sent
+            flags = flags + [WRONG_LANGUAGE]
         # V2: whether this turn was a fallback, stored next to the reply for the KPI dashboard (content unchanged).
         self._save(self._title, self.ss.messages[self._stored:], model=self.last_model, grounding_flags=flags,
                    output_flags=withheld, fallback=self._is_fallback(self.last_reply), source_ids=sources)

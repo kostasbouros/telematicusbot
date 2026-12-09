@@ -153,6 +153,20 @@ def test_reply_without_an_id_goes_to_the_review_queue():
     assert [(q["id"], q["grounding_flags"]) for q in db.list_grounding_flags()] == [(row["id"], [chatbot.NO_SOURCE])]
 
 
+def test_reply_in_the_other_language_goes_to_the_review_queue():
+    """Audit F6: the toggle sets the chat's one language; a Greek or English reply in the other script is flagged
+    for staff review (stored and shown as sent). Short replies have too few letters to judge."""
+    ss, _, _ = _chat("Η πλατφόρμα δείχνει τη θέση του οχήματος κάθε λεπτό. [sources: none]", lang="en")
+    assert chatbot.WRONG_LANGUAGE in json.loads(_reply_row(ss.conversation_id)["grounding_flags"])
+    ss, _, _ = _chat("The platform shows the vehicle's position every minute. [sources: none]", lang="el")
+    assert chatbot.WRONG_LANGUAGE in json.loads(_reply_row(ss.conversation_id)["grounding_flags"])
+    for reply, lang in [("Η πλατφόρμα δείχνει τη θέση (Live tracking) κάθε λεπτό. [sources: none]", "el"),
+                        ("The platform shows the vehicle's position every minute. [sources: none]", "en"),
+                        ("OK, thanks! [sources: none]", "el")]:
+        ss, _, _ = _chat(reply, lang=lang)
+        assert chatbot.WRONG_LANGUAGE not in json.loads(_reply_row(ss.conversation_id)["grounding_flags"])
+
+
 def test_v1_conversation_is_never_flagged_for_a_missing_id():
     ids = [c["revision_id"] for c in _content()]
     cid = db.create_conversation("old", [], ids, "el", seed_renderer_version=1)

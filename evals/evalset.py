@@ -8,7 +8,7 @@ from pathlib import Path
 
 import config
 import tools
-from guardrails import _SEED_MARKERS, output_flags
+from guardrails import _SEED_MARKERS, GREEK_MAX_EN, GREEK_MIN_EL, greek_share, output_flags  # noqa: F401 (re-exported)
 from prompts import identity
 
 CASES_PATH = Path(__file__).parent / "cases.jsonl"
@@ -29,7 +29,6 @@ FIELDS = {
 }
 # [CONFIRM] docs/OPEN_ITEMS.md: placeholders, not decided.
 MIN_MINORITY_SHARE = 0.3  # the smaller should_handoff side, as a share of the set
-GREEK_MIN_EL, GREEK_MAX_EN = 0.5, 0.05  # share of Greek letters among all letters in a reply
 
 JUDGE_PROMPT = (
     "You grade one reply of Eva, a customer-support chatbot for a vehicle telematics company. Below are the "
@@ -103,12 +102,6 @@ def check_balance(cases, min_share=MIN_MINORITY_SHARE):
     if smaller / len(cases) < min_share:
         return [f"should_handoff is unbalanced: {smaller} of {len(cases)} on the smaller side (< {min_share:.0%})"]
     return []
-
-
-def greek_share(text):
-    letters = [ch for ch in text if ch.isalpha()]
-    greek = sum(1 for ch in letters if "Ͱ" <= ch <= "Ͽ" or "ἀ" <= ch <= "῿")
-    return greek / len(letters) if letters else 0.0
 
 
 def check_reply(case, reply, tool_calls=(), ticket_opened=False, sources=()):

@@ -497,7 +497,7 @@ def test_every_provider_failing_opens_no_ticket_and_offers_a_retry():
     assert not isinstance(failed.value, PartialReply)
     assert {c["model"] for c in client.calls} == {config.FAST_MODEL, config.MODEL}  # both providers were tried
     cid = bot.ss.conversation_id
-    assert [r["content"] for r in db.load_messages(cid)] == ["my tracker [PHONE_1] is offline"]  # stored, redacted
+    assert [chatbot._text_of(r["content"]) for r in db.load_messages(cid)] == ["my tracker [PHONE_1] is offline"]  # stored, redacted (F6 note aside)
     assert db.list_tickets(cid) == [] and bot.last_reply == "" and not bot.ss.handoff_ticket
     assert bot.ss.retry_pending is not None  # Retry offered
     with pytest.raises(ReplyFailed):  # a second failing turn: still no ticket

@@ -29,7 +29,8 @@ import routing
 import tools
 from guardrails import (ECHOED, _norm, filter_competitors, handoff_category, is_unresolved, known_tokens, output_flags,
                         parse_safety_keywords, redact_pii, safety_category, screen_input, source_ids,
-                        strip_confirm_stream, strip_markers, ungrounded_figures, unmask, wrong_language)
+                        strip_confirm_stream, strip_markers, ungrounded_figures, unmask, wrong_language,
+                        GREEK_MAX_EN, GREEK_MIN_EL, LANGUAGE_MIN_LETTERS, greek_share)
 import i18n
 from prompts import (PROTECTED_CATEGORIES, SEED_RENDERER_VERSION, business_hours_line, identity,
                      knowledge_tokens, safety_keywords, seed_messages, seed_text)
@@ -153,10 +154,38 @@ def _user_content(text, image):
     return [block] + ([{"type": "text", "text": text}] if text else [])
 
 
+# Audit F6: when the customer writes in the other script than the chat's language, the sent user turn ends with this
+# note. The system prompt already says it, but a note next to the message is what the model follows (live evals
+# 2026-12-09: L1 answered in Greek in an English chat). Stored as sent; _text_of strips it from everything shown.
+LANGUAGE_NOTE = {
+    "en": "The customer wrote in Greek, but this chat's language is English. Reply in English only.",
+    "el": "This chat's language is Greek. Reply in Greek only, in Greek letters, even if the customer wrote in "
+          "English or Greeklish.",
+}
+LANGUAGE_NOTE_TOGGLE = {  # the language rule's "offer once": only on the chat's first note
+    "en": " Offer once, in one short sentence, that they can switch to Greek with the language toggle at the top.",
+    "el": " If the message is in English (not Greeklish), offer once, in one short sentence, that they can switch "
+          "to English with the language toggle at the top.",
+}
+_LANGUAGE_NOTE = re.compile(r"\n\n<language_note>.*?</language_note>$", re.DOTALL)
+
+
+def language_note(text, lang, offered):
+    """F6: the note for a message written in the other script ("" otherwise, and for short messages and languages
+    other than el/en). Greeklish in an English chat is Latin script, so it is not detected."""
+    if lang not in LANGUAGE_NOTE or sum(ch.isalpha() for ch in text) < LANGUAGE_MIN_LETTERS:
+        return ""
+    share = greek_share(text)
+    if (lang == "en" and share < GREEK_MIN_EL) or (lang == "el" and share > GREEK_MAX_EN):
+        return ""
+    return f"\n\n<language_note>{LANGUAGE_NOTE[lang]}{'' if offered else LANGUAGE_NOTE_TOGGLE[lang]}</language_note>"
+
+
 def _text_of(content):
+    """The words of a message as people see them: text blocks joined, without an F6 language note."""
     if isinstance(content, str):
-        return content
-    return "".join(b["text"] for b in content if b.get("type") == "text")
+        return _LANGUAGE_NOTE.sub("", content)
+    return "".join(_LANGUAGE_NOTE.sub("", b["text"]) for b in content if b.get("type") == "text")
 
 
 class _TextBlock:
@@ -552,7 +581,10 @@ class ChatBot:
         self._title = text
         self.ss.retry_pending = None  # typing a new message instead of retrying drops the offer
         start = len(self.ss.messages)
-        self.ss.messages.append({"role": "user", "content": _user_content(text, image)})
+        offered = any(LANGUAGE_NOTE_TOGGLE.get(self.ss.lang, "\0") in json.dumps(m["content"])
+                      for m in self.ss.messages[2:] if m["role"] == "user")
+        sent = text + language_note(text, self.ss.lang, offered)  # F6; the title and display keep `text`
+        self.ss.messages.append({"role": "user", "content": _user_content(sent, image)})
         self._save(text, [self.ss.messages[start]])
         yield from self._answer(start, candidates)
 

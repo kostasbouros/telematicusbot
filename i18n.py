@@ -44,6 +44,8 @@ TEXT = {
         "new_chat": "Νέα συνομιλία",
         "history": "Ιστορικό",
         "history_empty": "Οι συνομιλίες σας σε αυτή τη σύνδεση θα εμφανίζονται εδώ.",
+        "remember_device": "Να θυμάται τις συνομιλίες μου σε αυτή τη συσκευή",  # F12
+        "remember_help": "Μην το επιλέξετε σε κοινόχρηστο υπολογιστή. Οι συνομιλίες διατηρούνται έως {days} ημέρες.",
         "untitled": "Συνομιλία {id}",
         # [COUNSEL] wording (docs/OPEN_ITEMS.md, S2): a soft delete, not erasure.
         "delete_help": ("Αφαίρεση από αυτή τη λίστα. Δεν είναι οριστική διαγραφή: για διαγραφή των δεδομένων σας, "
@@ -136,6 +138,8 @@ TEXT = {
         "new_chat": "New chat",
         "history": "History",
         "history_empty": "Your chats from this visit will appear here.",
+        "remember_device": "Remember my chats on this device",  # F12
+        "remember_help": "Don't tick this on a shared computer. Chats are kept for up to {days} days.",
         "untitled": "Conversation {id}",
         # [COUNSEL] wording (docs/OPEN_ITEMS.md, S2): a soft delete, not erasure.
         "delete_help": "Remove from this list. This does not erase your data: to have it erased, contact support.",

@@ -194,8 +194,10 @@ class ChatBot:
         self._turn_start = 0  # index in ss.messages where this turn's customer message sits (C4 confirmation)
         if getattr(self.ss, "lang", None) not in i18n.languages():
             self.ss.lang = i18n.DEFAULT_LANGUAGE
-        if not hasattr(self.ss, "session_conversation_ids"):  # the sidebar history: this session's chats only
-            self.ss.session_conversation_ids = []
+        if not hasattr(self.ss, "session_conversation_ids"):  # the sidebar history: this session's chats, plus a
+            self.ss.session_conversation_ids = []  # remembered device's (F12, opt-in); never anyone else's
+        if not hasattr(self.ss, "device_token"):  # F12: the raw cookie token while "remember this device" is on
+            self.ss.device_token, self.ss.device_ids = None, []
         if not hasattr(self.ss, "resume_tokens"):  # C06: cid -> the raw ?chat= token, this browser session only
             self.ss.resume_tokens = {}
         if not hasattr(self.ss, "messages"):
@@ -298,6 +300,8 @@ class ChatBot:
             self.ss.resume_tokens[self.ss.conversation_id] = token
             log.info("knowledge block", extra={"knowledge_tokens": getattr(self.ss, "knowledge_tokens", None)})
             self.ss.session_conversation_ids.append(self.ss.conversation_id)
+            if self.ss.device_token:  # F12: a remembered device keeps its new chats too
+                db.remember_device([self.ss.conversation_id], _resume_hash(self.ss.device_token))
         return self.ss.conversation_id
 
     def restore(self, token):
@@ -312,6 +316,33 @@ class ChatBot:
         if cid not in self.ss.session_conversation_ids:
             self.ss.session_conversation_ids.append(cid)
         return True
+
+    def remember_device(self):
+        """F12, opt-in: a new random token for this browser's cookie; this session's chats are linked to its hash.
+        Returns the token (app.py writes the cookie; only the hash is stored)."""
+        self.ss.device_token = secrets.token_urlsafe(32)
+        db.remember_device(self.ss.session_conversation_ids, _resume_hash(self.ss.device_token))
+        return self.ss.device_token
+
+    def restore_device(self, token):
+        """F12: a new tab presents the device cookie; that device's chats join this session's history list (none is
+        opened by itself). False for a missing or malformed token."""
+        if not isinstance(token, str) or not 0 < len(token) <= 64:
+            return False
+        self.ss.device_token = token
+        self.ss.device_ids = [cid for cid in db.device_conversations(_resume_hash(token))
+                              if cid not in self.ss.session_conversation_ids]
+        self.ss.session_conversation_ids.extend(self.ss.device_ids)
+        return True
+
+    def forget_device(self):
+        """F12: unlink this device's chats and drop the older ones from this session's list (its own chats stay)."""
+        if self.ss.device_token:
+            db.forget_device(_resume_hash(self.ss.device_token))
+        keep = self.ss.conversation_id
+        self.ss.session_conversation_ids[:] = [cid for cid in self.ss.session_conversation_ids
+                                               if cid not in self.ss.device_ids or cid == keep]
+        self.ss.device_token, self.ss.device_ids = None, []
 
     def _prepare(self, user_input):
         """What the model (and the database) gets: capped and, with REDACT_STORED, PII-redacted."""

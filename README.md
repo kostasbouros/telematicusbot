@@ -495,7 +495,7 @@ Defaults from `config.py`; all can be set in `.env`, and most on Admin > Setting
 | Content | `CONTENT_EXPIRY_WARN_DAYS` (14), `CONTENT_REVIEW_DAYS` (180), `KNOWLEDGE_WARN_TOKENS` (60000), `CONTENT_TWO_PERSON` (false) 🔒 |
 | Lessons | `LESSON_MAX_ACTIVE` (5), `LESSON_MAX_TOKENS` (400), `LESSON_REVIEW_DAYS` (90), `LESSON_MAX_CHARS` (500), `LESSON_VERBATIM_WORDS` (8) |
 | Review/KPI | `REVIEW_RANDOM_SAMPLE` (12), `KPI_MIN_N` (10), `ABANDON_AFTER_HOURS` (24), `REPEAT_CONTACT_DAYS` (7), `REPEAT_CONTACT_USE_IP` (false) 🔒 |
-| Privacy/data | `DB_PATH` (data/eva.db) 🔒, `REDACT_STORED` (true) 🔒, `RETENTION_DAYS` (90), `RESUME_MINUTES` (120; a refresh reopens the chat via a random `?chat=` token, only its SHA-256 is stored; deleted or ended chats never; 0 = off), `LIVE_CHAT_HOURS` (empty = off; e.g. `1-5 09:00-17:00`, when staff can join a handed-off chat live) |
+| Privacy/data | `DB_PATH` (data/eva.db) 🔒, `REDACT_STORED` (true) 🔒, `RETENTION_DAYS` (90), `RESUME_MINUTES` (120; a refresh reopens the chat via a random `?chat=` token, only its SHA-256 is stored; deleted or ended chats never; 0 = off), `REMEMBER_DEVICE` (true; customers may tick "Remember my chats on this device": an `eva_device` cookie lists that device's chats in History, only its SHA-256 is stored; hidden in the widget), `LIVE_CHAT_HOURS` (empty = off; e.g. `1-5 09:00-17:00`, when staff can join a handed-off chat live) |
 | Operations | `BACKUP_RETENTION_DAYS` (30), `HEALTH_MIN_FREE_MB` (500), `HEALTH_STALE_HOURS` (24) |
 | Staff | `STAFF_AUTH` (oidc) 🔒, `STAFF_ADMINS/EDITORS/VIEWERS/TRANSLATORS/TRANSLATION_ADMINS` 🔒, `STAFF_PASSWORD_HASHES` 🔒, `STAFF_IDLE_MINUTES` (30) |
 | Translations | `GOOGLE_TRANSLATE_API_KEY` (secret; empty hides the Pre-translate button) |

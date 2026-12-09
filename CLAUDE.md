@@ -44,7 +44,9 @@
   tmp_path database (autouse fixture), never the real file.
 - The seed turn (knowledge + "Understood") is NOT stored. Rebuild it on load from the content revision ids and
   lesson ids frozen on the conversation, so a resumed chat gets a byte-identical seed.
-- The customer's sidebar history lists only ss.session_conversation_ids (this browser session), never all chats.
+- The customer's sidebar history lists only ss.session_conversation_ids (this browser session), never all chats. F12
+  (opt-in, decided 2026-12-09): a ticked "remember this device" adds that device's chats (ChatBot.restore_device,
+  eva_device cookie, only conversations.device_hash stored); unticking unlinks them.
 - Customer-facing UI text: i18n.texts(lang), one language at a time. i18n.TEXT is only the first-run defaults; live text
   is the newest approved ui_translations row (append-only, approved is final), else English per line (decided
   2026-12-07). Rights live in i18n (can_translate / can_review), not in pages. Staff text is escaped before any HTML.

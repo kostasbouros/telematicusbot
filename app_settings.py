@@ -177,6 +177,10 @@ SETTINGS = {s.name: s for s in [
     _s("RESUME_MINUTES", "Privacy & operations", "float", "120",
        "A page refresh reopens the customer's chat if it was active within this many minutes; 0 = off.", 0, 1440,
        warn="The link in the customer's address bar opens the chat for anyone who has it until then."),
+    _s("REMEMBER_DEVICE", "Privacy & operations", "bool", "true",
+       "Customers may tick 'Remember my chats on this device': a cookie lists that device's chats in History until the "
+       "retention purge. Off by default for each customer; hidden in the website widget.",
+       warn="Anyone using that device later sees its remembered chats. Counsel to confirm (docs/OPEN_ITEMS.md)."),
     _s("STAFF_IDLE_MINUTES", "Privacy & operations", "float", "30", "Staff are signed out after this long without a click.",
        5, 480),
     _s("LIVE_CHAT_HOURS", "Privacy & operations", "text", "",

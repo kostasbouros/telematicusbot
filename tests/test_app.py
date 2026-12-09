@@ -414,6 +414,27 @@ def test_reply_comment_has_a_send_button_and_a_sent_state(monkeypatch):
     assert not [w for w in at.text_input if w.key == f"{key}_comment"]
 
 
+def test_remember_device_box_sets_and_clears_the_cookie(monkeypatch):
+    """Audit F12: unticked by default; ticking links the chat to a device token (only its hash is stored) and
+    writes the cookie; unticking unlinks it and clears the cookie."""
+    _fake(monkeypatch, message(text("S")), message(text("Hello!")))
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    at.chat_input[0].set_value("Hi").run(timeout=30)
+    cid = at.session_state.conversation_id
+    box = at.sidebar.checkbox(key="remember_device_box")
+    assert box.label == TEXT["en"]["remember_device"] and not box.value
+    box.check().run(timeout=30)
+    token = at.session_state.device_token
+    cookie = next(e.proto.srcdoc for e in at.get("iframe") if "eva_device" in e.proto.srcdoc)
+    assert json.dumps(token) in cookie and f"Max-Age={config.RETENTION_DAYS * 86400}" in cookie
+    assert db.get_conversation(cid)["device_hash"] and token not in str(db.get_conversation(cid))
+    at.sidebar.checkbox(key="remember_device_box").uncheck().run(timeout=30)
+    cookie = next(e.proto.srcdoc for e in at.get("iframe") if "eva_device" in e.proto.srcdoc)
+    assert "Max-Age=0" in cookie and db.get_conversation(cid)["device_hash"] is None
+
+
 def test_refresh_reopens_the_chat_from_the_address_bar_token(monkeypatch):
     """C06: the URL carries a random token (never the id); a new session with it shows the same chat."""
     _fake(monkeypatch, message(text("S")), message(text("Hello Maria")))

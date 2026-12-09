@@ -38,6 +38,7 @@ What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI
 | Customer-screen texts and their translations, with the translator's and approver's staff email | `ui_languages`, `ui_strings`, `ui_translations` | Staff text, no customer data; staff emails real | Staff (translations page); approved texts shown to customers | Only the fixed safety and limit replies, which become chat history like any reply | **Kept**; never deleted or edited (triggers). Staff emails kept **[COUNSEL]** |
 | Judge verdicts on closed chats (A07): pass, fail or unknown, judge model, rubric hash, cost; no text | `conversation_scores` | No (verdicts only) | Staff (Review page, Judge scores tab) | No | Append-only (triggers refuse deletes and edits); `conversation_id` is cleared when the chat is purged or erased |
 | Resume token, stored only as a SHA-256 hash (C06, the `?chat=` link) | `conversations.resume_hash` | Hash of a random token | System | No | Removed with the chat by the purge or erasure; a deleted or ended chat is never resumable |
+| Device token, stored only as a SHA-256 hash (audit F12, opt-in "Remember my chats on this device"); the raw token is in the customer's `eva_device` cookie | `conversations.device_hash` | Hash of a random token | System | No | Cleared when the customer unticks the box; removed with the chat by the purge or erasure. The cookie expires after `RETENTION_DAYS` |
 | Placeholder list | Browser session memory | Real | Nobody (code only) | **Never** | Gone when the session ends |
 
 ## Processors and recipients

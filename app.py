@@ -79,7 +79,7 @@ h1 {font-size: 1.5rem !important; font-weight: 700 !important; letter-spacing: -
 /* A2: the delete button's text label is read by screen readers but hidden on screen (icon-only look). */
 [class*="st-key-delete_"] button p {position: absolute; width: 1px; height: 1px; overflow: hidden;
                                     clip: rect(0 0 0 0); white-space: nowrap;}
-.st-key-a11y {position: absolute; height: 0; overflow: hidden;}  /* the zero-height script frame, _page_a11y */
+.st-key-a11y, .st-key-device_cookie {position: absolute; height: 0; overflow: hidden;}  /* zero-height script frames */
 </style>
 """
 # Inside the website chat panel (static/eva-widget.js): the panel header already shows Eva's name and status.
@@ -125,6 +125,35 @@ def _send_reply_comment(entry, question):
     if (st.session_state.get(f"{key}_comment") or "").strip():
         _save_reply_feedback(entry, question)
         st.session_state[f"{key}_sent"] = True
+
+
+DEVICE_COOKIE = "eva_device"  # F12: the opt-in device token; the server stores only its SHA-256
+
+
+def _toggle_device():
+    """F12: the sidebar box. Ticked -> a new token, this session's chats linked; unticked -> unlinked and the cookie
+    cleared. The cookie itself is written by _write_device_cookie on the run that follows."""
+    ss = st.session_state
+    bot = ChatBot(ss)
+    if ss.remember_device_box:
+        ss.device_cookie = bot.remember_device()
+    else:
+        bot.forget_device()
+        ss.device_cookie = ""
+
+
+def _write_device_cookie(token):
+    """Set (token) or clear ("") the device cookie on the page, from a same-origin zero-height frame."""
+    age = int(config.RETENTION_DAYS * 86400) if token else 0
+    script = """<script>
+try {
+  const page = window.parent;
+  const secure = page.location.protocol === "https:" ? "; Secure" : "";
+  page.document.cookie = %s + "=" + %s + "; Max-Age=%d; Path=/; SameSite=Strict" + secure;
+} catch (e) { /* not same-origin: nothing to do */ }
+</script>""" % (json.dumps(DEVICE_COOKIE), json.dumps(token), age)
+    with st.container(key="device_cookie"):
+        components.html(script, height=0)
 
 
 def _save_rating():
@@ -273,6 +302,10 @@ bot = ChatBot(ss)  # seeds ss.messages with seed_messages() on first run; they a
 if "restore_checked" not in ss:  # C06: a refresh is a new session; the ?chat= token reopens the visitor's chat
     ss.restore_checked = True
     bot.restore(st.query_params.get("chat"))
+if "device_checked" not in ss:  # F12: an opted-in device's cookie lists its chats in History (none is opened)
+    ss.device_checked = True
+    if config.REMEMBER_DEVICE and not WIDGET and bot.restore_device(st.context.cookies.get(DEVICE_COOKIE)):
+        ss.device_cookie = ss.device_token  # written again with a fresh expiry
 # Every state change ends in a rerun or an on_click callback, so syncing here keeps the URL on the current chat.
 resume_token = ss.resume_tokens.get(ss.conversation_id) if config.RESUME_MINUTES else None
 if resume_token:
@@ -356,6 +389,13 @@ with st.sidebar:
                 if cid == ss.conversation_id:
                     bot.new_conversation()
             st.rerun()
+
+    if config.REMEMBER_DEVICE and not WIDGET:  # F12: opt-in, off until the customer ticks it
+        ss.setdefault("remember_device_box", bool(ss.device_token))
+        st.checkbox(t["remember_device"], key="remember_device_box", on_change=_toggle_device)
+        st.caption(t["remember_help"].format(days=config.RETENTION_DAYS))
+    if "device_cookie" in ss:
+        _write_device_cookie(ss.pop("device_cookie"))
 
     if ss.conversation_id:
         st.divider()

@@ -625,6 +625,15 @@ MIGRATIONS = [
     PRAGMA user_version = 26;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- Audit F12: opt-in "remember my chats on this device". SHA-256 of a random token kept in the customer's
+    -- browser cookie; the raw token is never stored. NULL = not remembered (the default).
+    ALTER TABLE conversations ADD COLUMN device_hash TEXT;
+    CREATE INDEX IF NOT EXISTS idx_conversations_device ON conversations(device_hash) WHERE device_hash IS NOT NULL;
+    PRAGMA user_version = 27;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
@@ -723,6 +732,27 @@ def list_conversations(ids=None, limit=50):
                 (json.dumps(list(ids)), limit),
             ).fetchall()
     return [dict(r) for r in rows]
+
+
+def remember_device(conversation_ids, device_hash):
+    """F12: link the customer's own chats (this session's) to their device; deleted chats are skipped."""
+    with connect(write=True) as conn:
+        conn.execute("UPDATE conversations SET device_hash = ? WHERE deleted_at IS NULL AND id IN "
+                     "(SELECT value FROM json_each(?))", (device_hash, json.dumps(list(conversation_ids))))
+
+
+def device_conversations(device_hash, limit=50):
+    """F12: ids of the chats linked to this device, newest first, without customer-deleted ones."""
+    with connect() as conn:
+        rows = conn.execute("SELECT id FROM conversations WHERE device_hash = ? AND deleted_at IS NULL "
+                            "ORDER BY id DESC LIMIT ?", (device_hash, limit)).fetchall()
+    return [r["id"] for r in rows]
+
+
+def forget_device(device_hash):
+    """F12: unlink every chat of this device ("Forget this device" or unticking the box)."""
+    with connect(write=True) as conn:
+        conn.execute("UPDATE conversations SET device_hash = NULL WHERE device_hash = ?", (device_hash,))
 
 
 def set_conversation_language(conversation_id, language):

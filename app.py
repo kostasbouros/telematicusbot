@@ -359,7 +359,7 @@ if ss.handoff_ticket:
         ticket["contact_phone"] and f"{t['phone']}: **{ticket['contact_phone']}**",
     ]))
     hours = business_hours_line(ss.lang)  # staff-managed content only; hidden while unconfirmed
-    st.info(f"{t['request_number']}: **REQ-{ss.handoff_ticket}**  \n" + (details + "  \n" if details else "")
+    st.info(f"{t['request_number']}: **REQ-{ticket['ref']}**  \n" + (details + "  \n" if details else "")
             + t["colleague"] + (f"  \n{hours}" if hours else "")
             + ("" if ticket["contact_phone"] else f"  \n{t['handoff_no_phone']}")
             + (f"  \n{t['live_held' if held else 'live_open']}" if live else ""), icon=":material/confirmation_number:")

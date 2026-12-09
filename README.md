@@ -160,7 +160,7 @@ of all Greek wording and keywords: docs/greek-review.md.
 ## Tools
 - `create_support_request(request_type, plate, summary, contact_name, contact_phone, preferred_contact_time,
   language, urgency)`: refused without a phone, and without a plate for vehicle-specific types (an install
-  may give a VIN in the summary instead). Returns the request number, e.g. `REQ-7`, shown in a banner.
+  may give a VIN in the summary instead). Returns the request number, a random reference such as `REQ-7K3F9Q` (audit F13; requests from before migration 28 keep their old number), shown in a banner.
 - `escalate_to_human(reason, summary, urgency, contact_phone)`: urgent handoff, same ticket table.
 
 Details (`config.py`, `tools.py`): `request_type` is one of 16 values (`login_help`, `account_change`, `driver_id`,

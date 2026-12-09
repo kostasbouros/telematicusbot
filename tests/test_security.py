@@ -237,8 +237,9 @@ def test_safe_markdown(raw, shown):
 def test_output_check_flags_leaks_and_foreign_identifiers():
     leak = identity("en")[:200]
     assert "system prompt or guardrail text" in output_flags(leak, [identity("en")], [], [])
-    assert output_flags("Your request is REQ-99.", [], [], [1]) == ["request number not in this conversation: REQ-99"]
-    assert output_flags("Your request is REQ-1.", [], [], [1]) == []
+    assert output_flags("Your request is REQ-99.", [], [], ["7K3F9Q"]) == ["request number not in this conversation: REQ-99"]
+    assert output_flags("Your request is REQ-7K3F9Q.", [], [], ["7K3F9Q"]) == []  # F13: refs, not ids
+    assert output_flags("Your request is REQ-7K3F9X.", [], [], ["7K3F9Q"]) != []
     assert output_flags("Call 6911111111.", [], ["seed text"], []) == ["[PHONE] not from this session"]
     assert output_flags("Call our desk on 2101234567.", [], ["Desk: 2101234567"], []) == []
 

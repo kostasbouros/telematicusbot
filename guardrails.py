@@ -388,7 +388,7 @@ def safe_markdown(text):
     return re.sub(r"(?i)\bwww\.", r"www\.", text)
 
 
-_REQ = re.compile(r"\bREQ-(\d+)\b")
+_REQ = re.compile(r"\bREQ-([0-9A-Z]+)\b")  # F13: random refs (db.REF_ALPHABET) and older numeric ones
 _SEED_MARKERS = re.compile(r"<\s*/?\s*(?:knowledge|approved_lessons)\b")
 LEAK_WORDS = 12  # a run this long copied from a protected text counts as leakage. [CONFIRM] threshold
 
@@ -399,16 +399,16 @@ def _word_runs(text, size=LEAK_WORDS):
     return frozenset({" ".join(words[i:i + size]) for i in range(len(words) - size + 1)})
 
 
-def output_flags(reply, protected, sources, ticket_ids):
+def output_flags(reply, protected, sources, ticket_refs):
     """S3 output check, read-only: reasons to withhold a reply from display. `protected` are texts that must not be
     repeated (the system prompt, the guardrail items); `sources` are where identifiers may legitimately come from
-    (the seed, the customer's own words); `ticket_ids` are this conversation's tickets."""
+    (the seed, the customer's own words); `ticket_refs` are this conversation's request references (F13)."""
     flags = []
     if _SEED_MARKERS.search(reply):
         flags.append("prompt markup")
     if _word_runs(reply) & set().union(*(_word_runs(p) for p in protected)):
         flags.append("system prompt or guardrail text")
-    foreign = sorted({f"REQ-{n}" for n in _REQ.findall(reply) if int(n) not in set(ticket_ids)})
+    foreign = sorted({f"REQ-{n}" for n in _REQ.findall(reply) if n not in set(ticket_refs)})
     flags += [f"request number not in this conversation: {r}" for r in foreign]
     known = "\n".join(sources)
     for pattern, token in _PII:

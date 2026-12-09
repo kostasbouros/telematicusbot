@@ -368,7 +368,7 @@ class ChatBot:
     def _withheld(self, reply, protected):
         """S3 output check: the reasons to withhold this reply from display ([] = show it). Read-only."""
         cid = self.ss.conversation_id
-        tickets = [t["id"] for t in db.list_tickets(cid)] if cid and "REQ-" in reply else []
+        tickets = [t["ref"] for t in db.list_tickets(cid)] if cid and "REQ-" in reply else []
         return output_flags(reply, protected, [seed_text(self.ss.messages[0]), self._customer_text()], tickets)
 
     def save_hidden_turn(self, user_input, reply):
@@ -968,10 +968,10 @@ class ChatBot:
         summary_text = " ".join(_norm(func_params["summary"]).split())
         key = hashlib.sha256(f"{func_name}:{summary_text}".encode()).hexdigest()
         if existing := db.ticket_by_key(cid, key):
-            return "duplicate", {"request_number": f"REQ-{existing}", "message": TICKET_MESSAGE}
+            return "duplicate", {"request_number": db.request_number(existing), "message": TICKET_MESSAGE}
         tickets = db.list_tickets(cid)
         if len(tickets) >= config.MAX_TICKETS_PER_CONVERSATION:
-            numbers = ", ".join(f"REQ-{t['id']}" for t in sorted(tickets, key=lambda t: t["id"]))
+            numbers = ", ".join(f"REQ-{t['ref']}" for t in sorted(tickets, key=lambda t: t["id"]))
             return "capped", {"error": TICKET_CAP.format(numbers=numbers)}
         if func_name == "create_support_request" and not self._confirmed():
             self.ss.confirm_pending_turn = self._turn_start
@@ -985,7 +985,7 @@ class ChatBot:
         db.set_handoff_reason(cid, f"model_{kind}")
         self.ss.handoff_ticket, self.ss.handoff_urgency = ticket, params.get("urgency")
         self.ss.confirm_pending_turn = None
-        return "ok", {"request_number": f"REQ-{ticket}", "message": TICKET_MESSAGE}
+        return "ok", {"request_number": db.request_number(ticket), "message": TICKET_MESSAGE}
 
     def _confirmed(self):
         """C4: the customer said yes, in this turn, to a readback asked for in an earlier turn. Never model input."""

@@ -17,6 +17,9 @@ def fresh_db(tmp_path, monkeypatch):
     # Known Claude models, Gemini and Ollama off: tests never depend on the developer's .env.
     monkeypatch.setattr(config, "FAST_MODEL", "claude-haiku-5-5")
     monkeypatch.setattr(config, "MODEL", "claude-sonnet-5-5")
+    # app_settings reads os.environ (which load_dotenv filled from .env) and reloads config from it: pin both there too.
+    monkeypatch.setenv("FAST_MODEL", "claude-haiku-5-5")
+    monkeypatch.setenv("MODEL", "claude-sonnet-5-5")
     monkeypatch.setattr(config, "GEMINI_PAID_TIER_CONFIRMED", False)
     # Staff sign-in: OIDC with empty allowlists unless a test signs someone in (tests/test_security.py).
     monkeypatch.setattr(config, "STAFF_AUTH", "oidc")

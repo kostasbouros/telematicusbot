@@ -282,9 +282,9 @@ def staff_nav():
     st.divider()
 
 
-def _block_text(block):
-    if block.get("type") == "text":
-        return strip_language_note(block["text"])
+def _block_text(block, user=False):
+    if block.get("type") == "text":  # the F6 note is cut from customer turns only, never from a reply
+        return strip_language_note(block["text"]) if user else block["text"]
     if block.get("type") == "tool_use":
         return f"🔧 **{block['name']}** `{json.dumps(block['input'], ensure_ascii=False)}`"
     if block.get("type") == "tool_result":
@@ -298,8 +298,9 @@ def transcript(conversation):
     """A stored conversation for staff (audit and weekly review). Display only: stored text is never changed."""
     for m in db.message_timeline(conversation["id"]):
         content = m["content"]
-        text = (strip_language_note(content) if isinstance(content, str)
-                else "\n\n".join(filter(None, map(_block_text, content))))
+        user = m["role"] == "user"
+        text = ((strip_language_note(content) if user else content) if isinstance(content, str)
+                else "\n\n".join(filter(None, (_block_text(b, user) for b in content))))
         if not text and not m["tokens"]:
             continue
         with st.container(border=True):

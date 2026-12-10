@@ -181,11 +181,13 @@ def language_note(text, lang, offered):
     return f"\n\n<language_note>{LANGUAGE_NOTE[lang]}{'' if offered else LANGUAGE_NOTE_TOGGLE[lang]}</language_note>"
 
 
-def _text_of(content):
-    """The words of a message as people see them: text blocks joined, without an F6 language note."""
+def _text_of(content, user=False):
+    """The words of a message as people see them: text blocks joined. A customer turn (user=True) loses its F6
+    language note; a reply never does, so a note the model writes stays visible to the output check and to staff."""
+    strip = strip_language_note if user else (lambda t: t)
     if isinstance(content, str):
-        return strip_language_note(content)
-    return "".join(strip_language_note(b["text"]) for b in content if b.get("type") == "text")
+        return strip(content)
+    return "".join(strip(b["text"]) for b in content if b.get("type") == "text")
 
 
 class _TextBlock:
@@ -283,7 +285,7 @@ class ChatBot:
         self.ss.display = []
         t = self._t()  # F7: the interface language is the customer's setting; the chat takes it below
         for r in rows:
-            text = _text_of(r["content"])
+            text = _text_of(r["content"], r["role"] == "user")
             if r["role"] == "user" and _has_image(r["content"]):  # C08: a marker, never the image itself
                 text = " ".join(filter(None, [text, t["image_attached"]]))
             if r["role"] == "user" and _is_plain_user(r) and text:
@@ -616,7 +618,7 @@ class ChatBot:
         self.ss.retry_pending = None
         self._turn_started = self.clock()
         start = max(i for i, m in enumerate(self.ss.messages) if i >= 2 and _is_plain_user(m))
-        self._title = _text_of(self.ss.messages[start]["content"])
+        self._title = _text_of(self.ss.messages[start]["content"], user=True)
         if pending["model"]:
             candidates = [pending["model"]]
             self.reason = f"Manual retry, kept on {pending['model']} because a tool chain ran in this turn."
@@ -766,7 +768,7 @@ class ChatBot:
         flags = ungrounded_figures(reply, sources)
         # A figure the customer said in this chat is still flagged ("my plan includes 2 years" -> "yes, 2 years" is
         # the risk), but labelled ECHOED so staff can tell "you paid €50" noise from an invented figure.
-        customer = [_text_of(m["content"]) for m in self.ss.messages[1:] if m["role"] == "user"]
+        customer = [_text_of(m["content"], user=True) for m in self.ss.messages[1:] if m["role"] == "user"]
         said = set(flags) - set(ungrounded_figures(reply, sources + customer))
         flags = [ECHOED + f if f in said else f for f in flags]
         # K4: the frozen revision ids the reply named; an unknown id is dropped. v2+ replies with none go to review.
@@ -810,7 +812,7 @@ class ChatBot:
         if self.ss.handoff_ticket and (urgency != "urgent" or getattr(self.ss, "handoff_urgency", None) == "urgent"):
             return self.ss.handoff_ticket
         history = self.ss.messages[2:]  # stored history: customer text is already redacted
-        words = [_text_of(m["content"]) for m in history if _is_plain_user(m) and _text_of(m["content"])] + (words or [])
+        words = [_text_of(m["content"], user=True) for m in history if _is_plain_user(m) and _text_of(m["content"], user=True)] + (words or [])
         blocks = [(m["role"], b) for m in history if isinstance(m["content"], list) for b in m["content"]]
         category = category or (handoff_category(words[-1]) if words else None)
         cid = self._conversation_id(words[-1] if words else self._t()["talk_to_person"])
@@ -992,7 +994,7 @@ class ChatBot:
     def _customer_text(self):
         """Everything the customer typed in this chat, as stored (redacted): the model saw exactly this, so a raw
         phone or plate it writes that is not in here was not given by the customer."""
-        return "\n".join(_text_of(m["content"]) for m in self.ss.messages[2:] if _is_plain_user(m))
+        return "\n".join(_text_of(m["content"], user=True) for m in self.ss.messages[2:] if _is_plain_user(m))
 
     def _dispatch(self, cid, func_name, func_params):
         """(audit status, tool output). Order: validate, identity, duplicate, cap, confirmation, create."""

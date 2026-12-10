@@ -87,3 +87,16 @@ def test_refresh_keeps_the_chats_language():
         list(result)
     ss, restored = _refresh(old.resume_tokens[old.conversation_id])
     assert restored and ss.lang == "en" and db.get_conversation(old.conversation_id)["language"] == "en"
+
+
+def test_refresh_with_a_disabled_language_keeps_the_default(monkeypatch):
+    """A chat in a language staff have since turned off still reopens; the session keeps the default language."""
+    import i18n
+    old = session()
+    old.lang = "en"
+    result = ChatBot(old, FakeClient(message(text("ok")))).process_user_input("my tracker is offline")
+    if hasattr(result, "__next__"):
+        list(result)
+    monkeypatch.setattr(i18n, "languages", lambda: ["el"])
+    ss, restored = _refresh(old.resume_tokens[old.conversation_id])
+    assert restored and ss.conversation_id == old.conversation_id and ss.lang == "el"

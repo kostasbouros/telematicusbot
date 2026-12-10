@@ -34,17 +34,20 @@ def rubric_hash():
     return _sha([config.EVAL_JUDGE_MODEL, CONVERSATION_JUDGE_PROMPT])
 
 
-def _text(content):
-    """Visible text: the F6 language note sent to the model is not the customer's words."""
+def _text(content, user=False):
+    """Visible text: the F6 language note sent to the model is not the customer's words (cut from customer turns
+    only; a reply that ends with one is judged as written)."""
+    strip = strip_language_note if user else (lambda t: t)
     if isinstance(content, str):
-        return strip_language_note(content)
-    return "\n".join(strip_language_note(b.get("text", "")) for b in content if b.get("type") == "text")
+        return strip(content)
+    return "\n".join(strip(b.get("text", "")) for b in content if b.get("type") == "text")
 
 
 def prompt_for(conversation):
     """The judge prompt: visible customer and Eva text only (tool results, thinking and hidden turns left out)."""
-    lines = [f"{'Customer' if m['role'] == 'user' else 'Eva'}: {_text(m['content']).strip()}"
-             for m in db.load_messages(conversation["id"]) if not m["hidden"] and _text(m["content"]).strip()]
+    lines = [f"{'Customer' if m['role'] == 'user' else 'Eva'}: {_text(m['content'], m['role'] == 'user').strip()}"
+             for m in db.load_messages(conversation["id"])
+             if not m["hidden"] and _text(m["content"], m["role"] == "user").strip()]
     return CONVERSATION_JUDGE_PROMPT.format(language=conversation["language"] or "unknown",
                                             transcript="\n\n".join(lines))
 

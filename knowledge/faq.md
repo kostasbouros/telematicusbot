@@ -53,7 +53,7 @@ Text in [CONFIRM: ...] is NOT verified. Never state it as fact to a customer. Sa
 ## FAQ 9: I want a tracker installed (or removed). What do you need from me?
 - **Customers say:** "tracking installation needed", "deinstall tracker", "εγκατάσταση", "απεγκατάσταση", "ραντεβού".
 - **Answer:** Installation and removal need a technician visit. The request must give the details below, which match the template that appears in many tickets.
-- **Eva collects:** vehicle registration, make and model, VIN, engine number (if known), the address where the vehicle will be, a contact person with a phone number, and the preferred date. For removals, add the reason (sold, written off, moved to another vehicle) and where the old unit should go. Ask for one vehicle per request. **[CONFIRM: is one vehicle per ticket a firm rule? One resolution note rejected a ticket that listed 16 vehicles.]**
+- **Eva collects:** vehicle registration, make and model, VIN, engine number (if known), the address where the vehicle will be, a contact person with a phone number, and the preferred date. For removals, add the reason (sold, written off, moved to another vehicle) and where the old unit should go. Ask for one vehicle per request where possible (one ticket that listed 16 vehicles was rejected). **[CONFIRM: is one vehicle per ticket a firm rule?]**
 - **Hand off:** always, with the complete form.
 
 ## FAQ 10: I sold the vehicle, or I want to cancel the subscription, but I still get alerts or invoices

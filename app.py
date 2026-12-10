@@ -15,7 +15,8 @@ import db
 import limits
 import logs
 import routing
-from chatbot import UNRESOLVED_LIMIT, ChatBot, PartialReply, ReplyFailed
+from chatbot import (DEVICE_COOKIE, DEVICE_COOKIE_HTTPS, UNRESOLVED_LIMIT, ChatBot, PartialReply, ReplyFailed,
+                     device_cookie_name)
 from guardrails import clean_image, redact_pii, safe_markdown
 import i18n
 from prompts import business_hours_line, ensure_default_content
@@ -133,7 +134,6 @@ def _js(value):
     return json.dumps(value).replace("<", "\\u003c").replace(">", "\\u003e")
 
 
-DEVICE_COOKIE = "eva_device"  # F12: the opt-in device token; the server stores only its SHA-256
 
 
 def _toggle_device():
@@ -154,10 +154,12 @@ def _write_device_cookie(token):
     script = """<script>
 try {
   const page = window.parent;
-  const secure = page.location.protocol === "https:" ? "; Secure" : "";
-  page.document.cookie = %s + "=" + %s + "; Max-Age=%d; Path=/; SameSite=Strict" + secure;
+  const https = page.location.protocol === "https:";
+  const name = https ? %s : %s;  // must match chatbot.device_cookie_name
+  page.document.cookie = name + "=" + %s + "; Max-Age=%d; Path=/; SameSite=Strict" + (https ? "; Secure" : "");
+  if (https) page.document.cookie = %s + "=; Max-Age=0; Path=/";  // a pre-__Host- cookie is no longer read
 } catch (e) { /* not same-origin: nothing to do */ }
-</script>""" % (_js(DEVICE_COOKIE), _js(token), age)
+</script>""" % (_js(DEVICE_COOKIE_HTTPS), _js(DEVICE_COOKIE), _js(token), age, _js(DEVICE_COOKIE))
     with st.container(key="device_cookie"):
         components.html(script, height=0)
 
@@ -310,7 +312,8 @@ if "restore_checked" not in ss:  # C06: a refresh is a new session; the ?chat= t
     bot.restore(st.query_params.get("chat"))
 if "device_checked" not in ss:  # F12: an opted-in device's cookie lists its chats in History (none is opened)
     ss.device_checked = True
-    if config.REMEMBER_DEVICE and not WIDGET and bot.restore_device(st.context.cookies.get(DEVICE_COOKIE)):
+    if config.REMEMBER_DEVICE and not WIDGET and bot.restore_device(
+            st.context.cookies.get(device_cookie_name(st.context.url))):
         ss.device_cookie = ss.device_token  # written again with a fresh expiry
 # Every state change ends in a rerun or an on_click callback, so syncing here keeps the URL on the current chat.
 resume_token = ss.resume_tokens.get(ss.conversation_id) if config.RESUME_MINUTES else None
@@ -499,8 +502,7 @@ elif ss.get("soft_capped") and not ss.handoff_ticket:
 retry = not shown and not held and ss.pop("retry_requested", False) and ss.get("retry_pending")
 if ss.get("retry_pending") and not shown and not retry and not held:
     # O2/O5: the last turn got no full reply. The message is stored; the customer chooses to retry (never automatic).
-    if not ss.handoff_ticket:  # with a ticket open, the degraded text and the banner already say it
-        st.warning(t["unavailable_saved"], icon=":material/cloud_off:")
+    st.warning(t["unavailable_saved"], icon=":material/cloud_off:")  # F2: the failed turn shows no reply text
     st.button(t["retry"], icon=":material/refresh:", key="retry_turn", on_click=_retry)
 
 

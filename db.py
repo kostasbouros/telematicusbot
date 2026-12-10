@@ -746,9 +746,10 @@ def list_conversations(ids=None, limit=50):
 
 
 def remember_device(conversation_ids, device_hash):
-    """F12: link the customer's own chats (this session's) to their device; deleted chats are skipped."""
+    """F12: link the customer's own chats (this session's) to their device; deleted chats are skipped, and so is a
+    chat already linked to a device (it never moves off its owner's device)."""
     with connect(write=True) as conn:
-        conn.execute("UPDATE conversations SET device_hash = ? WHERE deleted_at IS NULL AND id IN "
+        conn.execute("UPDATE conversations SET device_hash = ? WHERE deleted_at IS NULL AND device_hash IS NULL AND id IN "
                      "(SELECT value FROM json_each(?))", (device_hash, json.dumps(list(conversation_ids))))
 
 

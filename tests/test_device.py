@@ -99,3 +99,35 @@ def test_a_planted_cookie_with_markup_is_refused():
     assert ChatBot(ss, FakeClient()).restore_device(planted) is False
     assert ss.device_token is None and ss.session_conversation_ids == []
     assert ChatBot(session(), FakeClient()).restore_device("a" * 43) is True  # the token_urlsafe(32) shape
+
+
+def test_over_https_only_the_host_prefixed_cookie_is_read():
+    """A plain eva_device cookie on an HTTPS page may have been planted by a sibling subdomain or a plain-HTTP
+    response; only the __Host- cookie, which the page alone can set, is adopted there."""
+    from chatbot import device_cookie_name
+    assert device_cookie_name("https://eva.example.com/") == "__Host-eva_device"
+    assert device_cookie_name("HTTPS://eva.example.com/") == "__Host-eva_device"
+    assert device_cookie_name("http://localhost:8501/") == "eva_device"
+    assert device_cookie_name(None) == "eva_device"
+
+
+def test_a_chat_reopened_by_a_resume_link_is_not_linked_to_the_device():
+    """A ?chat= link lasts RESUME_MINUTES; ticking "remember" in a session that reopened it must not turn it into
+    device access, and a chat already on its owner's device never moves to another one."""
+    owner = session()
+    owner_bot = _turn(owner)
+    cid = owner.conversation_id
+    owner_token = owner_bot.remember_device()
+    holder = session()
+    holder_bot = ChatBot(holder, FakeClient())
+    assert holder_bot.restore(owner.resume_tokens[cid])
+    holder_bot.remember_device()
+    assert db.get_conversation(cid)["device_hash"] == _resume_hash(owner_token)
+    other = session()
+    _turn(other)
+    unlinked = other.conversation_id
+    reopened = session()
+    reopened_bot = ChatBot(reopened, FakeClient())
+    assert reopened_bot.restore(other.resume_tokens[unlinked])
+    reopened_bot.remember_device()
+    assert db.get_conversation(unlinked)["device_hash"] is None

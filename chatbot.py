@@ -198,6 +198,16 @@ class _TextBlock:
 
 
 _DEVICE_SHAPE = re.compile(r"[A-Za-z0-9_-]{43}")  # F12: exactly what secrets.token_urlsafe(32) returns
+DEVICE_COOKIE = "eva_device"  # F12 over plain HTTP (local development)
+# Over HTTPS the browser accepts this name only from a Secure, Path=/, Domain-less cookie set by the page itself, so a
+# sibling subdomain or a plain-HTTP response cannot plant a device token in a customer's browser (fixation).
+DEVICE_COOKIE_HTTPS = "__Host-eva_device"
+
+
+def device_cookie_name(url):
+    """F12: the device cookie to read for a page at url (st.context.url). Over HTTPS only the __Host- cookie counts:
+    a plain eva_device cookie there may have been planted, so it is never adopted."""
+    return DEVICE_COOKIE_HTTPS if (url or "").lower().startswith("https://") else DEVICE_COOKIE
 
 
 def _resume_hash(token):
@@ -233,6 +243,8 @@ class ChatBot:
             self.ss.session_conversation_ids = []  # remembered device's (F12, opt-in); never anyone else's
         if not hasattr(self.ss, "device_token"):  # F12: the raw cookie token while "remember this device" is on
             self.ss.device_token, self.ss.device_ids = None, []
+        if not hasattr(self.ss, "started_ids"):  # F12: chats this session began (not reopened by a ?chat= link)
+            self.ss.started_ids = []
         if not hasattr(self.ss, "resume_tokens"):  # C06: cid -> the raw ?chat= token, this browser session only
             self.ss.resume_tokens = {}
         if not hasattr(self.ss, "messages"):
@@ -335,6 +347,7 @@ class ChatBot:
             self.ss.resume_tokens[self.ss.conversation_id] = token
             log.info("knowledge block", extra={"knowledge_tokens": getattr(self.ss, "knowledge_tokens", None)})
             self.ss.session_conversation_ids.append(self.ss.conversation_id)
+            self.ss.started_ids.append(self.ss.conversation_id)
             if self.ss.device_token:  # F12: a remembered device keeps its new chats too
                 db.remember_device([self.ss.conversation_id], _resume_hash(self.ss.device_token))
         return self.ss.conversation_id
@@ -358,16 +371,18 @@ class ChatBot:
         return True
 
     def remember_device(self):
-        """F12, opt-in: a new random token for this browser's cookie; this session's chats are linked to its hash.
-        Returns the token (app.py writes the cookie; only the hash is stored)."""
+        """F12, opt-in: a new random token for this browser's cookie; the chats this session began are linked to its
+        hash. A chat reopened by a ?chat= link is not: that link lasts RESUME_MINUTES and must not become device access
+        for whoever holds it. Returns the token (app.py writes the cookie; only the hash is stored)."""
         self.ss.device_token = secrets.token_urlsafe(32)
-        db.remember_device(self.ss.session_conversation_ids, _resume_hash(self.ss.device_token))
+        db.remember_device(self.ss.started_ids, _resume_hash(self.ss.device_token))
         return self.ss.device_token
 
     def restore_device(self, token):
         """F12: a new tab presents the device cookie; that device's chats join this session's history list (none is
-        opened by itself). False for a missing or malformed token: only what remember_device issues is accepted, since
-        app.py writes the token back into the page and a planted cookie must not carry markup."""
+        opened by itself). False for a missing or malformed token (app.py writes the token back into the page, so a
+        planted cookie must not carry markup). The shape check cannot tell an issued token from a planted one: over
+        HTTPS app.py reads only the __Host- cookie (device_cookie_name), which another origin cannot set."""
         if not isinstance(token, str) or not _DEVICE_SHAPE.fullmatch(token):
             return False
         self.ss.device_token = token

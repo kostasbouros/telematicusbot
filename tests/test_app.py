@@ -429,6 +429,7 @@ def test_remember_device_box_sets_and_clears_the_cookie(monkeypatch):
     token = at.session_state.device_token
     cookie = next(e.proto.srcdoc for e in at.get("iframe") if "eva_device" in e.proto.srcdoc)
     assert json.dumps(token) in cookie and f"Max-Age={config.RETENTION_DAYS * 86400}" in cookie
+    assert '"__Host-eva_device"' in cookie and '"; Secure"' in cookie  # HTTPS pages use the __Host- name
     assert db.get_conversation(cid)["device_hash"] and token not in str(db.get_conversation(cid))
     at.sidebar.checkbox(key="remember_device_box").uncheck().run(timeout=30)
     cookie = next(e.proto.srcdoc for e in at.get("iframe") if "eva_device" in e.proto.srcdoc)
@@ -497,3 +498,20 @@ def test_staff_translated_text_cannot_close_the_page_script(monkeypatch):
     monkeypatch.setattr(i18n, "texts", lambda lang: {**real(lang), "input_too_long": "</script><b>{max}"})
     script = _a11y_script(AppTest.from_file(APP).run(timeout=30))
     assert "</script><b>" not in script and "\\u003c/script\\u003e\\u003cb\\u003e" in script
+
+
+def test_a_failed_reply_in_a_chat_with_a_request_still_says_so(monkeypatch):
+    """F2: a failed turn shows no reply text, so the warning shows even when the chat already has a request
+    (before F2 the degraded text said it; without the warning the customer saw only a bare Retry button)."""
+    client = FakeClient(error=RuntimeError("provider down"))
+    monkeypatch.setattr(chatbot, "_default_client", lambda: client)
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    at.session_state.pii["[PHONE_1]"] = "6912345678"
+    at.button(key="talk_to_person").click().run(timeout=30)
+    assert at.session_state.handoff_ticket
+    at.chat_input[0].set_value("Is my tracker online?").run(timeout=30)
+    assert not at.exception
+    assert TEXT["en"]["unavailable_saved"] in [w.value for w in at.warning]
+    assert at.button(key="retry_turn")

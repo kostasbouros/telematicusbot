@@ -195,7 +195,7 @@ class _TextBlock:
         self.text = text
 
 
-_DEVICE_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")  # F12: exactly what secrets.token_urlsafe(32) returns
+_DEVICE_SHAPE = re.compile(r"[A-Za-z0-9_-]{43}")  # F12: exactly what secrets.token_urlsafe(32) returns
 
 
 def _resume_hash(token):
@@ -366,7 +366,7 @@ class ChatBot:
         """F12: a new tab presents the device cookie; that device's chats join this session's history list (none is
         opened by itself). False for a missing or malformed token: only what remember_device issues is accepted, since
         app.py writes the token back into the page and a planted cookie must not carry markup."""
-        if not isinstance(token, str) or not _DEVICE_TOKEN.fullmatch(token):
+        if not isinstance(token, str) or not _DEVICE_SHAPE.fullmatch(token):
             return False
         self.ss.device_token = token
         self.ss.device_ids = [cid for cid in db.device_conversations(_resume_hash(token))

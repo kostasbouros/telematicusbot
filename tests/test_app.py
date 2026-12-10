@@ -465,3 +465,35 @@ def test_image_uploads_on_shows_the_notice_and_text_still_works(monkeypatch):
     at.chat_input[0].set_value("hi").run(timeout=30)
     assert not at.exception
     assert _messages(at) == ["hi", "Hello!"]
+
+
+def test_privacy_screen_shows_the_third_party_reply_and_stores_it(monkeypatch):
+    # Value: protects=a question about someone else's car gets the privacy reply on screen (N18); fails_when=app.py
+    # shows t["screened"] again; why_new=only ChatBot.screened_reply is tested; seam=none; no_claim=screen prompt quality
+    from types import SimpleNamespace
+    screen = message(text("P"))
+    screen.usage = SimpleNamespace(input_tokens=40, output_tokens=1, cache_read_input_tokens=0,
+                                   cache_creation_input_tokens=0)
+    client = _fake(monkeypatch, screen)
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    at.chat_input[0].set_value("Where is my neighbour's car right now?").run(timeout=30)
+    assert not at.exception and len(client.calls) == 1  # the screen only; no model answered
+    assert _messages(at) == ["Where is my neighbour's car right now?", TEXT["en"]["third_party"]]
+    rows = db.load_messages(at.session_state.conversation_id)
+    assert chatbot._text_of(rows[-1]["content"]) == TEXT["en"]["third_party"]
+    with db.connect() as conn:
+        reason = conn.execute("SELECT reason FROM usage_log ORDER BY id DESC LIMIT 1").fetchone()["reason"]
+    assert reason.startswith("Privacy screen:")
+
+
+def test_staff_translated_text_cannot_close_the_page_script(monkeypatch):
+    """Review fix: values in the page's inline scripts have < and > escaped, so a translation (approved by one
+    translation admin) holding "</script>" stays inert text inside the script."""
+    import i18n
+    _fake(monkeypatch)
+    real = i18n.texts
+    monkeypatch.setattr(i18n, "texts", lambda lang: {**real(lang), "input_too_long": "</script><b>{max}"})
+    script = _a11y_script(AppTest.from_file(APP).run(timeout=30))
+    assert "</script><b>" not in script and "\\u003c/script\\u003e\\u003cb\\u003e" in script

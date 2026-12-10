@@ -199,3 +199,19 @@ def test_customer_sees_the_labelled_staff_reply_and_eva_stays_quiet_while_held(m
     at.chat_input[0].set_value("Thank you").run(timeout=30)
     assert not at.exception and client.calls == []
     assert db.load_messages(cid)[-1]["content"] == "Thank you"
+
+
+def test_inbox_lists_the_first_requests_reference_not_its_row_id(sign_in, monkeypatch):
+    # Value: protects=staff read the REQ ref the customer was given (F13); fails_when=open_handoffs or inbox.py goes
+    # back to the row id; why_new=conftest makes ref == id, so REQ-1 passed either way; seam=none; no_claim=feedback page
+    refs = iter(["K7M2QX", "W9P4RT"])
+    monkeypatch.setattr(db, "_new_ref", lambda: next(refs))
+    ss, bot, _ = _handed_off("en", "low")
+    db.create_ticket(ss.conversation_id, "escalation", {"summary": "later", "urgency": "urgent"})
+    [handoff] = db.open_handoffs()
+    assert (handoff["ticket"], handoff["ref"], handoff["urgency"]) == (1, "K7M2QX", "urgent")
+    sign_in(ANA, "editor")
+    at = AppTest.from_file(INBOX).run(timeout=30)
+    assert not at.exception
+    assert at.selectbox(key="inbox_chat").options == ["REQ-K7M2QX · urgent · free"]
+    assert "REQ-K7M2QX" in at.dataframe[0].value.to_csv() and "REQ-1," not in at.dataframe[0].value.to_csv()

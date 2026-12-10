@@ -70,3 +70,32 @@ def test_forgetting_unlinks_the_device_and_hides_its_older_chats():
     assert tab.device_token is None and tab.session_conversation_ids == [current]  # this tab's own chat stays
     assert db.get_conversation(old)["device_hash"] is None and db.get_conversation(current)["device_hash"] is None
     assert _new_tab(token).session_conversation_ids == []
+
+
+def test_forgetting_keeps_the_open_chat_even_when_it_came_from_the_device():
+    # Value: protects=the chat on screen stays in History after "forget"; fails_when=forget_device drops every device
+    # chat, the open one too; why_new=the forget test opens a new chat, not a device one; seam=none; no_claim=cookie
+    ss = session()
+    bot = _turn(ss)
+    first = ss.conversation_id
+    bot.new_conversation()
+    _turn(ss, ChatBot(ss, FakeClient(message(text("ok")))), "second question")
+    token = bot.remember_device()
+
+    tab = session()
+    tab_bot = ChatBot(tab, FakeClient())
+    tab_bot.restore_device(token)
+    tab_bot.load_conversation(first)  # opened from History
+    tab_bot.forget_device()
+    assert tab.session_conversation_ids == [first] and tab.conversation_id == first
+    assert db.device_conversations(_resume_hash(token)) == []
+
+
+def test_a_planted_cookie_with_markup_is_refused():
+    """Review fix: app.py writes the token back into the page, so only the shape remember_device issues is accepted;
+    a planted cookie carrying markup lists nothing and is never echoed."""
+    ss = session()
+    planted = "</script><script src=//x.yz/a.js></script>"
+    assert ChatBot(ss, FakeClient()).restore_device(planted) is False
+    assert ss.device_token is None and ss.session_conversation_ids == []
+    assert ChatBot(session(), FakeClient()).restore_device("a" * 43) is True  # the token_urlsafe(32) shape

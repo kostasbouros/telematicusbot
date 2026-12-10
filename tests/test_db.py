@@ -368,3 +368,20 @@ def test_new_requests_get_a_random_reference_and_old_ones_keep_their_number(tmp_
     assert all(len(refs[i]) == 6 and set(refs[i]) <= set(db.REF_ALPHABET) for i in new)
     assert not set(db.REF_ALPHABET) & set("0O1IL")
     assert db.request_number(new[0]) == f"REQ-{refs[new[0]]}"
+
+
+def test_a_reference_clash_draws_again_and_gives_up_after_five_draws(monkeypatch):
+    # Value: protects=a new request still files when its random ref collides; fails_when=the IntegrityError retry
+    # misses the ref clash or loops forever; why_new=no test forces a clash; seam=none; no_claim=real draw randomness
+    cid = db.create_conversation("c")
+    draws = iter(["AAAAAA", "AAAAAA", "BBBBBB"])
+    monkeypatch.setattr(db, "_new_ref", lambda: next(draws))
+    first = db.create_ticket(cid, "request", {"summary": "a"})
+    second = db.create_ticket(cid, "request", {"summary": "b"})  # first draw clashes, the second is used
+    assert (db.request_number(first), db.request_number(second)) == ("REQ-AAAAAA", "REQ-BBBBBB")
+    calls = []
+    monkeypatch.setattr(db, "_new_ref", lambda: calls.append(1) or "AAAAAA")
+    with pytest.raises(sqlite3.IntegrityError):
+        db.create_ticket(cid, "request", {"summary": "c"})
+    assert len(calls) == 5 and len(db.list_tickets(cid)) == 2  # five draws, then the error; nothing half-written
+    assert db.request_number(999) is None

@@ -383,3 +383,24 @@ def test_viewer_cannot_erase(sign_in):
     assert not at.exception and not at.radio
     assert not {b.label for b in at.button} & {"Erase permanently"}
     assert any("only editors" in i.value for i in at.info)
+
+
+def test_customers_get_the_random_reference_and_the_output_check_accepts_only_it(auto_confirm, monkeypatch):
+    # Value: protects=F13 refs reach the model, duplicate and cap replies, and the S3 output check; fails_when=a ticket
+    # id is used instead of ref; why_new=conftest makes ref == id, hiding it; seam=none; no_claim=page banners
+    monkeypatch.setattr(db, "_new_ref", lambda: "7K3F9Q")
+    monkeypatch.setattr(config, "MAX_TICKETS_PER_CONVERSATION", 1)
+    client = FakeClient(message(tool_use("create_support_request", REQUEST)),
+                        message(text("Your request is REQ-7K3F9Q.")),
+                        message(text("Your request is REQ-1.")))
+    ss, bot = _bot(client)
+    list(bot.stream_reply("Battery alerts every night" + DETAILS, config.MODEL))
+    [ticket] = db.list_tickets()
+    assert (ticket["id"], ticket["ref"]) == (1, "7K3F9Q")
+    assert json.loads(client.calls[1]["messages"][-1]["content"][0]["content"])["request_number"] == "REQ-7K3F9Q"
+    assert bot.last_reply == "Your request is REQ-7K3F9Q."  # its own reference: shown
+    list(bot.stream_reply("and the number again?", config.MODEL))
+    assert bot.last_reply == TEXT["el"]["fallback_reply"]  # the row id was never given to this customer: withheld
+    assert bot.handle_tool_use("create_support_request", REQUEST)["request_number"] == "REQ-7K3F9Q"  # duplicate
+    refused = bot.handle_tool_use("create_support_request", REQUEST | {"summary": "another issue"})
+    assert "REQ-7K3F9Q" in refused["error"] and "REQ-1" not in refused["error"]  # capped

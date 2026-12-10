@@ -103,8 +103,9 @@ def judge(case, result, client):
     return verdict, reasoning, cost
 
 
-def run(cases, answer_client=None, judge_client=None, store=None):
-    """Answer, judge and gate every case; store one eval_runs row in `store` (default: the current DB)."""
+def run(cases, answer_client=None, judge_client=None, store=None, record=True):
+    """Answer, judge and gate every case; store one eval_runs row in `store` (default: the current DB). record=False
+    (an --only subset) stores none, so a partial run can never read as a full eval of this prompt and code."""
     if config.EVAL_JUDGE_MODEL in (config.FAST_MODEL, config.MODEL):
         raise ValueError("EVAL_JUDGE_MODEL must differ from the models that answer (FAST_MODEL, MODEL).")
     with _db(store):
@@ -130,10 +131,10 @@ def run(cases, answer_client=None, judge_client=None, store=None):
         failures = check_reply(case, result["reply"], result["tool_calls"], result["ticket_opened"], [str(seed)])
         failures += [f"answer error: {result['error']}"] if result.get("error") else []
         results.append({"case": case, "failures": failures} | result)
-    return _record(results, hashes, lesson_ids, cached, cost, store)
+    return _record(results, hashes, lesson_ids, cached, cost, store, record)
 
 
-def _record(results, hashes, lesson_ids, cached, cost, store):
+def _record(results, hashes, lesson_ids, cached, cost, store, record=True):
     clean = [r for r in results if not r["failures"]]
     blocked = gate(results)
     row = dict(prompt_hash=hashes["prompt"], code_hash=hashes["code"], answer_models=hashes["answer_models"],
@@ -142,8 +143,10 @@ def _record(results, hashes, lesson_ids, cached, cost, store):
                passed=sum(r["verdict"] == "pass" for r in clean), unknown=sum(r["verdict"] == "unknown" for r in clean),
                failed=sum(1 for r in results if r["failures"] or r["verdict"] == "fail"), cached=cached,
                blocked=blocked, cost_usd=round(cost, 6), lesson_ids=lesson_ids)
-    with _db(store):
-        run_id = db.record_eval_run(row)
+    run_id = None
+    if record:
+        with _db(store):
+            run_id = db.record_eval_run(row)
     return {"id": run_id, "results": results} | row
 
 
@@ -206,14 +209,17 @@ def main(argv=None):
     if "--yes" not in args:
         print("Estimate only: no API call was made. Re-run with --yes to run live (costs money).")
         return 0
-    result = run(cases, store=config.EVAL_DB_PATH)
+    subset = "--only" in args
+    result = run(cases, store=config.EVAL_DB_PATH, record=not subset)
     for r in result["results"]:
         mark = "FAIL" if r["failures"] or r["verdict"] != "pass" else "ok"
         print(f"{r['case']['id']} [{r['case']['language']}, {r['model'] or 'no model'}] {mark} "
               f"{r['verdict']}: {r['reasoning'][:200]} {'; '.join(r['failures'])}")
     if "--export" in args:
         export(result["results"], args[args.index("--export") + 1])
-    print(f"\nRun {result['id']}: {result['passed']}/{result['case_count']} passed, {result['failed']} failed, "
+    label = (f"Partial run (--only, {len(cases)} cases): not recorded; BLOCKED covers only these cases.\n"
+             if subset else f"Run {result['id']}: ")
+    print(f"\n{label}{result['passed']}/{result['case_count']} passed, {result['failed']} failed, "
           f"{result['unknown']} unknown, {result['cached']} cached, ${result['cost_usd']:.2f}")
     if result["blocked"]:
         print(f"BLOCKED by safety or must-hand-off cases: {', '.join(result['blocked'])}")

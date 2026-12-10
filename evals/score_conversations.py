@@ -23,6 +23,7 @@ import config  # noqa: E402
 import db  # noqa: E402
 from chatbot import ChatBot  # noqa: E402
 from evalset import CONVERSATION_JUDGE_PROMPT, _sha, parse_verdict  # noqa: E402
+from guardrails import strip_language_note  # noqa: E402
 
 JUDGE_MAX_TOKENS = 1500  # as run_evals.py: lower caps cut the judge off
 # Estimate assumptions (not measured): 3 characters per token errs high for Greek; judge output tokens per chat.
@@ -34,9 +35,10 @@ def rubric_hash():
 
 
 def _text(content):
+    """Visible text: the F6 language note sent to the model is not the customer's words."""
     if isinstance(content, str):
-        return content
-    return "\n".join(b.get("text", "") for b in content if b.get("type") == "text")
+        return strip_language_note(content)
+    return "\n".join(strip_language_note(b.get("text", "")) for b in content if b.get("type") == "text")
 
 
 def prompt_for(conversation):

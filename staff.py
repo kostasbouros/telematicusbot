@@ -16,7 +16,7 @@ import app_settings
 import config
 import db
 import i18n
-from guardrails import safe_markdown
+from guardrails import safe_markdown, strip_language_note
 
 
 # Staff pages only (never customer or model text): readable disabled buttons and a visible keyboard focus.
@@ -284,7 +284,7 @@ def staff_nav():
 
 def _block_text(block):
     if block.get("type") == "text":
-        return block["text"]
+        return strip_language_note(block["text"])
     if block.get("type") == "tool_use":
         return f"🔧 **{block['name']}** `{json.dumps(block['input'], ensure_ascii=False)}`"
     if block.get("type") == "tool_result":
@@ -298,7 +298,8 @@ def transcript(conversation):
     """A stored conversation for staff (audit and weekly review). Display only: stored text is never changed."""
     for m in db.message_timeline(conversation["id"]):
         content = m["content"]
-        text = content if isinstance(content, str) else "\n\n".join(filter(None, map(_block_text, content)))
+        text = (strip_language_note(content) if isinstance(content, str)
+                else "\n\n".join(filter(None, map(_block_text, content))))
         if not text and not m["tokens"]:
             continue
         with st.container(border=True):

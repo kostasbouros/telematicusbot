@@ -325,3 +325,11 @@ def test_handoff_rubric_counts_collecting_request_details_as_a_route():
     rubric = evalset.HANDOFF_RUBRIC[True]
     assert "later turn" in rubric and "counts" in rubric
     assert evalset.HANDOFF_RUBRIC[False].startswith("does not need a person in this turn")
+
+
+def test_an_only_subset_run_stores_no_run_row(three_cases):
+    """Review fix: an --only run must not read as a full eval of this prompt and code; it stores no eval_runs row
+    (per-case results are still cached)."""
+    result = run_evals.run(three_cases[:1], _answers(), FakeClient(*judged(n=1)), record=False)
+    assert result["id"] is None and db.list_eval_runs() == []
+    assert result["case_count"] == 1

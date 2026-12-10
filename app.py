@@ -127,6 +127,12 @@ def _send_reply_comment(entry, question):
         st.session_state[f"{key}_sent"] = True
 
 
+def _js(value):
+    """A value for an inline <script>: JSON with < and > escaped, so staff-translated text or a planted cookie
+    can never close the script element (json.dumps alone leaves "</script>" intact)."""
+    return json.dumps(value).replace("<", "\\u003c").replace(">", "\\u003e")
+
+
 DEVICE_COOKIE = "eva_device"  # F12: the opt-in device token; the server stores only its SHA-256
 
 
@@ -151,7 +157,7 @@ try {
   const secure = page.location.protocol === "https:" ? "; Secure" : "";
   page.document.cookie = %s + "=" + %s + "; Max-Age=%d; Path=/; SameSite=Strict" + secure;
 } catch (e) { /* not same-origin: nothing to do */ }
-</script>""" % (json.dumps(DEVICE_COOKIE), json.dumps(token), age)
+</script>""" % (_js(DEVICE_COOKIE), _js(token), age)
     with st.container(key="device_cookie"):
         components.html(script, height=0)
 
@@ -266,7 +272,7 @@ try {
   };
   doc.addEventListener("paste", view.evaPaste, true);
 } catch (e) { /* not same-origin: nothing to do */ }
-</script>""" % (nonce, json.dumps(lang), json.dumps(message), json.dumps(scroll), config.MAX_INPUT_CHARS, json.dumps(note))
+</script>""" % (nonce, _js(lang), _js(message), _js(scroll), config.MAX_INPUT_CHARS, _js(note))
     with st.container(key="a11y"):
         components.html(script, height=0)
 

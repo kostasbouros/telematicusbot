@@ -281,6 +281,24 @@ def strip_markers(text):
     return _SOURCES.sub("", strip_confirm(text))
 
 
+_LANGUAGE_NOTE = re.compile(r"\n\n<language_note>.*?</language_note>$", re.DOTALL)
+
+
+_NOTE_TAG = re.compile(r"<(\s*/?\s*language_note)", re.IGNORECASE)
+
+
+def strip_language_note(text):
+    """Audit F6: a customer message without the language note appended to what was sent (chatbot.language_note).
+    Display only: the stored message keeps it."""
+    return _LANGUAGE_NOTE.sub("", text)
+
+
+def defuse_language_note(text):
+    """Customer text never carries a <language_note> tag: only chatbot.language_note writes one. Otherwise a typed
+    note would reach the model as if the app wrote it, and strip_language_note would hide it from staff."""
+    return _NOTE_TAG.sub(r"‹\1", text)
+
+
 def strip_confirm_stream(chunks, strip=strip_confirm):
     """strip_confirm (or `strip`) for streamed text: holds back an unclosed '[' until it closes (a marker may span
     chunks)."""

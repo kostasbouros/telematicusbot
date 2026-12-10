@@ -29,7 +29,8 @@ import routing
 import tools
 from guardrails import (ECHOED, _norm, filter_competitors, handoff_category, is_unresolved, known_tokens, output_flags,
                         parse_safety_keywords, redact_pii, safety_category, screen_input, source_ids,
-                        strip_confirm_stream, strip_markers, ungrounded_figures, unmask, wrong_language,
+                        strip_confirm_stream, strip_language_note, strip_markers, defuse_language_note, ungrounded_figures, unmask,
+                        wrong_language,
                         GREEK_MAX_EN, GREEK_MIN_EL, LANGUAGE_MIN_LETTERS, greek_share)
 import i18n
 from prompts import (PROTECTED_CATEGORIES, SEED_RENDERER_VERSION, business_hours_line, identity,
@@ -167,7 +168,6 @@ LANGUAGE_NOTE_TOGGLE = {  # the language rule's "offer once": only on the chat's
     "el": " If the message is in English (not Greeklish), offer once, in one short sentence, that they can switch "
           "to English with the language toggle at the top.",
 }
-_LANGUAGE_NOTE = re.compile(r"\n\n<language_note>.*?</language_note>$", re.DOTALL)
 
 
 def language_note(text, lang, offered):
@@ -184,8 +184,8 @@ def language_note(text, lang, offered):
 def _text_of(content):
     """The words of a message as people see them: text blocks joined, without an F6 language note."""
     if isinstance(content, str):
-        return _LANGUAGE_NOTE.sub("", content)
-    return "".join(_LANGUAGE_NOTE.sub("", b["text"]) for b in content if b.get("type") == "text")
+        return strip_language_note(content)
+    return "".join(strip_language_note(b["text"]) for b in content if b.get("type") == "text")
 
 
 class _TextBlock:
@@ -193,6 +193,9 @@ class _TextBlock:
 
     def __init__(self, text):
         self.text = text
+
+
+_DEVICE_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")  # F12: exactly what secrets.token_urlsafe(32) returns
 
 
 def _resume_hash(token):
@@ -214,7 +217,7 @@ class ChatBot:
         self.last_model = None
         self.last_message_id = None
         self.fallbacks = []  # the rest of route()'s ranking, tried if the chosen model fails before replying
-        self.screened_key = "screened"  # the i18n text to show when route() returns None (set by the screen)
+        self.screened_text = "screened"  # the i18n text to show when route() returns None (set by the screen)
         self._usage = []  # this turn's API attempts, logged to usage_log once the turn is saved
         self._turn_id = None  # O1: shared by this turn's usage rows and log lines (logs.request_id)
         self._escalated_from = None  # the model that failed before the current fallback candidate
@@ -341,6 +344,11 @@ class ChatBot:
         cid = db.resumable_conversation(_resume_hash(token), config.RESUME_MINUTES)
         if cid is None:
             return False
+        # A refresh is a new session with the default language, not a choice: the chat keeps its own (F7 is for
+        # opening a chat from History, where the customer's current setting wins).
+        language = db.get_conversation(cid)["language"]
+        if language in i18n.languages():
+            self.ss.lang = language
         self.load_conversation(cid)
         self.ss.resume_tokens[cid] = token
         if cid not in self.ss.session_conversation_ids:
@@ -356,8 +364,9 @@ class ChatBot:
 
     def restore_device(self, token):
         """F12: a new tab presents the device cookie; that device's chats join this session's history list (none is
-        opened by itself). False for a missing or malformed token."""
-        if not isinstance(token, str) or not 0 < len(token) <= 64:
+        opened by itself). False for a missing or malformed token: only what remember_device issues is accepted, since
+        app.py writes the token back into the page and a planted cookie must not carry markup."""
+        if not isinstance(token, str) or not _DEVICE_TOKEN.fullmatch(token):
             return False
         self.ss.device_token = token
         self.ss.device_ids = [cid for cid in db.device_conversations(_resume_hash(token))
@@ -375,8 +384,9 @@ class ChatBot:
         self.ss.device_token, self.ss.device_ids = None, []
 
     def _prepare(self, user_input):
-        """What the model (and the database) gets: capped and, with REDACT_STORED, PII-redacted."""
-        text = user_input[: config.MAX_INPUT_CHARS]
+        """What the model (and the database) gets: capped, no typed <language_note> tag (F6) and, with REDACT_STORED,
+        PII-redacted."""
+        text = defuse_language_note(user_input[: config.MAX_INPUT_CHARS])
         return redact_pii(text, self.ss.pii) if config.REDACT_STORED else text
 
     def _display(self, text):
@@ -481,7 +491,7 @@ class ChatBot:
     def screened_reply(self):
         """The fixed reply when route() returned None: the generic refusal, or (privacy screen) why Eva cannot share
         another vehicle's location or details."""
-        return self._t()[self.screened_key]
+        return self._t()[self.screened_text]
 
     def _degraded_text(self):
         """Static degraded-mode reply: fixed text plus the staff-managed hours and contact line (hidden if unconfirmed)."""
@@ -556,7 +566,7 @@ class ChatBot:
             if usage:
                 self._log_usage(config.FAST_MODEL, "screen", usage)
             if verdict in ("block", "privacy"):
-                self.screened_key = "third_party" if verdict == "privacy" else "screened"
+                self.screened_text = "third_party" if verdict == "privacy" else "screened"
                 if self._usage:
                     self._usage[-1]["reason"] = ("Privacy screen: asked about a vehicle or person that is not theirs; "
                                                  "fixed reply." if verdict == "privacy"

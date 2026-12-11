@@ -22,6 +22,16 @@ ROLES = ("eva_migrator", "eva_app", "eva_ro")
 SCHEMA_NOT_BUILT = "postgres schema not built (prompt 4 adds dbcore.pg_migrations)"
 
 
+def migrate_worker(migrator_url, start_at):
+    """One process of the parallel start-up test: waits for a shared start time, then runs the migrations. Returns the
+    versions this process applied. Module level, because Windows starts processes by importing the target."""
+    import time
+
+    from dbcore import pg_migrations
+    time.sleep(max(0.0, start_at - time.time()))
+    return pg_migrations.run(migrator_url)
+
+
 def schema_built():
     """True once the Postgres migrations exist (prompt 4). Until then every Postgres-side test skips."""
     try:

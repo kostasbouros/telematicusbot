@@ -37,6 +37,24 @@ class Conn:
         """The new row's id (Postgres will append RETURNING id)."""
         return self.execute(sql, params).lastrowid
 
+    @contextmanager
+    def savepoint(self):
+        """A nested rollback point inside BEGIN IMMEDIATE (Postgres needs it after a failed statement)."""
+        self._savepoints = getattr(self, "_savepoints", 0) + 1
+        name = f"eva_sp_{self._savepoints}"  # a generated identifier, never a value
+        self.execute("SAVEPOINT " + name)
+        try:
+            yield self
+        except BaseException:
+            self.execute("ROLLBACK TO " + name)
+            self.execute("RELEASE " + name)
+            raise
+        else:
+            self.execute("RELEASE " + name)
+
+    def lock(self, key):
+        """Nothing to do: BEGIN IMMEDIATE already serialises writers (Postgres takes an advisory lock)."""
+
 
 class SqliteBackend:
     name = "sqlite"

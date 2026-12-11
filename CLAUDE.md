@@ -41,7 +41,8 @@
   migration). No SQL and no `import sqlite3` anywhere else; catch db.DBError / db.IntegrityError / db.OperationalError. Parameterized queries only,
   never f-strings or string concatenation into SQL. One short-lived connection per call (Streamlit runs
   scripts in threads), WAL + foreign_keys on. Schema changes = append a new migration string to
-  db.MIGRATIONS (tracked by PRAGMA user_version); never edit an old one.
+  db.MIGRATIONS (tracked by PRAGMA user_version); never edit an old one. Postgres (DATABASE_URL set): psycopg only in
+  dbcore/; a schema change also appends dbcore/pg_migrations.PG_MIGRATIONS with the same number (checksums frozen).
 - DB file is DB_PATH (default data/eva.db). Never read, print, commit or paste its contents. Tests use a
   tmp_path database (autouse fixture), never the real file.
 - The seed turn (knowledge + "Understood") is NOT stored. Rebuild it on load from the content revision ids and

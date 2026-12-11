@@ -3,6 +3,7 @@
     python ops.py backup [--dir backups]     dated online backup, verified, old files pruned
     python ops.py restore-test [FILE]        open a copy of the newest (or given) backup and check it
     python ops.py health                     DB write, free disk, last success per provider; JSON out
+    python ops.py migrate                    apply pending schema migrations (PostgreSQL: as DATABASE_MIGRATOR_URL)
 
 Each command exits 1 on failure, so cron or a monitor can alert on it."""
 import argparse
@@ -116,6 +117,23 @@ def hash_password_cli():
     return 0
 
 
+def migrate():
+    """Brings the schema to the code's version. On PostgreSQL this runs as DATABASE_MIGRATOR_URL (the app usually has
+    no migrator URL and only checks the version). Prints version numbers only, never a URL."""
+    import dbcore
+    before = db.schema_version()
+    if dbcore.backend_id()[0] == "postgres":
+        if not config.DATABASE_MIGRATOR_URL:
+            print("DATABASE_MIGRATOR_URL is not set", file=sys.stderr)
+            return 1
+        from dbcore import pg_migrations
+        pg_migrations.run(config.DATABASE_MIGRATOR_URL)
+    db.init_db()
+    after = db.schema_version()
+    print(f"schema version {after}" + (f" (was {before})" if after != before else ": nothing to do"))
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -124,12 +142,15 @@ def main(argv=None):
     restore.add_argument("file", nargs="?")
     restore.add_argument("--dir", default="backups")
     sub.add_parser("health")
+    sub.add_parser("migrate", help="apply pending schema migrations")
     sub.add_parser("hash-password", help="print a STAFF_PASSWORD_HASHES entry for one staff member")
     args = parser.parse_args(argv)
     if args.command == "hash-password":
         return hash_password_cli()
     if args.command == "restore-test":  # needs no live database
         return restore_test(args.file, args.dir)
+    if args.command == "migrate":
+        return migrate()
     db.init_db()  # applies pending migrations (health_check table)
     app_settings.refresh()  # BACKUP_RETENTION_DAYS and health thresholds may be set on the admin page
     return backup(args.dir) if args.command == "backup" else health()

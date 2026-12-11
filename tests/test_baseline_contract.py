@@ -79,6 +79,11 @@ def c_init_db(w, tmp):
 
 
 @case
+def c_schema_version(w, tmp):  # PostgreSQL prompt 4: the same logical version on both backends (DESIGN 5.4)
+    return db.schema_version()
+
+
+@case
 def c_create_conversation(w, tmp):
     cid = db.create_conversation("Νέα", lesson_ids=[w["l_active"]], content_revision_ids=[5, 1], language="en",
                                  resume_hash="rh-new")

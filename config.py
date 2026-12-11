@@ -40,7 +40,15 @@ IMAGE_UPLOADS = _bool("IMAGE_UPLOADS", False)
 IMAGE_TYPES = [t.strip().lower() for t in _env("IMAGE_TYPES", "png,jpeg").split(",") if t.strip()]
 IMAGE_MAX_BYTES = int(_env("IMAGE_MAX_BYTES", "2000000"))
 COMPETITORS = [c.strip() for c in _env("COMPETITORS", "").split(",") if c.strip()]
-DB_PATH = _env("DB_PATH", "data/eva.db")
+DB_PATH = _env("DB_PATH", "data/eva.db")  # SQLite only; ignored when DATABASE_URL is set
+# PostgreSQL (docs/postgres/DESIGN.md 1.3, 1.4). Empty DATABASE_URL = SQLite at DB_PATH. Secrets: never logged.
+DATABASE_URL = _env("DATABASE_URL", "")  # the app role, eva_app
+DATABASE_MIGRATOR_URL = _env("DATABASE_MIGRATOR_URL", "")  # eva_migrator; empty = the app only checks the version
+DB_POOL_MAX = int(_env("DB_POOL_MAX", "10"))
+DB_STATEMENT_TIMEOUT_MS = int(_env("DB_STATEMENT_TIMEOUT_MS", "15000"))
+DB_LOCK_TIMEOUT_MS = int(_env("DB_LOCK_TIMEOUT_MS", "3000"))
+DB_SSLMODE = _env("DB_SSLMODE", "")  # empty = from the URL
+DB_SSLROOTCERT = _env("DB_SSLROOTCERT", "")
 REDACT_STORED = _bool("REDACT_STORED", True)
 RETENTION_DAYS = int(_env("RETENTION_DAYS", "90"))
 # C06: a refresh reopens the chat (token in ?chat=) if it was active within this many minutes; 0 = off. Decided 2026-12-07.

@@ -29,13 +29,15 @@ _TRIGGER = re.compile(
 
 
 def _condition(text):
-    """Trigger WHEN conditions in one spelling: SQLite 'IS NOT' and Postgres 'IS DISTINCT FROM' mean the same here."""
+    """Trigger WHEN conditions in one spelling: SQLite 'IS NOT' and Postgres 'IS DISTINCT FROM' mean the same here;
+    so do '!=' and '<>'. pg_get_triggerdef adds '::text' to literals, which changes nothing on a text column."""
     if not text:
         return None
     text = re.sub(r"\s+", " ", text).strip().lower()
     while text.startswith("(") and text.endswith(")"):
         text = text[1:-1].strip()
     text = re.sub(r"\bis distinct from\b", "is not", text)
+    text = re.sub(r"('(?:[^']|'')*')::text\b", r"\1", text).replace("!=", "<>")
     return re.sub(r"[()]", "", text)
 
 
@@ -206,6 +208,7 @@ def _rule(rule_id, reason, **match):
 
 
 _TIMESTAMPTZ = "timestamp with time zone"
+# Reviewed and approved by the owner on 2026-12-11 (PostgreSQL prompt 4): every rule is used by the real diff.
 ALLOWED_DIFFERENCES = [
     _rule("version-tracking", "DESIGN 5.4: Postgres records versions in schema_migrations, SQLite in user_version",
           kind="table", table="schema_migrations", sqlite=False, pg=True),
@@ -254,14 +257,15 @@ def unused_rules(differences):
 
 # --- tests: SQLite side and machinery (run now) -------------------------------------------------------------------
 
-def test_sqlite_model_matches_inventory():
+@pytest.mark.no_eva_db
+def test_sqlite_model_matches_inventory(sqlite_ref):
     """docs/postgres/INVENTORY.md section 2: 28 tables, 25 triggers, 17 named indexes and 10 automatic ones."""
-    model = sqlite_model(config.DB_PATH)
+    model = sqlite_model(sqlite_ref)
     tables = {t for t in model["tables"] if not t.startswith("sqlite_")}
     assert len(tables) == 28
     assert len(model["triggers"]) == 25
     assert sum(len(t["indexes"]) for t in model["tables"].values()) == 17
-    conn = sqlite3.connect(config.DB_PATH)
+    conn = sqlite3.connect(sqlite_ref)
     try:
         auto = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND sql IS NULL").fetchone()[0]
     finally:
@@ -270,17 +274,25 @@ def test_sqlite_model_matches_inventory():
     assert all(t["message"] for t in model["triggers"].values())
 
 
-def test_sqlite_model_has_no_difference_with_itself():
-    model = sqlite_model(config.DB_PATH)
+@pytest.mark.no_eva_db
+def test_sqlite_model_has_no_difference_with_itself(sqlite_ref):
+    model = sqlite_model(sqlite_ref)
     assert diff(model, model) == []
 
 
+@pytest.mark.no_eva_db
 def test_trigger_parser_reads_both_dialects():
     sqlite_sql = ("CREATE TRIGGER IF NOT EXISTS reviews_no_update BEFORE UPDATE OF tag, id ON reviews "
                   "WHEN OLD.tag IS NOT NEW.tag BEGIN SELECT RAISE(ABORT, 'reviews are append-only'); END")
     pg_sql = ("CREATE TRIGGER reviews_no_update BEFORE UPDATE OF id, tag ON eva.reviews FOR EACH ROW "
               "WHEN ((old.tag IS DISTINCT FROM new.tag)) EXECUTE FUNCTION eva.eva_refuse('reviews are append-only')")
     assert parse_trigger(sqlite_sql) == parse_trigger(pg_sql)
+    sqlite_sql = ("CREATE TRIGGER lessons_case_locked BEFORE UPDATE OF linked_case_id ON lessons "
+                  "WHEN OLD.status != 'proposed' BEGIN SELECT RAISE(ABORT, 'fixed'); END")
+    pg_sql = ("CREATE TRIGGER lessons_case_locked BEFORE UPDATE OF linked_case_id ON eva.lessons FOR EACH ROW "
+              "WHEN ((old.status <> 'proposed'::text)) EXECUTE FUNCTION eva.eva_refuse('fixed')")
+    assert parse_trigger(sqlite_sql) == parse_trigger(pg_sql)
+    assert _condition("old.status = 'approved'::text") != _condition("old.status = 'retired'")
 
 
 def _toy(**overrides):
@@ -294,6 +306,7 @@ def _toy(**overrides):
     return model
 
 
+@pytest.mark.no_eva_db
 def test_allowed_rules_explain_the_planned_type_changes_and_nothing_else():
     sqlite = _toy()
     postgres = _toy(id={"type": "bigint", "notnull": True, "default": "identity", "pk": True},
@@ -307,27 +320,23 @@ def test_allowed_rules_explain_the_planned_type_changes_and_nothing_else():
     assert [d["kind"] for d in unexplained(diff(sqlite, nullable))] == ["column.notnull"]
 
 
-# --- tests: Postgres side (skipped until prompt 4) ----------------------------------------------------------------
+# --- tests: Postgres side (postgres runs) ------------------------------------------------------------------------
 
 @pytest.fixture
-def pg_eva_model(request):
-    if not pg.schema_built():
-        pytest.skip(pg.SCHEMA_NOT_BUILT)
-    server = request.getfixturevalue("pg_server")
-    name, _ = server.clone(request.getfixturevalue("pg_template"))
-    try:
-        return pg_model(server.conninfo(name, "eva_migrator"))
-    finally:
-        server.drop(name)
+def pg_eva_model(pg_eva):
+    server, name = pg_eva
+    return pg_model(server.conninfo(name, "eva_migrator"))
 
 
-def test_parity(pg_eva_model):
-    differences = diff(sqlite_model(config.DB_PATH), pg_eva_model)
+@pytest.mark.no_eva_db
+def test_parity(pg_eva_model, sqlite_ref):
+    differences = diff(sqlite_model(sqlite_ref), pg_eva_model)
     assert unexplained(differences) == []
 
 
-def test_no_stale_allowed_differences(pg_eva_model):
-    assert unused_rules(diff(sqlite_model(config.DB_PATH), pg_eva_model)) == []
+@pytest.mark.no_eva_db
+def test_no_stale_allowed_differences(pg_eva_model, sqlite_ref):
+    assert unused_rules(diff(sqlite_model(sqlite_ref), pg_eva_model)) == []
 
 
 # --- the Postgres introspection itself, on a probe database (postgres runs, from prompt 2) -------------------------
@@ -380,3 +389,56 @@ def test_pg_introspection_on_a_probe(pg_server, tmp_path):
     assert postgres["triggers"] == sqlite["triggers"]
     kinds = sorted((d["kind"], d["table"], d["name"]) for d in unexplained(diff(sqlite, postgres)))
     assert kinds == []
+
+
+# --- text order and the category name key (DESIGN 2.7, 2.8) ------------------------------------------------------
+
+_WORDS = ["Ώρες", "ώρες", "Ωρες", "apple", "Apple", "_x", "Zeta", "ζήτα", "Ζήτα", "a_b", "aB", "ά", "α"]
+
+
+@pytest.mark.no_eva_db
+def test_text_order_sqlite_is_byte_order():
+    conn = sqlite3.connect(":memory:")
+    try:
+        conn.execute("CREATE TABLE t (x TEXT)")
+        conn.executemany("INSERT INTO t VALUES (?)", [(w,) for w in _WORDS])
+        got = [r[0] for r in conn.execute("SELECT x FROM t ORDER BY x")]
+    finally:
+        conn.close()
+    assert got == sorted(_WORDS, key=str.encode)
+
+
+@pytest.mark.no_eva_db
+def test_text_order(owner_conn):
+    """The Eva database's C collation sorts text like SQLite BINARY and Python byte order, Greek included."""
+    owner_conn.execute("CREATE TEMP TABLE t (x text)")
+    with owner_conn.cursor() as cur:
+        cur.executemany("INSERT INTO t VALUES (%s)", [(w,) for w in _WORDS])
+    got = [r[0] for r in owner_conn.execute("SELECT x FROM t ORDER BY x")]
+    assert got == sorted(_WORDS, key=str.encode)
+    assert "|".join(got) == "Apple|Zeta|_x|aB|a_b|apple|Ώρες|Ζήτα|Ωρες|ά|α|ζήτα|ώρες"  # measured 2026-12-11
+
+
+def category_key(name):
+    """C1's Python side (db.py adds it in prompt 5): the same fold as content_categories_name_key."""
+    return name.lower().replace("ς", "σ")
+
+
+@pytest.mark.no_eva_db
+def test_category_key_matches_sql(owner_conn):
+    words = ["Ώρες λειτουργίας", "ΏΡΕΣ ΛΕΙΤΟΥΡΓΊΑΣ", "ΣΟΦΟΣ", "σοφός", "Σίσυφος", "HOURS", "hours", "Straße",
+             "STRASSE", "Ärger", "ÄRGER", "Ωρες", "Ώρες", "ΆΆ", "Ǆemal", "ß"]
+    sql = "SELECT replace(lower(%s COLLATE \"und-x-icu\"), 'ς', 'σ')"
+    for word in words:
+        assert owner_conn.execute(sql, (word,)).fetchone()[0] == category_key(word), word
+    assert category_key("Ώρες λειτουργίας") == category_key("ΏΡΕΣ ΛΕΙΤΟΥΡΓΊΑΣ")
+    assert category_key("ΩΡΕΣ") != category_key("Ώρες")  # accents are not folded (O2: later)
+    assert category_key("Straße") != category_key("STRASSE")  # lower(), not casefold()
+
+
+@pytest.mark.no_eva_db
+def test_category_name_index_refuses_a_case_variant(owner_conn):
+    import psycopg
+    owner_conn.execute("INSERT INTO content_categories (name) VALUES (%s)", ("Ώρες λειτουργίας",))
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        owner_conn.execute("INSERT INTO content_categories (name) VALUES (%s)", ("ΏΡΕΣ ΛΕΙΤΟΥΡΓΊΑΣ",))

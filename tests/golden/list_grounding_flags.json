@@ -1,0 +1,38 @@
+{
+ "function": "list_grounding_flags",
+ "result": {
+  "all": [
+   {
+    "content": [
+     {
+      "signature": "sig-16",
+      "thinking": "Look up battery.",
+      "type": "thinking"
+     },
+     {
+      "id": "toolu_1",
+      "input": {
+       "plate": "TST-0001"
+      },
+      "name": "lookup_device",
+      "type": "tool_use"
+     },
+     {
+      "text": "Περίπου 6 χρόνια. [sources: r5]",
+      "type": "text"
+     }
+    ],
+    "content_json": "[{\"type\": \"thinking\", \"thinking\": \"Look up battery.\", \"signature\": \"sig-16\"}, {\"type\": \"tool_use\", \"id\": \"toolu_1\", \"name\": \"lookup_device\", \"input\": {\"plate\": \"TST-0001\"}}, {\"type\": \"text\", \"text\": \"\\u03a0\\u03b5\\u03c1\\u03af\\u03c0\\u03bf\\u03c5 6 \\u03c7\\u03c1\\u03cc\\u03bd\\u03b9\\u03b1. [sources: r5]\"}]",
+    "conversation_id": 1,
+    "created_at": "<now:ts>",
+    "grounding_flags": [
+     "6 χρόνια"
+    ],
+    "id": 2,
+    "language": "el",
+    "model": "claude-haiku-5-5"
+   }
+  ],
+  "limit0": []
+ }
+}

@@ -1,0 +1,66 @@
+{
+ "function": "add_review",
+ "result": {
+  "already": {
+   "message": "That review was already corrected.",
+   "raises": "ValueError"
+  },
+  "bad_intent": {
+   "message": "Unknown intent.",
+   "raises": "ValueError"
+  },
+  "bad_tag": {
+   "message": "Unknown tag or sample reason.",
+   "raises": "ValueError"
+  },
+  "history": [
+   {
+    "conversation_id": 2,
+    "created_at": "<now:ts.ms>",
+    "current": true,
+    "disposition": null,
+    "id": 1,
+    "intent": null,
+    "linked_case_id": null,
+    "linked_lesson_id": null,
+    "linked_revision_id": null,
+    "reviewer": "reviewer@example.com",
+    "sample_reason": "random",
+    "severity": null,
+    "supersedes": null,
+    "tag": "good",
+    "week": "2026-W49"
+   },
+   {
+    "conversation_id": 2,
+    "created_at": "<now:ts.ms>",
+    "current": true,
+    "disposition": "none",
+    "id": 4,
+    "intent": null,
+    "linked_case_id": null,
+    "linked_lesson_id": null,
+    "linked_revision_id": null,
+    "reviewer": "reviewer@example.com",
+    "sample_reason": "random",
+    "severity": "low",
+    "supersedes": null,
+    "tag": "tone",
+    "week": "2026-W50"
+   }
+  ],
+  "no_disposition": {
+   "message": "A reviewed failure needs a disposition and a severity.",
+   "raises": "ValueError"
+  },
+  "no_reviewer": {
+   "message": "A review needs a reviewer, a week and a conversation.",
+   "raises": "ValueError"
+  },
+  "ok": 4,
+  "wrong_chat": {
+   "message": "The superseded review is not on this conversation.",
+   "raises": "ValueError"
+  }
+ }
+}

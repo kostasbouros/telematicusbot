@@ -1,0 +1,66 @@
+{
+ "function": "publish",
+ "result": {
+  "id": 3,
+  "no_reason": {
+   "message": "Publishing needs a signed-in editor and a reason.",
+   "raises": "ValueError"
+  },
+  "publications": [
+   {
+    "actor": "boss@example.com",
+    "created_at": "<now:ts>",
+    "id": 3,
+    "items": 4,
+    "reason": "again"
+   },
+   {
+    "actor": "reviewer@example.com",
+    "created_at": "<now:ts>",
+    "id": 2,
+    "items": 4,
+    "reason": "Battery update"
+   },
+   {
+    "actor": "system",
+    "created_at": "<now:ts>",
+    "id": 1,
+    "items": 3,
+    "reason": "First-run defaults"
+   }
+  ],
+  "snapshot": [
+   3,
+   [
+    {
+     "body": "Ανοιχτά 9-5. Open 9-5.",
+     "category": "Ώρες λειτουργίας",
+     "item_id": 1,
+     "revision_id": 1,
+     "title": "Hours"
+    },
+    {
+     "body": "Install €89 [CONFIRM: finance]",
+     "category": "Prices",
+     "item_id": 2,
+     "revision_id": 2,
+     "title": "Install"
+    },
+    {
+     "body": "Removal €40.",
+     "category": "Prices",
+     "item_id": 3,
+     "revision_id": 3,
+     "title": "Removal"
+    },
+    {
+     "body": "Battery lasts 6 years.",
+     "category": "FAQ ✓",
+     "item_id": 4,
+     "revision_id": 5,
+     "title": "Battery"
+    }
+   ]
+  ]
+ }
+}

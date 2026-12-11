@@ -1,0 +1,101 @@
+{
+ "function": "admin_conversations",
+ "result": {
+  "limit1": [
+   6
+  ],
+  "rows": [
+   {
+    "client_ip": null,
+    "cost_usd": 0,
+    "created_at": "<now:ts>",
+    "deleted_at": null,
+    "ended_at": "<now:ts>",
+    "id": 6,
+    "knowledge_tokens": null,
+    "language": "el",
+    "messages": 1,
+    "models": [
+     ""
+    ],
+    "outcome": "abandoned",
+    "title": "Old chat",
+    "tokens": 0,
+    "user_agent": null
+   },
+   {
+    "client_ip": null,
+    "cost_usd": 0,
+    "created_at": "<now:ts>",
+    "deleted_at": null,
+    "ended_at": null,
+    "id": 5,
+    "knowledge_tokens": null,
+    "language": "de",
+    "messages": 1,
+    "models": [
+     ""
+    ],
+    "outcome": null,
+    "title": "Device linked",
+    "tokens": 0,
+    "user_agent": null
+   },
+   {
+    "client_ip": "203.0.113.7",
+    "cost_usd": 0,
+    "created_at": "<now:ts>",
+    "deleted_at": null,
+    "ended_at": null,
+    "id": 4,
+    "knowledge_tokens": null,
+    "language": "el",
+    "messages": 3,
+    "models": [
+     ""
+    ],
+    "outcome": null,
+    "title": "Handoff",
+    "tokens": 0,
+    "user_agent": "Mozilla/5.0 (synthetic)"
+   },
+   {
+    "client_ip": "203.0.113.8",
+    "cost_usd": 0.0005,
+    "created_at": "<now:ts>",
+    "deleted_at": null,
+    "ended_at": "<now:ts>",
+    "id": 2,
+    "knowledge_tokens": null,
+    "language": "en",
+    "messages": 2,
+    "models": [
+     "gemini-test"
+    ],
+    "outcome": "solved",
+    "title": "Login help",
+    "tokens": 1700,
+    "user_agent": "Firefox (synthetic)"
+   },
+   {
+    "client_ip": "203.0.113.7",
+    "cost_usd": 0.0431,
+    "created_at": "<now:ts>",
+    "deleted_at": null,
+    "ended_at": null,
+    "id": 1,
+    "knowledge_tokens": 1234,
+    "language": "el",
+    "messages": 4,
+    "models": [
+     "claude-haiku-5-5",
+     "claude-sonnet-5-5"
+    ],
+    "outcome": null,
+    "title": "Ερώτηση για μπαταρία",
+    "tokens": 6800,
+    "user_agent": "Mozilla/5.0 (synthetic)"
+   }
+  ]
+ }
+}

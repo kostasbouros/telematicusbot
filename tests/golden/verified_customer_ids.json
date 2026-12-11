@@ -1,0 +1,18 @@
+{
+ "function": "verified_customer_ids",
+ "result": {
+  "none": {
+   "__set__": []
+  },
+  "some": {
+   "__set__": [
+    "cust-1"
+   ]
+  },
+  "strings": {
+   "__set__": [
+    "cust-1"
+   ]
+  }
+ }
+}

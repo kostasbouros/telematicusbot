@@ -1,0 +1,28 @@
+{
+ "function": "propose_lesson",
+ "result": {
+  "id": 5,
+  "lesson": {
+   "activated_at": null,
+   "active": 1,
+   "approved_at": null,
+   "approved_by": null,
+   "created_at": "<now:ts>",
+   "expires_at": null,
+   "id": 5,
+   "linked_case_id": null,
+   "owner": "editor@example.com",
+   "promoted_revision_id": null,
+   "retired_at": null,
+   "retired_by": null,
+   "source_conversation_id": null,
+   "status": "proposed",
+   "text": "New one.",
+   "token_estimate": 7
+  },
+  "no_owner": {
+   "message": "Proposing a lesson needs a signed-in editor.",
+   "raises": "ValueError"
+  }
+ }
+}

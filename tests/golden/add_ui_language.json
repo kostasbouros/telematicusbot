@@ -1,0 +1,35 @@
+{
+ "function": "add_ui_language",
+ "result": {
+  "duplicate": {
+   "message": "The language “de” already exists.",
+   "raises": "ValueError"
+  },
+  "languages": [
+   {
+    "code": "el",
+    "enabled": 1,
+    "label": "Ελληνικά",
+    "name_en": "Greek"
+   },
+   {
+    "code": "en",
+    "enabled": 1,
+    "label": "English",
+    "name_en": "English"
+   },
+   {
+    "code": "de",
+    "enabled": 0,
+    "label": "Deutsch",
+    "name_en": "German"
+   },
+   {
+    "code": "fr",
+    "enabled": 0,
+    "label": "Français",
+    "name_en": "French"
+   }
+  ]
+ }
+}

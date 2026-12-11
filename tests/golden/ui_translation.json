@@ -1,0 +1,18 @@
+{
+ "function": "ui_translation",
+ "result": {
+  "missing": null,
+  "pending": {
+   "actor": "translator@example.com",
+   "created_at": "<now:ts>",
+   "id": 5,
+   "key": "greeting",
+   "lang": "de",
+   "reviewed_at": null,
+   "reviewed_by": null,
+   "source_id": 1,
+   "status": "pending",
+   "text": "Hallo"
+  }
+ }
+}

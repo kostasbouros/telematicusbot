@@ -1,0 +1,42 @@
+{
+ "function": "approve_lesson",
+ "result": {
+  "lesson": [
+   {
+    "activated_at": null,
+    "active": 1,
+    "approved_at": "<now:ts>",
+    "approved_by": "reviewer@example.com",
+    "created_at": "<now:ts>",
+    "expires_at": null,
+    "id": 1,
+    "linked_case_id": "case-9",
+    "owner": "author@example.com",
+    "promoted_revision_id": null,
+    "retired_at": null,
+    "retired_by": null,
+    "source_conversation_id": 1,
+    "status": "approved",
+    "text": "Say the request number.",
+    "token_estimate": 12
+   }
+  ],
+  "no_actor": {
+   "message": "Approving needs a signed-in editor.",
+   "raises": "ValueError"
+  },
+  "no_case": {
+   "message": "Link a regression case from the golden set before approving.",
+   "raises": "ValueError"
+  },
+  "ok": null,
+  "self": {
+   "message": "Someone other than the lesson's author must approve it.",
+   "raises": "ValueError"
+  },
+  "twice": {
+   "message": "Only a proposed lesson can be approved.",
+   "raises": "ValueError"
+  }
+ }
+}

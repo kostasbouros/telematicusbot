@@ -1,0 +1,11 @@
+{
+ "function": "put_eval_result",
+ "result": {
+  "1": [
+   1,
+   2.5,
+   null
+  ],
+  "2": "text"
+ }
+}

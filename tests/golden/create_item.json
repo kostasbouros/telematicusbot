@@ -1,0 +1,92 @@
+{
+ "function": "create_item",
+ "result": {
+  "bad_category": {
+   "message": null,
+   "raises": "IntegrityError"
+  },
+  "id": 6,
+  "items": [
+   {
+    "active": 1,
+    "author": "author@example.com",
+    "body": "Battery lasts 6 years.",
+    "category_id": 3,
+    "confidence": "verified",
+    "created_at": "<now:ts>",
+    "expires_at": "2090-01-01 00:00:00",
+    "id": 4,
+    "language": "both",
+    "position": 1,
+    "review_due": "2001-02-03 04:05:06",
+    "revision_id": 5,
+    "source_ref": "manual p.4",
+    "status": "approved",
+    "tags": "[]",
+    "title": "Battery",
+    "updated_at": "<now:ts>",
+    "verified_at": "<now:ts>",
+    "verified_by": "reviewer@example.com"
+   },
+   {
+    "active": 1,
+    "author": "author@example.com",
+    "body": "Not ready [CONFIRM]",
+    "category_id": 3,
+    "confidence": "unverified",
+    "created_at": "<now:ts>",
+    "expires_at": null,
+    "id": 5,
+    "language": "both",
+    "position": 2,
+    "review_due": null,
+    "revision_id": 6,
+    "source_ref": null,
+    "status": "draft",
+    "tags": "[]",
+    "title": "Draft only",
+    "updated_at": "<now:ts>",
+    "verified_at": null,
+    "verified_by": null
+   },
+   {
+    "active": 1,
+    "author": "author@example.com",
+    "body": "Body [CONFIRM: x]",
+    "category_id": 3,
+    "confidence": "unverified",
+    "created_at": "<now:ts>",
+    "expires_at": null,
+    "id": 6,
+    "language": "both",
+    "position": 3,
+    "review_due": null,
+    "revision_id": 7,
+    "source_ref": null,
+    "status": "draft",
+    "tags": "[]",
+    "title": "New",
+    "updated_at": "<now:ts>",
+    "verified_at": null,
+    "verified_by": null
+   }
+  ],
+  "revisions": [
+   {
+    "actor": "author@example.com",
+    "body": "Body [CONFIRM: x]",
+    "confidence": "unverified",
+    "created_at": "<now:ts>",
+    "expires_at": null,
+    "flags": "[\"f\"]",
+    "id": 7,
+    "item_id": 6,
+    "review_due": null,
+    "source_ref": null,
+    "status": "draft",
+    "verified_at": null,
+    "verified_by": null
+   }
+  ]
+ }
+}

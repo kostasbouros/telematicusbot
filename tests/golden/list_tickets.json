@@ -1,0 +1,102 @@
+{
+ "function": "list_tickets",
+ "result": {
+  "all": [
+   {
+    "contact_name": "Test Person",
+    "contact_phone": null,
+    "conversation_id": 4,
+    "created_at": "<now:ts>",
+    "id": 3,
+    "idempotency_key": "key-4",
+    "kind": "escalation",
+    "language": null,
+    "payload": null,
+    "plate": null,
+    "preferred_contact_time": null,
+    "reason": "",
+    "ref": "W3",
+    "request_type": null,
+    "summary": "Wants a person",
+    "urgency": "high"
+   },
+   {
+    "contact_name": null,
+    "contact_phone": "6900000001",
+    "conversation_id": 2,
+    "created_at": "<now:ts>",
+    "id": 2,
+    "idempotency_key": null,
+    "kind": "escalation",
+    "language": null,
+    "payload": null,
+    "plate": "tst 0001",
+    "preferred_contact_time": null,
+    "reason": "",
+    "ref": "W2",
+    "request_type": null,
+    "summary": "Login",
+    "urgency": "medium"
+   },
+   {
+    "contact_name": "Δοκιμή Πελάτης",
+    "contact_phone": "+30 6900 000001",
+    "conversation_id": 1,
+    "created_at": "<now:ts>",
+    "id": 1,
+    "idempotency_key": "key-1",
+    "kind": "request",
+    "language": "el",
+    "payload": "{\"x\": 1}",
+    "plate": "TST-0001",
+    "preferred_contact_time": null,
+    "reason": "battery",
+    "ref": "W1",
+    "request_type": null,
+    "summary": "Battery check",
+    "urgency": "low"
+   }
+  ],
+  "c1": [
+   {
+    "contact_name": "Δοκιμή Πελάτης",
+    "contact_phone": "+30 6900 000001",
+    "conversation_id": 1,
+    "created_at": "<now:ts>",
+    "id": 1,
+    "idempotency_key": "key-1",
+    "kind": "request",
+    "language": "el",
+    "payload": "{\"x\": 1}",
+    "plate": "TST-0001",
+    "preferred_contact_time": null,
+    "reason": "battery",
+    "ref": "W1",
+    "request_type": null,
+    "summary": "Battery check",
+    "urgency": "low"
+   }
+  ],
+  "limit1": [
+   {
+    "contact_name": "Test Person",
+    "contact_phone": null,
+    "conversation_id": 4,
+    "created_at": "<now:ts>",
+    "id": 3,
+    "idempotency_key": "key-4",
+    "kind": "escalation",
+    "language": null,
+    "payload": null,
+    "plate": null,
+    "preferred_contact_time": null,
+    "reason": "",
+    "ref": "W3",
+    "request_type": null,
+    "summary": "Wants a person",
+    "urgency": "high"
+   }
+  ],
+  "none": []
+ }
+}

@@ -1,0 +1,15 @@
+{
+ "function": "ui_text",
+ "result": {
+  "de": {},
+  "el": {
+   "bye": "Αντίο",
+   "greeting": "Γεια σας"
+  },
+  "en": {
+   "bye": "Goodbye",
+   "greeting": "Hello"
+  },
+  "zz": {}
+ }
+}

@@ -1,0 +1,65 @@
+{
+ "function": "create_ticket",
+ "result": {
+  "again": 4,
+  "bad_kind": 6,
+  "new": 4,
+  "no_key": 5,
+  "tickets": [
+   {
+    "contact_name": null,
+    "contact_phone": null,
+    "conversation_id": 2,
+    "created_at": "<now:ts>",
+    "id": 5,
+    "idempotency_key": null,
+    "kind": "escalation",
+    "language": null,
+    "payload": null,
+    "plate": null,
+    "preferred_contact_time": null,
+    "reason": "",
+    "ref": "T2",
+    "request_type": null,
+    "summary": "",
+    "urgency": "medium"
+   },
+   {
+    "contact_name": null,
+    "contact_phone": null,
+    "conversation_id": 2,
+    "created_at": "<now:ts>",
+    "id": 4,
+    "idempotency_key": "key-new",
+    "kind": "request",
+    "language": null,
+    "payload": null,
+    "plate": "TST-0002",
+    "preferred_contact_time": null,
+    "reason": "",
+    "ref": "T1",
+    "request_type": null,
+    "summary": "New",
+    "urgency": "medium"
+   },
+   {
+    "contact_name": null,
+    "contact_phone": "6900000001",
+    "conversation_id": 2,
+    "created_at": "<now:ts>",
+    "id": 2,
+    "idempotency_key": null,
+    "kind": "escalation",
+    "language": null,
+    "payload": null,
+    "plate": "tst 0001",
+    "preferred_contact_time": null,
+    "reason": "",
+    "ref": "W2",
+    "request_type": null,
+    "summary": "Login",
+    "urgency": "medium"
+   }
+  ]
+ }
+}

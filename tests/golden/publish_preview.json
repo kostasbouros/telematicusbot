@@ -1,0 +1,14 @@
+{
+ "function": "publish_preview",
+ "result": {
+  "after_approval": [
+   {
+    "approved_id": 6,
+    "category": "FAQ ✓",
+    "published_id": null,
+    "title": "Draft only"
+   }
+  ],
+  "before": []
+ }
+}

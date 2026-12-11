@@ -1,0 +1,83 @@
+{
+ "function": "ui_translation_rows",
+ "result": {
+  "de": [
+   {
+    "actor": null,
+    "english": "Goodbye",
+    "english_id": 6,
+    "key": "bye",
+    "latest": null,
+    "latest_id": null,
+    "live": null,
+    "note": "",
+    "outdated": false,
+    "status": "missing"
+   },
+   {
+    "actor": "translator@example.com",
+    "english": "Hello",
+    "english_id": 1,
+    "key": "greeting",
+    "latest": "Hallo",
+    "latest_id": 5,
+    "live": null,
+    "note": "",
+    "outdated": false,
+    "status": "pending"
+   }
+  ],
+  "el": [
+   {
+    "actor": "seed",
+    "english": "Goodbye",
+    "english_id": 6,
+    "key": "bye",
+    "latest": "Αντίο",
+    "latest_id": 4,
+    "live": "Αντίο",
+    "note": "",
+    "outdated": true,
+    "status": "approved"
+   },
+   {
+    "actor": "seed",
+    "english": "Hello",
+    "english_id": 1,
+    "key": "greeting",
+    "latest": "Γεια σας",
+    "latest_id": 2,
+    "live": "Γεια σας",
+    "note": "",
+    "outdated": false,
+    "status": "approved"
+   }
+  ],
+  "en": [
+   {
+    "actor": "admin@example.com",
+    "english": "Goodbye",
+    "english_id": 6,
+    "key": "bye",
+    "latest": "Goodbye",
+    "latest_id": 6,
+    "live": "Goodbye",
+    "note": "",
+    "outdated": false,
+    "status": "approved"
+   },
+   {
+    "actor": "seed",
+    "english": "Hello",
+    "english_id": 1,
+    "key": "greeting",
+    "latest": "Hello",
+    "latest_id": 1,
+    "live": "Hello",
+    "note": "",
+    "outdated": false,
+    "status": "approved"
+   }
+  ]
+ }
+}

@@ -1,0 +1,29 @@
+{
+ "function": "record_budget_alert",
+ "result": {
+  "alerts": [
+   {
+    "cap_usd": 10.0,
+    "created_at": "<now:ts.ms>",
+    "id": 3,
+    "level": "degraded",
+    "period": "2026-12",
+    "spend_usd": 10.5
+   },
+   {
+    "cap_usd": 10.0,
+    "created_at": "<now:ts.ms>",
+    "id": 1,
+    "level": "alert",
+    "period": "2026-12",
+    "spend_usd": 8.5
+   }
+  ],
+  "bad_level": {
+   "message": null,
+   "raises": "IntegrityError"
+  },
+  "dup": false,
+  "new": true
+ }
+}

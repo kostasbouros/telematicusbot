@@ -1,0 +1,7 @@
+{
+ "function": "count_feedback",
+ "result": {
+  "approved": 1,
+  "new": 1
+ }
+}

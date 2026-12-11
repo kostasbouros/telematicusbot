@@ -1,0 +1,60 @@
+{
+ "function": "usage_breakdown",
+ "result": [
+  {
+   "calls": 1,
+   "cost_usd": 0.0012,
+   "day": "<now:date>",
+   "fallback": 0,
+   "model": "claude-haiku-5-5",
+   "provider": "anthropic",
+   "purpose": "reply",
+   "reason": "tier 1: cheapest",
+   "status": "ok"
+  },
+  {
+   "calls": 1,
+   "cost_usd": 0.0001,
+   "day": "<now:date>",
+   "fallback": 0,
+   "model": "claude-haiku-5-5",
+   "provider": "anthropic",
+   "purpose": "screen",
+   "reason": "tier 1: cheapest",
+   "status": "ok"
+  },
+  {
+   "calls": 1,
+   "cost_usd": 0.0211,
+   "day": "<now:date>",
+   "fallback": 0,
+   "model": "claude-sonnet-5-5",
+   "provider": "anthropic",
+   "purpose": "reply",
+   "reason": "tier 1: cheapest",
+   "status": "error"
+  },
+  {
+   "calls": 1,
+   "cost_usd": 0.0207,
+   "day": "<now:date>",
+   "fallback": 1,
+   "model": "claude-sonnet-5-5",
+   "provider": "anthropic",
+   "purpose": "reply",
+   "reason": "tier 1: cheapest",
+   "status": "ok"
+  },
+  {
+   "calls": 1,
+   "cost_usd": 0.0005,
+   "day": "<now:date>",
+   "fallback": 0,
+   "model": "gemini-test",
+   "provider": "gemini",
+   "purpose": "reply",
+   "reason": "tier 1: cheapest",
+   "status": "ok"
+  }
+ ]
+}

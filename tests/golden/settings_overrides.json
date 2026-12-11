@@ -1,0 +1,6 @@
+{
+ "function": "settings_overrides",
+ "result": {
+  "DAILY_BUDGET_USD": "25"
+ }
+}

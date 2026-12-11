@@ -1,0 +1,8 @@
+{
+ "function": "ticket_by_key",
+ "result": {
+  "hit": 1,
+  "miss": null,
+  "other_chat": null
+ }
+}

@@ -1,0 +1,58 @@
+{
+ "function": "record_eval_run",
+ "result": {
+  "id": 2,
+  "runs": [
+   {
+    "answer_models": [
+     "claude-haiku-5-5"
+    ],
+    "blocked": [
+     "case-3"
+    ],
+    "cached": 3,
+    "case_count": 10,
+    "code_hash": "c1",
+    "cost_usd": 0.42,
+    "created_at": "<now:ts>",
+    "failed": 1,
+    "id": 2,
+    "judge_hash": "j1",
+    "judge_model": "claude-sonnet-5-5",
+    "lesson_count": 1,
+    "lesson_ids": null,
+    "passed": 8,
+    "price_version": "2026-12",
+    "prompt_hash": "p1",
+    "renderer_version": 4,
+    "unknown": 1
+   },
+   {
+    "answer_models": [
+     "claude-haiku-5-5"
+    ],
+    "blocked": [
+     "case-3"
+    ],
+    "cached": 3,
+    "case_count": 10,
+    "code_hash": "c1",
+    "cost_usd": 0.42,
+    "created_at": "<now:ts>",
+    "failed": 1,
+    "id": 1,
+    "judge_hash": "j1",
+    "judge_model": "claude-sonnet-5-5",
+    "lesson_count": 1,
+    "lesson_ids": [
+     2
+    ],
+    "passed": 8,
+    "price_version": "2026-12",
+    "prompt_hash": "p1",
+    "renderer_version": 4,
+    "unknown": 1
+   }
+  ]
+ }
+}

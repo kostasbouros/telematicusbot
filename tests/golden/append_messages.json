@@ -1,0 +1,211 @@
+{
+ "function": "append_messages",
+ "result": {
+  "empty": null,
+  "last": 16,
+  "messages": [
+   {
+    "content": "I cannot log in",
+    "hidden": false,
+    "id": 5,
+    "model": null,
+    "output_flags": null,
+    "role": "user",
+    "safety_category": null,
+    "staff": false,
+    "status": null
+   },
+   {
+    "content": [
+     {
+      "text": "Reset your password here.",
+      "type": "text"
+     }
+    ],
+    "hidden": false,
+    "id": 6,
+    "model": "gemini-test",
+    "output_flags": null,
+    "role": "assistant",
+    "safety_category": null,
+    "staff": false,
+    "status": null
+   },
+   {
+    "content": "again",
+    "hidden": false,
+    "id": 13,
+    "model": null,
+    "output_flags": null,
+    "role": "user",
+    "safety_category": null,
+    "staff": false,
+    "status": null
+   },
+   {
+    "content": [
+     {
+      "signature": "sig-1",
+      "thinking": "t",
+      "type": "thinking"
+     },
+     {
+      "text": "ok",
+      "type": "text"
+     }
+    ],
+    "hidden": false,
+    "id": 14,
+    "model": "claude-haiku-5-5",
+    "output_flags": null,
+    "role": "assistant",
+    "safety_category": "c1",
+    "staff": false,
+    "status": null
+   },
+   {
+    "content": [
+     {
+      "text": "blocks",
+      "type": "text"
+     }
+    ],
+    "hidden": false,
+    "id": 15,
+    "model": null,
+    "output_flags": null,
+    "role": "user",
+    "safety_category": null,
+    "staff": false,
+    "status": null
+   },
+   {
+    "content": [
+     {
+      "text": "end",
+      "type": "text"
+     }
+    ],
+    "hidden": false,
+    "id": 16,
+    "model": "claude-haiku-5-5",
+    "output_flags": null,
+    "role": "assistant",
+    "safety_category": "c1",
+    "staff": false,
+    "status": "partial"
+   }
+  ],
+  "timeline": [
+   {
+    "content": "I cannot log in",
+    "content_json": "\"I cannot log in\"",
+    "cost_usd": 0,
+    "created_at": "<now:ts>",
+    "estimated": null,
+    "hidden": false,
+    "id": 5,
+    "model": null,
+    "reason": null,
+    "role": "user",
+    "staff_actor": null,
+    "tokens": 0
+   },
+   {
+    "content": [
+     {
+      "text": "Reset your password here.",
+      "type": "text"
+     }
+    ],
+    "content_json": "[{\"type\": \"text\", \"text\": \"Reset your password here.\"}]",
+    "cost_usd": 0.0005,
+    "created_at": "<now:ts>",
+    "estimated": 0,
+    "hidden": false,
+    "id": 6,
+    "model": "gemini-test",
+    "reason": "tier 1: cheapest",
+    "role": "assistant",
+    "staff_actor": null,
+    "tokens": 1700
+   },
+   {
+    "content": "again",
+    "content_json": "\"again\"",
+    "cost_usd": 0,
+    "created_at": "<now:ts>",
+    "estimated": null,
+    "hidden": false,
+    "id": 13,
+    "model": null,
+    "reason": null,
+    "role": "user",
+    "staff_actor": null,
+    "tokens": 0
+   },
+   {
+    "content": [
+     {
+      "signature": "sig-1",
+      "thinking": "t",
+      "type": "thinking"
+     },
+     {
+      "text": "ok",
+      "type": "text"
+     }
+    ],
+    "content_json": "[{\"type\": \"thinking\", \"thinking\": \"t\", \"signature\": \"sig-1\"}, {\"type\": \"text\", \"text\": \"ok\"}]",
+    "cost_usd": 0,
+    "created_at": "<now:ts>",
+    "estimated": null,
+    "hidden": false,
+    "id": 14,
+    "model": "claude-haiku-5-5",
+    "reason": null,
+    "role": "assistant",
+    "staff_actor": null,
+    "tokens": 0
+   },
+   {
+    "content": [
+     {
+      "text": "blocks",
+      "type": "text"
+     }
+    ],
+    "content_json": "[{\"type\": \"text\", \"text\": \"blocks\"}]",
+    "cost_usd": 0,
+    "created_at": "<now:ts>",
+    "estimated": null,
+    "hidden": false,
+    "id": 15,
+    "model": null,
+    "reason": null,
+    "role": "user",
+    "staff_actor": null,
+    "tokens": 0
+   },
+   {
+    "content": [
+     {
+      "text": "end",
+      "type": "text"
+     }
+    ],
+    "content_json": "[{\"type\": \"text\", \"text\": \"end\"}]",
+    "cost_usd": 0,
+    "created_at": "<now:ts>",
+    "estimated": null,
+    "hidden": false,
+    "id": 16,
+    "model": "claude-haiku-5-5",
+    "reason": null,
+    "role": "assistant",
+    "staff_actor": null,
+    "tokens": 0
+   }
+  ]
+ }
+}

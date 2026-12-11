@@ -1,0 +1,7 @@
+{
+ "function": "reset_bucket",
+ "result": {
+  "after": true,
+  "before": false
+ }
+}

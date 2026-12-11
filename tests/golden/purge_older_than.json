@@ -1,0 +1,13 @@
+{
+ "function": "purge_older_than",
+ "result": {
+  "again": 0,
+  "left": [
+   5,
+   4,
+   2,
+   1
+  ],
+  "purged": 1
+ }
+}

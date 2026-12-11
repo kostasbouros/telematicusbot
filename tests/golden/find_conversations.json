@@ -1,0 +1,30 @@
+{
+ "function": "find_conversations",
+ "result": {
+  "by_id": [
+   1
+  ],
+  "by_missing_id": [],
+  "customer": [
+   1
+  ],
+  "empty": [],
+  "name_accents": [
+   1
+  ],
+  "other_customer": [],
+  "phone": [
+   2,
+   1
+  ],
+  "phone_short": [
+   2,
+   1
+  ],
+  "plate_spaced": [
+   2,
+   1
+  ],
+  "too_short": []
+ }
+}

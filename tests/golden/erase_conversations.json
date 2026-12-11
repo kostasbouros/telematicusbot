@@ -1,0 +1,158 @@
+{
+ "function": "erase_conversations",
+ "result": {
+  "counts": {
+   "conversations": 1,
+   "feedback": 1,
+   "handoff_tickets": 1,
+   "messages": 4,
+   "ratings": 1
+  },
+  "erasures": [
+   {
+    "actor": "dpo@example.com",
+    "conversation_ids": "[1, 999]",
+    "created_at": "<now:ts.ms>",
+    "id": 2,
+    "row_counts": "{\"conversations\": 1, \"messages\": 4, \"handoff_tickets\": 1, \"ratings\": 1, \"feedback\": 1}"
+   },
+   {
+    "actor": "dpo@example.com",
+    "conversation_ids": "[3]",
+    "created_at": "<now:ts.ms>",
+    "id": 1,
+    "row_counts": "{\"conversations\": 1, \"messages\": 1, \"handoff_tickets\": 0, \"ratings\": 0, \"feedback\": 0}"
+   }
+  ],
+  "lessons": [
+   {
+    "activated_at": null,
+    "active": 1,
+    "approved_at": null,
+    "approved_by": null,
+    "created_at": "<now:ts>",
+    "expires_at": null,
+    "id": 4,
+    "linked_case_id": null,
+    "owner": "author@example.com",
+    "promoted_revision_id": null,
+    "retired_at": "<now:ts>",
+    "retired_by": "reviewer@example.com",
+    "source_conversation_id": null,
+    "status": "retired",
+    "text": "Old advice.",
+    "token_estimate": 5
+   },
+   {
+    "activated_at": null,
+    "active": 1,
+    "approved_at": "<now:ts>",
+    "approved_by": "reviewer@example.com",
+    "created_at": "<now:ts>",
+    "expires_at": null,
+    "id": 3,
+    "linked_case_id": "8",
+    "owner": "author@example.com",
+    "promoted_revision_id": null,
+    "retired_at": null,
+    "retired_by": null,
+    "source_conversation_id": null,
+    "status": "approved",
+    "text": "Offer a person when unsure.",
+    "token_estimate": 30
+   },
+   {
+    "activated_at": "2001-01-01 00:00:00",
+    "active": 1,
+    "approved_at": "<now:ts>",
+    "approved_by": "reviewer@example.com",
+    "created_at": "<now:ts>",
+    "expires_at": "2001-04-01 00:00:00",
+    "id": 2,
+    "linked_case_id": "case-7",
+    "owner": "author@example.com",
+    "promoted_revision_id": null,
+    "retired_at": null,
+    "retired_by": null,
+    "source_conversation_id": null,
+    "status": "active",
+    "text": "Answer in the customer's language.",
+    "token_estimate": 20
+   },
+   {
+    "activated_at": null,
+    "active": 1,
+    "approved_at": null,
+    "approved_by": null,
+    "created_at": "<now:ts>",
+    "expires_at": null,
+    "id": 1,
+    "linked_case_id": null,
+    "owner": "author@example.com",
+    "promoted_revision_id": null,
+    "retired_at": null,
+    "retired_by": null,
+    "source_conversation_id": null,
+    "status": "proposed",
+    "text": "Say the request number.",
+    "token_estimate": 12
+   }
+  ],
+  "tickets": [
+   {
+    "contact_name": "Test Person",
+    "contact_phone": null,
+    "conversation_id": 4,
+    "created_at": "<now:ts>",
+    "id": 3,
+    "idempotency_key": "key-4",
+    "kind": "escalation",
+    "language": null,
+    "payload": null,
+    "plate": null,
+    "preferred_contact_time": null,
+    "reason": "",
+    "ref": "W3",
+    "request_type": null,
+    "summary": "Wants a person",
+    "urgency": "high"
+   },
+   {
+    "contact_name": null,
+    "contact_phone": "6900000001",
+    "conversation_id": 2,
+    "created_at": "<now:ts>",
+    "id": 2,
+    "idempotency_key": null,
+    "kind": "escalation",
+    "language": null,
+    "payload": null,
+    "plate": "tst 0001",
+    "preferred_contact_time": null,
+    "reason": "",
+    "ref": "W2",
+    "request_type": null,
+    "summary": "Login",
+    "urgency": "medium"
+   }
+  ],
+  "tool_audit": [
+   {
+    "args_hash": "argshash-1",
+    "conversation_id": null,
+    "created_at": "<now:ts.ms>",
+    "id": 1,
+    "model": "claude-haiku-5-5",
+    "status": "ok",
+    "tool": "lookup_device"
+   }
+  ],
+  "usage_conversation_ids": [
+   null,
+   null,
+   null,
+   null,
+   2
+  ]
+ }
+}

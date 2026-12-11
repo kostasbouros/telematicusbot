@@ -1,0 +1,8 @@
+{
+ "function": "resumable_conversation",
+ "result": {
+  "open": 1,
+  "unknown": null,
+  "zero_window": null
+ }
+}

@@ -1,0 +1,49 @@
+{
+ "function": "update_category",
+ "result": {
+  "archive_with_items": {
+   "message": "Archive or move the category's items first.",
+   "raises": "ValueError"
+  },
+  "duplicate": {
+   "message": "A category with that name already exists.",
+   "raises": "ValueError"
+  },
+  "list": [
+   {
+    "active": 1,
+    "active_items": 1,
+    "created_at": "<now:ts>",
+    "id": 1,
+    "name": "Ώρες λειτουργίας",
+    "position": 1
+   },
+   {
+    "active": 1,
+    "active_items": 2,
+    "created_at": "<now:ts>",
+    "id": 2,
+    "name": "Prices",
+    "position": 2
+   },
+   {
+    "active": 1,
+    "active_items": 2,
+    "created_at": "<now:ts>",
+    "id": 3,
+    "name": "FAQ 2",
+    "position": 7
+   },
+   {
+    "active": 1,
+    "active_items": 0,
+    "created_at": "<now:ts>",
+    "id": 4,
+    "name": "Archive me",
+    "position": 9
+   }
+  ],
+  "rename": null,
+  "restore": null
+ }
+}

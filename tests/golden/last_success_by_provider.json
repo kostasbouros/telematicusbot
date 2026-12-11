@@ -1,0 +1,7 @@
+{
+ "function": "last_success_by_provider",
+ "result": {
+  "anthropic": "<now:ts.ms>",
+  "gemini": "<now:ts.ms>"
+ }
+}

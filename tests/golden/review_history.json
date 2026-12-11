@@ -1,0 +1,42 @@
+{
+ "function": "review_history",
+ "result": {
+  "c1": [
+   {
+    "conversation_id": 1,
+    "created_at": "<now:ts.ms>",
+    "current": false,
+    "disposition": "lesson",
+    "id": 2,
+    "intent": "battery",
+    "linked_case_id": null,
+    "linked_lesson_id": 2,
+    "linked_revision_id": null,
+    "reviewer": "reviewer@example.com",
+    "sample_reason": "thumbs_down",
+    "severity": "high",
+    "supersedes": null,
+    "tag": "wrong_answer",
+    "week": "2026-W49"
+   },
+   {
+    "conversation_id": 1,
+    "created_at": "<now:ts.ms>",
+    "current": true,
+    "disposition": null,
+    "id": 3,
+    "intent": null,
+    "linked_case_id": null,
+    "linked_lesson_id": null,
+    "linked_revision_id": null,
+    "reviewer": "author@example.com",
+    "sample_reason": "thumbs_down",
+    "severity": null,
+    "supersedes": 2,
+    "tag": "rating_noise",
+    "week": "2026-W50"
+   }
+  ],
+  "none": []
+ }
+}

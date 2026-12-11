@@ -1,0 +1,10 @@
+{
+ "function": "lessons_by_ids",
+ "result": {
+  "empty": [],
+  "ordered": [
+   "Old advice.",
+   "Answer in the customer's language."
+  ]
+ }
+}

@@ -1,0 +1,30 @@
+{
+ "function": "expiry_queue",
+ "result": {
+  "2000": [],
+  "2050": [
+   {
+    "category": "FAQ ✓",
+    "expires_at": "2090-01-01 00:00:00",
+    "item_id": 4,
+    "review_due": "2001-02-03 04:05:06",
+    "revision_id": 5,
+    "title": "Battery",
+    "verified_at": "<now:ts>",
+    "verified_by": "reviewer@example.com"
+   }
+  ],
+  "2089_warn_400": [
+   {
+    "category": "FAQ ✓",
+    "expires_at": "2090-01-01 00:00:00",
+    "item_id": 4,
+    "review_due": "2001-02-03 04:05:06",
+    "revision_id": 5,
+    "title": "Battery",
+    "verified_at": "<now:ts>",
+    "verified_by": "reviewer@example.com"
+   }
+  ]
+ }
+}

@@ -1,0 +1,76 @@
+{
+ "function": "init_db",
+ "result": {
+  "categories": [
+   "Ώρες λειτουργίας",
+   "Prices",
+   "FAQ ✓",
+   "Archive me"
+  ],
+  "conversations": [
+   {
+    "client_ip": null,
+    "content_revision_ids": "[]",
+    "created_at": "<now:ts>",
+    "deleted_at": null,
+    "device_hash": null,
+    "disclosure_shown_at": null,
+    "ended_at": "<now:ts>",
+    "handoff_reason": null,
+    "id": 6,
+    "knowledge_tokens": null,
+    "language": "el",
+    "lesson_ids": "[]",
+    "outcome": "abandoned",
+    "publication_id": null,
+    "resume_hash": null,
+    "seed_renderer_version": 1,
+    "title": "Old chat",
+    "user_agent": null,
+    "verified_customer_id": null
+   },
+   {
+    "client_ip": null,
+    "content_revision_ids": "[]",
+    "created_at": "<now:ts>",
+    "deleted_at": null,
+    "device_hash": "device-hash-1",
+    "disclosure_shown_at": null,
+    "ended_at": null,
+    "handoff_reason": null,
+    "id": 5,
+    "knowledge_tokens": null,
+    "language": "de",
+    "lesson_ids": "[]",
+    "outcome": null,
+    "publication_id": null,
+    "resume_hash": null,
+    "seed_renderer_version": 1,
+    "title": "Device linked",
+    "user_agent": null,
+    "verified_customer_id": null
+   },
+   {
+    "client_ip": "203.0.113.7",
+    "content_revision_ids": "[]",
+    "created_at": "<now:ts>",
+    "deleted_at": null,
+    "device_hash": null,
+    "disclosure_shown_at": null,
+    "ended_at": null,
+    "handoff_reason": "model_escalation",
+    "id": 4,
+    "knowledge_tokens": null,
+    "language": "el",
+    "lesson_ids": "[]",
+    "outcome": null,
+    "publication_id": null,
+    "resume_hash": null,
+    "seed_renderer_version": 1,
+    "title": "Handoff",
+    "user_agent": "Mozilla/5.0 (synthetic)",
+    "verified_customer_id": null
+   }
+  ]
+ }
+}

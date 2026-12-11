@@ -1,0 +1,33 @@
+{
+ "function": "link_lesson_case",
+ "result": {
+  "lesson": [
+   {
+    "activated_at": null,
+    "active": 1,
+    "approved_at": null,
+    "approved_by": null,
+    "created_at": "<now:ts>",
+    "expires_at": null,
+    "id": 1,
+    "linked_case_id": "42",
+    "owner": "author@example.com",
+    "promoted_revision_id": null,
+    "retired_at": null,
+    "retired_by": null,
+    "source_conversation_id": 1,
+    "status": "proposed",
+    "text": "Say the request number.",
+    "token_estimate": 12
+   }
+  ],
+  "missing": {
+   "message": "No lesson 999.",
+   "raises": "ValueError"
+  },
+  "not_proposed": {
+   "message": "The regression case can only change while the lesson is proposed.",
+   "raises": "ValueError"
+  }
+ }
+}

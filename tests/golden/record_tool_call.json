@@ -1,0 +1,23 @@
+{
+ "function": "record_tool_call",
+ "result": [
+  {
+   "args_hash": "argshash-1",
+   "conversation_id": 1,
+   "created_at": "<now:ts.ms>",
+   "id": 1,
+   "model": "claude-haiku-5-5",
+   "status": "ok",
+   "tool": "lookup_device"
+  },
+  {
+   "args_hash": "h",
+   "conversation_id": null,
+   "created_at": "<now:ts.ms>",
+   "id": 2,
+   "model": null,
+   "status": "error",
+   "tool": "lookup_device"
+  }
+ ]
+}

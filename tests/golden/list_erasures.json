@@ -1,0 +1,15 @@
+{
+ "function": "list_erasures",
+ "result": {
+  "all": [
+   {
+    "actor": "dpo@example.com",
+    "conversation_ids": "[3]",
+    "created_at": "<now:ts.ms>",
+    "id": 1,
+    "row_counts": "{\"conversations\": 1, \"messages\": 1, \"handoff_tickets\": 0, \"ratings\": 0, \"feedback\": 0}"
+   }
+  ],
+  "limit0": []
+ }
+}

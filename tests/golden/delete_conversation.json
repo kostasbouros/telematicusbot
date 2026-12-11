@@ -1,0 +1,32 @@
+{
+ "function": "delete_conversation",
+ "result": {
+  "listed": [
+   6,
+   5,
+   4,
+   1
+  ],
+  "row": {
+   "client_ip": "203.0.113.8",
+   "content_revision_ids": [],
+   "created_at": "<now:ts>",
+   "deleted_at": "<now:ts>",
+   "device_hash": null,
+   "disclosure_shown_at": null,
+   "ended_at": "<now:ts>",
+   "handoff_reason": null,
+   "id": 2,
+   "knowledge_tokens": null,
+   "language": "en",
+   "lesson_ids": [],
+   "outcome": "solved",
+   "publication_id": null,
+   "resume_hash": null,
+   "seed_renderer_version": 1,
+   "title": "Login help",
+   "user_agent": "Firefox (synthetic)",
+   "verified_customer_id": null
+  }
+ }
+}

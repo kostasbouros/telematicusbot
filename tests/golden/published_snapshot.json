@@ -1,0 +1,97 @@
+{
+ "function": "published_snapshot",
+ "result": {
+  "after_expiry": [
+   2,
+   [
+    {
+     "body": "Ανοιχτά 9-5. Open 9-5.",
+     "category": "Ώρες λειτουργίας",
+     "item_id": 1,
+     "revision_id": 1,
+     "title": "Hours"
+    },
+    {
+     "body": "Install €89 [CONFIRM: finance]",
+     "category": "Prices",
+     "item_id": 2,
+     "revision_id": 2,
+     "title": "Install"
+    },
+    {
+     "body": "Removal €40.",
+     "category": "Prices",
+     "item_id": 3,
+     "revision_id": 3,
+     "title": "Removal"
+    }
+   ]
+  ],
+  "default_now": [
+   2,
+   [
+    {
+     "body": "Ανοιχτά 9-5. Open 9-5.",
+     "category": "Ώρες λειτουργίας",
+     "item_id": 1,
+     "revision_id": 1,
+     "title": "Hours"
+    },
+    {
+     "body": "Install €89 [CONFIRM: finance]",
+     "category": "Prices",
+     "item_id": 2,
+     "revision_id": 2,
+     "title": "Install"
+    },
+    {
+     "body": "Removal €40.",
+     "category": "Prices",
+     "item_id": 3,
+     "revision_id": 3,
+     "title": "Removal"
+    },
+    {
+     "body": "Battery lasts 6 years.",
+     "category": "FAQ ✓",
+     "item_id": 4,
+     "revision_id": 5,
+     "title": "Battery"
+    }
+   ]
+  ],
+  "now_2050": [
+   2,
+   [
+    {
+     "body": "Ανοιχτά 9-5. Open 9-5.",
+     "category": "Ώρες λειτουργίας",
+     "item_id": 1,
+     "revision_id": 1,
+     "title": "Hours"
+    },
+    {
+     "body": "Install €89 [CONFIRM: finance]",
+     "category": "Prices",
+     "item_id": 2,
+     "revision_id": 2,
+     "title": "Install"
+    },
+    {
+     "body": "Removal €40.",
+     "category": "Prices",
+     "item_id": 3,
+     "revision_id": 3,
+     "title": "Removal"
+    },
+    {
+     "body": "Battery lasts 6 years.",
+     "category": "FAQ ✓",
+     "item_id": 4,
+     "revision_id": 5,
+     "title": "Battery"
+    }
+   ]
+  ]
+ }
+}

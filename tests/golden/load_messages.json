@@ -1,0 +1,135 @@
+{
+ "function": "load_messages",
+ "result": {
+  "c1": [
+   {
+    "content": "Πόσο κρατάει η μπαταρία; 🔋",
+    "hidden": false,
+    "id": 1,
+    "model": null,
+    "output_flags": null,
+    "role": "user",
+    "safety_category": null,
+    "staff": false,
+    "status": null
+   },
+   {
+    "content": [
+     {
+      "signature": "sig-16",
+      "thinking": "Look up battery.",
+      "type": "thinking"
+     },
+     {
+      "id": "toolu_1",
+      "input": {
+       "plate": "TST-0001"
+      },
+      "name": "lookup_device",
+      "type": "tool_use"
+     },
+     {
+      "text": "Περίπου 6 χρόνια. [sources: r5]",
+      "type": "text"
+     }
+    ],
+    "hidden": false,
+    "id": 2,
+    "model": "claude-haiku-5-5",
+    "output_flags": null,
+    "role": "assistant",
+    "safety_category": null,
+    "staff": false,
+    "status": null
+   },
+   {
+    "content": "Και η εγκατάσταση;",
+    "hidden": false,
+    "id": 3,
+    "model": null,
+    "output_flags": null,
+    "role": "user",
+    "safety_category": null,
+    "staff": false,
+    "status": null
+   },
+   {
+    "content": [
+     {
+      "text": "€89, θα επιβεβαιωθεί.",
+      "type": "text"
+     }
+    ],
+    "hidden": false,
+    "id": 4,
+    "model": "claude-sonnet-5-5",
+    "output_flags": [
+     "price"
+    ],
+    "role": "assistant",
+    "safety_category": null,
+    "staff": false,
+    "status": "partial"
+   }
+  ],
+  "c4": [
+   {
+    "content": "Θέλω άνθρωπο",
+    "hidden": false,
+    "id": 8,
+    "model": null,
+    "output_flags": null,
+    "role": "user",
+    "safety_category": null,
+    "staff": false,
+    "status": null
+   },
+   {
+    "content": [
+     {
+      "text": "Σας συνδέω.",
+      "type": "text"
+     }
+    ],
+    "hidden": false,
+    "id": 9,
+    "model": "claude-haiku-5-5",
+    "output_flags": null,
+    "role": "assistant",
+    "safety_category": null,
+    "staff": false,
+    "status": null
+   },
+   {
+    "content": [
+     {
+      "text": "Γεια σας, είμαι ο υπάλληλος.",
+      "type": "text"
+     }
+    ],
+    "hidden": false,
+    "id": 10,
+    "model": null,
+    "output_flags": null,
+    "role": "assistant",
+    "safety_category": null,
+    "staff": true,
+    "status": null
+   }
+  ],
+  "c5": [
+   {
+    "content": "again",
+    "hidden": true,
+    "id": 11,
+    "model": null,
+    "output_flags": null,
+    "role": "user",
+    "safety_category": null,
+    "staff": false,
+    "status": null
+   }
+  ],
+  "missing": []
+ }
+}

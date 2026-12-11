@@ -1,0 +1,24 @@
+{
+ "function": "set_ui_translation_status",
+ "result": {
+  "approved_is_final": {
+   "message": "an approved translation is final",
+   "raises": "IntegrityError"
+  },
+  "de": {
+   "greeting": "Hallo"
+  },
+  "row": {
+   "actor": "translator@example.com",
+   "created_at": "<now:ts>",
+   "id": 5,
+   "key": "greeting",
+   "lang": "de",
+   "reviewed_at": "<now:ts>",
+   "reviewed_by": "admin@example.com",
+   "source_id": 1,
+   "status": "approved",
+   "text": "Hallo"
+  }
+ }
+}

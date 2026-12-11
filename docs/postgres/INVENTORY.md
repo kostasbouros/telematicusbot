@@ -979,7 +979,46 @@ one screening plus 1.15 reply usage rows per turn; tickets 5%, ratings 10%, repl
 changes. Sizes: this SQLite has no `dbstat`, so "payload" is the summed byte length of every stored value (8 bytes
 per number); the file size includes indexes and page overhead.
 
-<!-- INSERT:profile -->
+Measured build time and file size per scale (Windows 11 laptop SSD, one write transaction per db call, so the build time reflects the API, not bulk loading):
+
+| scale | messages | build seconds | SQLite file MB | bytes of file per message |
+|---|---|---|---|---|
+| small | 1,004 | 3 | 3.2 | 3,182 |
+| 100k | 100,206 | 335 | 270.3 | 2,698 |
+| 1m | 1,002,017 | 2,850 | 2,711.9 | 2,706 |
+
+| table | small rows | small payload MB | 100k rows | 100k payload MB | 1m rows | 1m payload MB |
+|---|---|---|---|---|---|---|
+| budget_alerts | 0 | 0.0 | 0 | 0.0 | 0 | 0.0 |
+| content_categories | 7 | 0.0 | 7 | 0.0 | 7 | 0.0 |
+| content_items | 23 | 0.0 | 23 | 0.0 | 23 | 0.0 |
+| content_publication_items | 23 | 0.0 | 23 | 0.0 | 23 | 0.0 |
+| content_publications | 1 | 0.0 | 1 | 0.0 | 1 | 0.0 |
+| content_revisions | 23 | 0.2 | 23 | 0.2 | 23 | 0.2 |
+| conversation_scores | 19 | 0.0 | 1,998 | 0.1 | 20,313 | 1.5 |
+| conversations | 100 | 0.0 | 10,000 | 3.1 | 100,000 | 30.7 |
+| erasure_log | 0 | 0.0 | 0 | 0.0 | 0 | 0.0 |
+| eval_cache | 0 | 0.0 | 0 | 0.0 | 0 | 0.0 |
+| eval_runs | 0 | 0.0 | 0 | 0.0 | 0 | 0.0 |
+| feedback | 3 | 0.0 | 318 | 0.0 | 3,038 | 0.2 |
+| handoff_tickets | 7 | 0.0 | 509 | 0.1 | 5,038 | 1.0 |
+| health_check | 0 | 0.0 | 0 | 0.0 | 0 | 0.0 |
+| lessons | 20 | 0.0 | 20 | 0.0 | 20 | 0.0 |
+| messages | 1,004 | 2.0 | 100,206 | 198.5 | 1,002,017 | 1,984.2 |
+| rate_buckets | 0 | 0.0 | 0 | 0.0 | 0 | 0.0 |
+| ratings | 16 | 0.0 | 1,047 | 0.1 | 9,937 | 0.9 |
+| reviews | 2 | 0.0 | 111 | 0.0 | 981 | 0.1 |
+| settings_revisions | 50 | 0.0 | 50 | 0.0 | 50 | 0.0 |
+| settings_values | 10 | 0.0 | 10 | 0.0 | 10 | 0.0 |
+| staff_activity | 0 | 0.0 | 0 | 0.0 | 0 | 0.0 |
+| takeover_events | 12 | 0.0 | 618 | 0.0 | 6,051 | 0.4 |
+| tool_audit | 104 | 0.0 | 9,924 | 0.8 | 99,862 | 7.8 |
+| ui_languages | 2 | 0.0 | 2 | 0.0 | 2 | 0.0 |
+| ui_strings | 73 | 0.0 | 73 | 0.0 | 73 | 0.0 |
+| ui_translations | 146 | 0.0 | 146 | 0.0 | 146 | 0.0 |
+| usage_log | 1,074 | 0.2 | 107,656 | 18.7 | 1,075,105 | 188.4 |
+
+Takeaway: about 2.7 KB of SQLite file per message, linear from 100k to 1M. `messages` is 92% of the payload (content_json, thinking blocks included) and `usage_log` 9%; everything else is small. At 1M messages a Postgres database is a few GB, well within one Cloud SQL instance. The 1M build took 47.5 min through the public API (one transaction per call); prompt 8's ETL must use batched loads to meet D5.
 
 ## 7. Characterisation tests (the contract)
 

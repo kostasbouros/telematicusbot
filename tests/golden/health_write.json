@@ -1,0 +1,7 @@
+{
+ "function": "health_write",
+ "result": [
+  true,
+  true
+ ]
+}

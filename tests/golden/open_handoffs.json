@@ -1,0 +1,39 @@
+{
+ "function": "open_handoffs",
+ "result": {
+  "now": [
+   {
+    "conversation_id": 4,
+    "holder": "agent@example.com",
+    "language": "el",
+    "reason": "model_escalation",
+    "ref": "W3",
+    "since": "<now:ts>",
+    "ticket": 3,
+    "urgency": "high"
+   }
+  ],
+  "with_c1": [
+   {
+    "conversation_id": 1,
+    "holder": null,
+    "language": "el",
+    "reason": "keyword",
+    "ref": "W1",
+    "since": "<now:ts>",
+    "ticket": 1,
+    "urgency": "urgent"
+   },
+   {
+    "conversation_id": 4,
+    "holder": "agent@example.com",
+    "language": "el",
+    "reason": "model_escalation",
+    "ref": "W3",
+    "since": "<now:ts>",
+    "ticket": 3,
+    "urgency": "high"
+   }
+  ]
+ }
+}

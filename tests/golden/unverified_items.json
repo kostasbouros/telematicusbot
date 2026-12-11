@@ -1,0 +1,21 @@
+{
+ "function": "unverified_items",
+ "result": [
+  {
+   "category": "Prices",
+   "item_id": 2,
+   "revision_id": 2,
+   "status": "approved",
+   "title": "Install",
+   "verified_by": null
+  },
+  {
+   "category": "FAQ ✓",
+   "item_id": 5,
+   "revision_id": 6,
+   "status": "draft",
+   "title": "Draft only",
+   "verified_by": null
+  }
+ ]
+}

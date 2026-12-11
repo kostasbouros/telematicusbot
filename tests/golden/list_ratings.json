@@ -1,0 +1,14 @@
+{
+ "function": "list_ratings",
+ "result": {
+  "all": [
+   {
+    "comment": "Καλό 👍",
+    "conversation_id": 1,
+    "created_at": "<now:ts>",
+    "value": 1
+   }
+  ],
+  "limit0": []
+ }
+}

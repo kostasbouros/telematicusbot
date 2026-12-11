@@ -1,0 +1,14 @@
+{
+ "function": "thinking_billing_stats",
+ "result": [
+  {
+   "avg_gap": 50.0,
+   "avg_output": 200.0,
+   "avg_thinking_reported": 40.0,
+   "avg_visible_est": 150.0,
+   "calls": 1,
+   "model": "claude-haiku-5-5",
+   "with_thinking": 1
+  }
+ ]
+}

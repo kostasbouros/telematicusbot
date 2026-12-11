@@ -1,0 +1,51 @@
+{
+ "function": "ensure_ui_strings",
+ "result": {
+  "de": {
+   "new_key": "Neu"
+  },
+  "en": {
+   "bye": "Goodbye",
+   "greeting": "Hello",
+   "new_key": "New"
+  },
+  "rows": [
+   {
+    "actor": null,
+    "english": "Goodbye",
+    "english_id": 6,
+    "key": "bye",
+    "latest": null,
+    "latest_id": null,
+    "live": null,
+    "note": "",
+    "outdated": false,
+    "status": "missing"
+   },
+   {
+    "actor": "translator@example.com",
+    "english": "Hello",
+    "english_id": 1,
+    "key": "greeting",
+    "latest": "Hallo",
+    "latest_id": 5,
+    "live": null,
+    "note": "",
+    "outdated": false,
+    "status": "pending"
+   },
+   {
+    "actor": "seed2",
+    "english": "New",
+    "english_id": 7,
+    "key": "new_key",
+    "latest": "Neu",
+    "latest_id": 8,
+    "live": "Neu",
+    "note": "",
+    "outdated": false,
+    "status": "approved"
+   }
+  ]
+ }
+}

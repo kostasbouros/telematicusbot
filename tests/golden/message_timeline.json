@@ -1,0 +1,141 @@
+{
+ "function": "message_timeline",
+ "result": {
+  "c1": [
+   {
+    "content": "Πόσο κρατάει η μπαταρία; 🔋",
+    "content_json": "\"\\u03a0\\u03cc\\u03c3\\u03bf \\u03ba\\u03c1\\u03b1\\u03c4\\u03ac\\u03b5\\u03b9 \\u03b7 \\u03bc\\u03c0\\u03b1\\u03c4\\u03b1\\u03c1\\u03af\\u03b1; \\ud83d\\udd0b\"",
+    "cost_usd": 0,
+    "created_at": "<now:ts>",
+    "estimated": null,
+    "hidden": false,
+    "id": 1,
+    "model": null,
+    "reason": null,
+    "role": "user",
+    "staff_actor": null,
+    "tokens": 0
+   },
+   {
+    "content": [
+     {
+      "signature": "sig-16",
+      "thinking": "Look up battery.",
+      "type": "thinking"
+     },
+     {
+      "id": "toolu_1",
+      "input": {
+       "plate": "TST-0001"
+      },
+      "name": "lookup_device",
+      "type": "tool_use"
+     },
+     {
+      "text": "Περίπου 6 χρόνια. [sources: r5]",
+      "type": "text"
+     }
+    ],
+    "content_json": "[{\"type\": \"thinking\", \"thinking\": \"Look up battery.\", \"signature\": \"sig-16\"}, {\"type\": \"tool_use\", \"id\": \"toolu_1\", \"name\": \"lookup_device\", \"input\": {\"plate\": \"TST-0001\"}}, {\"type\": \"text\", \"text\": \"\\u03a0\\u03b5\\u03c1\\u03af\\u03c0\\u03bf\\u03c5 6 \\u03c7\\u03c1\\u03cc\\u03bd\\u03b9\\u03b1. [sources: r5]\"}]",
+    "cost_usd": 0.0012,
+    "created_at": "<now:ts>",
+    "estimated": 0,
+    "hidden": false,
+    "id": 2,
+    "model": "claude-haiku-5-5",
+    "reason": "tier 1: cheapest",
+    "role": "assistant",
+    "staff_actor": null,
+    "tokens": 1700
+   },
+   {
+    "content": "Και η εγκατάσταση;",
+    "content_json": "\"\\u039a\\u03b1\\u03b9 \\u03b7 \\u03b5\\u03b3\\u03ba\\u03b1\\u03c4\\u03ac\\u03c3\\u03c4\\u03b1\\u03c3\\u03b7;\"",
+    "cost_usd": 0,
+    "created_at": "<now:ts>",
+    "estimated": null,
+    "hidden": false,
+    "id": 3,
+    "model": null,
+    "reason": null,
+    "role": "user",
+    "staff_actor": null,
+    "tokens": 0
+   },
+   {
+    "content": [
+     {
+      "text": "€89, θα επιβεβαιωθεί.",
+      "type": "text"
+     }
+    ],
+    "content_json": "[{\"type\": \"text\", \"text\": \"\\u20ac89, \\u03b8\\u03b1 \\u03b5\\u03c0\\u03b9\\u03b2\\u03b5\\u03b2\\u03b1\\u03b9\\u03c9\\u03b8\\u03b5\\u03af.\"}]",
+    "cost_usd": 0.0418,
+    "created_at": "<now:ts>",
+    "estimated": 0,
+    "hidden": false,
+    "id": 4,
+    "model": "claude-sonnet-5-5",
+    "reason": "tier 1: cheapest",
+    "role": "assistant",
+    "staff_actor": null,
+    "tokens": 3400
+   }
+  ],
+  "c4": [
+   {
+    "content": "Θέλω άνθρωπο",
+    "content_json": "\"\\u0398\\u03ad\\u03bb\\u03c9 \\u03ac\\u03bd\\u03b8\\u03c1\\u03c9\\u03c0\\u03bf\"",
+    "cost_usd": 0,
+    "created_at": "<now:ts>",
+    "estimated": null,
+    "hidden": false,
+    "id": 8,
+    "model": null,
+    "reason": null,
+    "role": "user",
+    "staff_actor": null,
+    "tokens": 0
+   },
+   {
+    "content": [
+     {
+      "text": "Σας συνδέω.",
+      "type": "text"
+     }
+    ],
+    "content_json": "[{\"type\": \"text\", \"text\": \"\\u03a3\\u03b1\\u03c2 \\u03c3\\u03c5\\u03bd\\u03b4\\u03ad\\u03c9.\"}]",
+    "cost_usd": 0,
+    "created_at": "<now:ts>",
+    "estimated": null,
+    "hidden": false,
+    "id": 9,
+    "model": "claude-haiku-5-5",
+    "reason": null,
+    "role": "assistant",
+    "staff_actor": null,
+    "tokens": 0
+   },
+   {
+    "content": [
+     {
+      "text": "Γεια σας, είμαι ο υπάλληλος.",
+      "type": "text"
+     }
+    ],
+    "content_json": "[{\"type\": \"text\", \"text\": \"\\u0393\\u03b5\\u03b9\\u03b1 \\u03c3\\u03b1\\u03c2, \\u03b5\\u03af\\u03bc\\u03b1\\u03b9 \\u03bf \\u03c5\\u03c0\\u03ac\\u03bb\\u03bb\\u03b7\\u03bb\\u03bf\\u03c2.\"}]",
+    "cost_usd": 0,
+    "created_at": "<now:ts>",
+    "estimated": null,
+    "hidden": false,
+    "id": 10,
+    "model": null,
+    "reason": null,
+    "role": "assistant",
+    "staff_actor": "agent@example.com",
+    "tokens": 0
+   }
+  ],
+  "none": []
+ }
+}

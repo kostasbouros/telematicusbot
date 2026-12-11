@@ -1,0 +1,26 @@
+{
+ "function": "never_verified",
+ "result": [
+  {
+   "category": "Ώρες λειτουργίας",
+   "confidence": "verified",
+   "item_id": 1,
+   "revision_id": 1,
+   "title": "Hours"
+  },
+  {
+   "category": "Prices",
+   "confidence": "unverified",
+   "item_id": 2,
+   "revision_id": 2,
+   "title": "Install"
+  },
+  {
+   "category": "Prices",
+   "confidence": "verified",
+   "item_id": 3,
+   "revision_id": 3,
+   "title": "Removal"
+  }
+ ]
+}

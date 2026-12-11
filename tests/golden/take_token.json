@@ -1,0 +1,15 @@
+{
+ "function": "take_token",
+ "result": {
+  "ip": false,
+  "new": true,
+  "seq": [
+   true,
+   true,
+   false,
+   false,
+   false,
+   true
+  ]
+ }
+}

@@ -1,0 +1,39 @@
+{
+ "function": "ui_languages",
+ "result": {
+  "all": [
+   {
+    "code": "el",
+    "enabled": 1,
+    "label": "Ελληνικά",
+    "name_en": "Greek"
+   },
+   {
+    "code": "en",
+    "enabled": 1,
+    "label": "English",
+    "name_en": "English"
+   },
+   {
+    "code": "de",
+    "enabled": 0,
+    "label": "Deutsch",
+    "name_en": "German"
+   }
+  ],
+  "enabled": [
+   {
+    "code": "el",
+    "enabled": 1,
+    "label": "Ελληνικά",
+    "name_en": "Greek"
+   },
+   {
+    "code": "en",
+    "enabled": 1,
+    "label": "English",
+    "name_en": "English"
+   }
+  ]
+ }
+}

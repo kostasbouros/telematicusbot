@@ -1,0 +1,45 @@
+{
+ "function": "settings_history",
+ "result": {
+  "all": [
+   {
+    "actor": "admin@example.com",
+    "created_at": "<now:ts>",
+    "id": 3,
+    "name": "RATE_IP_BURST",
+    "new_display": "(default)",
+    "old_display": "5",
+    "reason": "revert"
+   },
+   {
+    "actor": "admin@example.com",
+    "created_at": "<now:ts>",
+    "id": 2,
+    "name": "RATE_IP_BURST",
+    "new_display": "5",
+    "old_display": "10",
+    "reason": "abuse"
+   },
+   {
+    "actor": "admin@example.com",
+    "created_at": "<now:ts>",
+    "id": 1,
+    "name": "DAILY_BUDGET_USD",
+    "new_display": "25",
+    "old_display": "(unset)",
+    "reason": "pilot"
+   }
+  ],
+  "limit1": [
+   {
+    "actor": "admin@example.com",
+    "created_at": "<now:ts>",
+    "id": 3,
+    "name": "RATE_IP_BURST",
+    "new_display": "(default)",
+    "old_display": "5",
+    "reason": "revert"
+   }
+  ]
+ }
+}

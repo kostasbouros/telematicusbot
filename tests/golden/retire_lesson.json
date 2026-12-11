@@ -1,0 +1,38 @@
+{
+ "function": "retire_lesson",
+ "result": {
+  "again": {
+   "message": "The lesson is already retired.",
+   "raises": "ValueError"
+  },
+  "lesson": [
+   {
+    "activated_at": "2001-01-01 00:00:00",
+    "active": 1,
+    "approved_at": "<now:ts>",
+    "approved_by": "reviewer@example.com",
+    "created_at": "<now:ts>",
+    "expires_at": "2001-04-01 00:00:00",
+    "id": 2,
+    "linked_case_id": "case-7",
+    "owner": "author@example.com",
+    "promoted_revision_id": null,
+    "retired_at": "<now:ts>",
+    "retired_by": "boss@example.com",
+    "source_conversation_id": null,
+    "status": "retired",
+    "text": "Answer in the customer's language.",
+    "token_estimate": 20
+   }
+  ],
+  "no_actor": {
+   "message": "Retiring needs a signed-in editor.",
+   "raises": "ValueError"
+  },
+  "ok": null,
+  "revive": {
+   "message": "Only an approved lesson can be activated.",
+   "raises": "ValueError"
+  }
+ }
+}

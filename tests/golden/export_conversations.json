@@ -1,0 +1,164 @@
+{
+ "function": "export_conversations",
+ "result": {
+  "missing": [],
+  "two": [
+   {
+    "conversation": {
+     "client_ip": "203.0.113.7",
+     "content_revision_ids": "[1, 2]",
+     "created_at": "<now:ts>",
+     "deleted_at": null,
+     "device_hash": null,
+     "disclosure_shown_at": "2001-02-03 04:05:06",
+     "ended_at": null,
+     "handoff_reason": null,
+     "id": 1,
+     "knowledge_tokens": 1234,
+     "language": "el",
+     "lesson_ids": "[]",
+     "outcome": null,
+     "publication_id": 2,
+     "resume_hash": "resume-hash-1",
+     "seed_renderer_version": 4,
+     "title": "Ερώτηση για μπαταρία",
+     "user_agent": "Mozilla/5.0 (synthetic)",
+     "verified_customer_id": "cust-1"
+    },
+    "feedback": [
+     {
+      "comment": "too vague",
+      "conversation_id": 1,
+      "created_at": "<now:ts>",
+      "id": 1,
+      "message_id": 2,
+      "model": "claude-haiku-5-5",
+      "question": "Πόσο κρατάει η μπαταρία;",
+      "reply": "Περίπου 6 χρόνια.",
+      "status": "approved",
+      "value": -1
+     }
+    ],
+    "messages": [
+     {
+      "created_at": "<now:ts>",
+      "hidden": false,
+      "role": "user",
+      "text": "Πόσο κρατάει η μπαταρία; 🔋"
+     },
+     {
+      "created_at": "<now:ts>",
+      "hidden": false,
+      "role": "assistant",
+      "text": "[tool call lookup_device] {\"plate\": \"TST-0001\"}\n\nΠερίπου 6 χρόνια. [sources: r5]"
+     },
+     {
+      "created_at": "<now:ts>",
+      "hidden": false,
+      "role": "user",
+      "text": "Και η εγκατάσταση;"
+     },
+     {
+      "created_at": "<now:ts>",
+      "hidden": false,
+      "role": "assistant",
+      "text": "€89, θα επιβεβαιωθεί."
+     }
+    ],
+    "ratings": [
+     {
+      "comment": "Καλό 👍",
+      "conversation_id": 1,
+      "created_at": "<now:ts>",
+      "value": 1
+     }
+    ],
+    "tickets": [
+     {
+      "contact_name": "Δοκιμή Πελάτης",
+      "contact_phone": "+30 6900 000001",
+      "conversation_id": 1,
+      "created_at": "<now:ts>",
+      "id": 1,
+      "idempotency_key": "key-1",
+      "kind": "request",
+      "language": "el",
+      "payload": "{\"x\": 1}",
+      "plate": "TST-0001",
+      "preferred_contact_time": null,
+      "reason": "battery",
+      "ref": "W1",
+      "request_type": null,
+      "summary": "Battery check",
+      "urgency": "low"
+     }
+    ]
+   },
+   {
+    "conversation": {
+     "client_ip": "203.0.113.7",
+     "content_revision_ids": "[]",
+     "created_at": "<now:ts>",
+     "deleted_at": null,
+     "device_hash": null,
+     "disclosure_shown_at": null,
+     "ended_at": null,
+     "handoff_reason": "model_escalation",
+     "id": 4,
+     "knowledge_tokens": null,
+     "language": "el",
+     "lesson_ids": "[]",
+     "outcome": null,
+     "publication_id": null,
+     "resume_hash": null,
+     "seed_renderer_version": 1,
+     "title": "Handoff",
+     "user_agent": "Mozilla/5.0 (synthetic)",
+     "verified_customer_id": null
+    },
+    "feedback": [],
+    "messages": [
+     {
+      "created_at": "<now:ts>",
+      "hidden": false,
+      "role": "user",
+      "text": "Θέλω άνθρωπο"
+     },
+     {
+      "created_at": "<now:ts>",
+      "hidden": false,
+      "role": "assistant",
+      "text": "Σας συνδέω."
+     },
+     {
+      "created_at": "<now:ts>",
+      "hidden": false,
+      "role": "assistant",
+      "text": "Γεια σας, είμαι ο υπάλληλος."
+     }
+    ],
+    "ratings": [],
+    "tickets": [
+     {
+      "contact_name": "Test Person",
+      "contact_phone": null,
+      "conversation_id": 4,
+      "created_at": "<now:ts>",
+      "id": 3,
+      "idempotency_key": "key-4",
+      "kind": "escalation",
+      "language": null,
+      "payload": null,
+      "plate": null,
+      "preferred_contact_time": null,
+      "reason": "",
+      "ref": "W3",
+      "request_type": null,
+      "summary": "Wants a person",
+      "urgency": "high"
+     }
+    ]
+   }
+  ]
+ }
+}

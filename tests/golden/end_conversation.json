@@ -1,0 +1,12 @@
+{
+ "function": "end_conversation",
+ "result": {
+  "ended_at": "<now:ts>",
+  "outcome": "solved",
+  "stats": {
+   "abandoned": 1,
+   "open": 2,
+   "solved": 2
+  }
+ }
+}

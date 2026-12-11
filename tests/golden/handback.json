@@ -1,0 +1,10 @@
+{
+ "function": "handback",
+ "result": {
+  "again": false,
+  "holder": true,
+  "holder_after": null,
+  "inbox": [],
+  "not_holder": false
+ }
+}

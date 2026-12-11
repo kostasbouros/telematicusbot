@@ -1,0 +1,33 @@
+{
+ "function": "move_revision",
+ "result": {
+  "retire": null,
+  "retire_again": {
+   "message": "Only a version that is draft or in review or approved can do that.",
+   "raises": "ValueError"
+  },
+  "revisions": [
+   {
+    "actor": "author@example.com",
+    "body": "Not ready [CONFIRM]",
+    "confidence": "unverified",
+    "created_at": "<now:ts>",
+    "expires_at": null,
+    "flags": null,
+    "id": 6,
+    "item_id": 5,
+    "review_due": null,
+    "source_ref": null,
+    "status": "retired",
+    "verified_at": null,
+    "verified_by": null
+   }
+  ],
+  "send_back": null,
+  "submit": null,
+  "submit_again": {
+   "message": "Only a version that is draft can do that.",
+   "raises": "ValueError"
+  }
+ }
+}

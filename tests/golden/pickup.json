@@ -1,0 +1,16 @@
+{
+ "function": "pickup",
+ "result": {
+  "events": [
+   {
+    "action": "pickup",
+    "actor": "other@example.com",
+    "created_at": "<now:ts>"
+   }
+  ],
+  "free": true,
+  "holder": "other@example.com",
+  "other": false,
+  "same": true
+ }
+}

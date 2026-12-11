@@ -1,0 +1,18 @@
+{
+ "function": "takeover_events",
+ "result": {
+  "c1": [],
+  "c4": [
+   {
+    "action": "pickup",
+    "actor": "agent@example.com",
+    "created_at": "<now:ts>"
+   },
+   {
+    "action": "reply",
+    "actor": "agent@example.com",
+    "created_at": "<now:ts>"
+   }
+  ]
+ }
+}

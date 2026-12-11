@@ -1,0 +1,23 @@
+{
+ "function": "set_ui_language_enabled",
+ "result": [
+  {
+   "code": "el",
+   "enabled": 1,
+   "label": "Ελληνικά",
+   "name_en": "Greek"
+  },
+  {
+   "code": "en",
+   "enabled": 1,
+   "label": "English",
+   "name_en": "English"
+  },
+  {
+   "code": "de",
+   "enabled": 1,
+   "label": "Deutsch",
+   "name_en": "German"
+  }
+ ]
+}

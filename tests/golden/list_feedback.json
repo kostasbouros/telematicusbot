@@ -1,0 +1,46 @@
+{
+ "function": "list_feedback",
+ "result": {
+  "dismissed": [],
+  "limit1": [
+   {
+    "client_ip": "203.0.113.8",
+    "comment": "",
+    "conversation_id": 2,
+    "cost_usd": 0.0005,
+    "created_at": "<now:ts>",
+    "estimated": 0,
+    "id": 2,
+    "message_id": 6,
+    "model": "gemini-test",
+    "question": "I cannot log in",
+    "reason": "tier 1: cheapest",
+    "reply": "Reset your password here.",
+    "status": "new",
+    "tokens": 1700,
+    "user_agent": "Firefox (synthetic)",
+    "value": 1
+   }
+  ],
+  "new": [
+   {
+    "client_ip": "203.0.113.8",
+    "comment": "",
+    "conversation_id": 2,
+    "cost_usd": 0.0005,
+    "created_at": "<now:ts>",
+    "estimated": 0,
+    "id": 2,
+    "message_id": 6,
+    "model": "gemini-test",
+    "question": "I cannot log in",
+    "reason": "tier 1: cheapest",
+    "reply": "Reset your password here.",
+    "status": "new",
+    "tokens": 1700,
+    "user_agent": "Firefox (synthetic)",
+    "value": 1
+   }
+  ]
+ }
+}

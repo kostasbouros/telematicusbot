@@ -1,0 +1,18 @@
+{
+ "function": "active_lessons",
+ "result": {
+  "after_expiry": [],
+  "before": [
+   {
+    "id": 2,
+    "text": "Answer in the customer's language."
+   }
+  ],
+  "fixed_now": [
+   {
+    "id": 2,
+    "text": "Answer in the customer's language."
+   }
+  ]
+ }
+}

@@ -1,0 +1,17 @@
+{
+ "function": "accuracy_stats",
+ "result": [
+  {
+   "accuracy": 0.0,
+   "model": "claude-haiku-5-5",
+   "ratings": 1,
+   "up": 0
+  },
+  {
+   "accuracy": 1.0,
+   "model": "gemini-test",
+   "ratings": 1,
+   "up": 1
+  }
+ ]
+}

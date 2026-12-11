@@ -1,0 +1,18 @@
+{
+ "function": "dismiss_feedback",
+ "result": {
+  "dismissed": 1,
+  "row": {
+   "comment": "too vague",
+   "conversation_id": 1,
+   "created_at": "<now:ts>",
+   "id": 1,
+   "message_id": 2,
+   "model": "claude-haiku-5-5",
+   "question": "Πόσο κρατάει η μπαταρία;",
+   "reply": "Περίπου 6 χρόνια.",
+   "status": "dismissed",
+   "value": -1
+  }
+ }
+}

@@ -1,0 +1,99 @@
+{
+ "function": "promote_lesson",
+ "result": {
+  "items": [
+   {
+    "active": 1,
+    "author": "author@example.com",
+    "body": "Battery lasts 6 years.",
+    "category_id": 3,
+    "confidence": "verified",
+    "created_at": "<now:ts>",
+    "expires_at": "2090-01-01 00:00:00",
+    "id": 4,
+    "language": "both",
+    "position": 1,
+    "review_due": "2001-02-03 04:05:06",
+    "revision_id": 5,
+    "source_ref": "manual p.4",
+    "status": "approved",
+    "tags": "[]",
+    "title": "Battery",
+    "updated_at": "<now:ts>",
+    "verified_at": "<now:ts>",
+    "verified_by": "reviewer@example.com"
+   },
+   {
+    "active": 1,
+    "author": "author@example.com",
+    "body": "Not ready [CONFIRM]",
+    "category_id": 3,
+    "confidence": "unverified",
+    "created_at": "<now:ts>",
+    "expires_at": null,
+    "id": 5,
+    "language": "both",
+    "position": 2,
+    "review_due": null,
+    "revision_id": 6,
+    "source_ref": null,
+    "status": "draft",
+    "tags": "[]",
+    "title": "Draft only",
+    "updated_at": "<now:ts>",
+    "verified_at": null,
+    "verified_by": null
+   },
+   {
+    "active": 1,
+    "author": "editor@example.com",
+    "body": "Answer in the customer's language.",
+    "category_id": 3,
+    "confidence": "verified",
+    "created_at": "<now:ts>",
+    "expires_at": null,
+    "id": 6,
+    "language": "both",
+    "position": 3,
+    "review_due": null,
+    "revision_id": 7,
+    "source_ref": null,
+    "status": "draft",
+    "tags": "[]",
+    "title": "Lesson L2",
+    "updated_at": "<now:ts>",
+    "verified_at": null,
+    "verified_by": null
+   }
+  ],
+  "lesson": [
+   {
+    "activated_at": "2001-01-01 00:00:00",
+    "active": 1,
+    "approved_at": "<now:ts>",
+    "approved_by": "reviewer@example.com",
+    "created_at": "<now:ts>",
+    "expires_at": "2001-04-01 00:00:00",
+    "id": 2,
+    "linked_case_id": "case-7",
+    "owner": "author@example.com",
+    "promoted_revision_id": 7,
+    "retired_at": null,
+    "retired_by": null,
+    "source_conversation_id": null,
+    "status": "active",
+    "text": "Answer in the customer's language.",
+    "token_estimate": 20
+   }
+  ],
+  "retired": {
+   "message": "Only a lesson that is not retired or already promoted can be promoted.",
+   "raises": "ValueError"
+  },
+  "revision": 7,
+  "twice": {
+   "message": "Only a lesson that is not retired or already promoted can be promoted.",
+   "raises": "ValueError"
+  }
+ }
+}

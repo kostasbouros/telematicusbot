@@ -1,0 +1,11 @@
+{
+ "function": "get_eval_result",
+ "result": {
+  "hit": {
+   "note": "Ελληνικά",
+   "score": 0.9,
+   "verdict": "pass"
+  },
+  "miss": null
+ }
+}

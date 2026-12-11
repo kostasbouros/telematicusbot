@@ -1,0 +1,23 @@
+{
+ "function": "save_rating",
+ "result": {
+  "bad": {
+   "message": null,
+   "raises": "IntegrityError"
+  },
+  "ratings": [
+   {
+    "comment": "changed",
+    "conversation_id": 1,
+    "created_at": "<now:ts>",
+    "value": -1
+   },
+   {
+    "comment": "",
+    "conversation_id": 2,
+    "created_at": "<now:ts>",
+    "value": 1
+   }
+  ]
+ }
+}

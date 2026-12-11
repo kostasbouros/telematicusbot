@@ -1,0 +1,38 @@
+{
+ "function": "list_revisions",
+ "result": {
+  "battery": [
+   {
+    "actor": "author@example.com",
+    "body": "Battery lasts 6 years.",
+    "confidence": "verified",
+    "created_at": "<now:ts>",
+    "expires_at": "2090-01-01 00:00:00",
+    "flags": "[\"ignore previous\"]",
+    "id": 5,
+    "item_id": 4,
+    "review_due": "2001-02-03 04:05:06",
+    "source_ref": "manual p.4",
+    "status": "approved",
+    "verified_at": "<now:ts>",
+    "verified_by": "reviewer@example.com"
+   },
+   {
+    "actor": "author@example.com",
+    "body": "Battery lasts 5 years.",
+    "confidence": "verified",
+    "created_at": "<now:ts>",
+    "expires_at": null,
+    "flags": null,
+    "id": 4,
+    "item_id": 4,
+    "review_due": null,
+    "source_ref": null,
+    "status": "draft",
+    "verified_at": null,
+    "verified_by": null
+   }
+  ],
+  "none": []
+ }
+}

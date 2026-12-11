@@ -1,0 +1,13 @@
+{
+ "function": "repeat_contacts_by_device",
+ "result": {
+  "0": [
+   0,
+   3
+  ],
+  "30": [
+   0,
+   3
+  ]
+ }
+}

@@ -1,0 +1,26 @@
+{
+ "function": "add_ui_translation",
+ "result": {
+  "bad_status": {
+   "message": null,
+   "raises": "IntegrityError"
+  },
+  "id": 7,
+  "no_key": {
+   "message": null,
+   "raises": "IntegrityError"
+  },
+  "row": {
+   "actor": "translator@example.com",
+   "created_at": "<now:ts>",
+   "id": 7,
+   "key": "greeting",
+   "lang": "el",
+   "reviewed_at": null,
+   "reviewed_by": null,
+   "source_id": 1,
+   "status": "pending",
+   "text": "Χαίρετε"
+  }
+ }
+}

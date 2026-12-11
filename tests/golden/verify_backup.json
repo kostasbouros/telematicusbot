@@ -1,0 +1,11 @@
+{
+ "function": "verify_backup",
+ "result": [
+  "ok",
+  {
+   "conversations": 5,
+   "messages": 11,
+   "tickets": 3
+  }
+ ]
+}

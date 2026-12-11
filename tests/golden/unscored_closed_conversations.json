@@ -1,0 +1,21 @@
+{
+ "function": "unscored_closed_conversations",
+ "result": {
+  "r1": [
+   {
+    "id": 6,
+    "language": "el"
+   }
+  ],
+  "r3": [
+   {
+    "id": 2,
+    "language": "en"
+   },
+   {
+    "id": 6,
+    "language": "el"
+   }
+  ]
+ }
+}

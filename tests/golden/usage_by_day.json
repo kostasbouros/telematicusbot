@@ -1,0 +1,23 @@
+{
+ "function": "usage_by_day",
+ "result": [
+  {
+   "cost_usd": 0.0013,
+   "day": "<now:date>",
+   "model": "claude-haiku-5-5",
+   "tokens": 3400
+  },
+  {
+   "cost_usd": 0.0418,
+   "day": "<now:date>",
+   "model": "claude-sonnet-5-5",
+   "tokens": 3400
+  },
+  {
+   "cost_usd": 0.0005,
+   "day": "<now:date>",
+   "model": "gemini-test",
+   "tokens": 1700
+  }
+ ]
+}

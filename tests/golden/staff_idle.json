@@ -1,0 +1,9 @@
+{
+ "function": "staff_idle",
+ "result": {
+  "active": false,
+  "idle": true,
+  "none": false,
+  "unknown": false
+ }
+}

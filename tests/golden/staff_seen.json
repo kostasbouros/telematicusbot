@@ -1,0 +1,9 @@
+{
+ "function": "staff_seen",
+ "result": {
+  "after_expiry": true,
+  "expired": false,
+  "known": true,
+  "new": true
+ }
+}

@@ -1,0 +1,30 @@
+{
+ "function": "list_publications",
+ "result": {
+  "all": [
+   {
+    "actor": "reviewer@example.com",
+    "created_at": "<now:ts>",
+    "id": 2,
+    "items": 4,
+    "reason": "Battery update"
+   },
+   {
+    "actor": "system",
+    "created_at": "<now:ts>",
+    "id": 1,
+    "items": 3,
+    "reason": "First-run defaults"
+   }
+  ],
+  "limit1": [
+   {
+    "actor": "reviewer@example.com",
+    "created_at": "<now:ts>",
+    "id": 2,
+    "items": 4,
+    "reason": "Battery update"
+   }
+  ]
+ }
+}

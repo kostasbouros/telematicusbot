@@ -1,0 +1,19 @@
+{
+ "function": "latest_scores",
+ "result": [
+  {
+   "conversation_id": 1,
+   "created_at": "<now:ts.ms>",
+   "judge_model": "claude-haiku-5-5",
+   "rubric_hash": "rubric-2",
+   "verdict": "unknown"
+  },
+  {
+   "conversation_id": 2,
+   "created_at": "<now:ts.ms>",
+   "judge_model": "claude-haiku-5-5",
+   "rubric_hash": "rubric-1",
+   "verdict": "pass"
+  }
+ ]
+}

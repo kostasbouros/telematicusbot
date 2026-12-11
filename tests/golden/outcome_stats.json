@@ -1,0 +1,8 @@
+{
+ "function": "outcome_stats",
+ "result": {
+  "abandoned": 1,
+  "open": 3,
+  "solved": 1
+ }
+}

@@ -1,0 +1,29 @@
+{
+ "function": "set_setting",
+ "result": {
+  "history": [
+   {
+    "actor": "admin@example.com",
+    "created_at": "<now:ts>",
+    "id": 5,
+    "name": "NEVER_SET",
+    "new_display": "(default)",
+    "old_display": "(default)",
+    "reason": "noop delete"
+   },
+   {
+    "actor": "admin@example.com",
+    "created_at": "<now:ts>",
+    "id": 4,
+    "name": "DAILY_BUDGET_USD",
+    "new_display": "30",
+    "old_display": "25",
+    "reason": "raise"
+   }
+  ],
+  "overrides": {
+   "DAILY_BUDGET_USD": "30"
+  },
+  "version": 5
+ }
+}

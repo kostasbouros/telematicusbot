@@ -1,0 +1,76 @@
+{
+ "function": "update_item",
+ "result": {
+  "bad_language": {
+   "message": null,
+   "raises": "IntegrityError"
+  },
+  "faq": [
+   {
+    "active": 0,
+    "author": "author@example.com",
+    "body": "Not ready [CONFIRM]",
+    "category_id": 3,
+    "confidence": "unverified",
+    "created_at": "<now:ts>",
+    "expires_at": null,
+    "id": 5,
+    "language": "en",
+    "position": 0,
+    "review_due": null,
+    "revision_id": 6,
+    "source_ref": null,
+    "status": "draft",
+    "tags": "[\"α\", \"b\"]",
+    "title": "Renamed",
+    "updated_at": "<now:ts>",
+    "verified_at": null,
+    "verified_by": null
+   }
+  ],
+  "first": [
+   {
+    "active": 1,
+    "author": null,
+    "body": "Ανοιχτά 9-5. Open 9-5.",
+    "category_id": 1,
+    "confidence": "verified",
+    "created_at": "<now:ts>",
+    "expires_at": null,
+    "id": 1,
+    "language": "both",
+    "position": 1,
+    "review_due": null,
+    "revision_id": 1,
+    "source_ref": null,
+    "status": "approved",
+    "tags": "[]",
+    "title": "Hours",
+    "updated_at": "<now:ts>",
+    "verified_at": null,
+    "verified_by": null
+   },
+   {
+    "active": 1,
+    "author": "author@example.com",
+    "body": "Battery lasts 6 years.",
+    "category_id": 1,
+    "confidence": "verified",
+    "created_at": "<now:ts>",
+    "expires_at": "2090-01-01 00:00:00",
+    "id": 4,
+    "language": "both",
+    "position": 1,
+    "review_due": "2001-02-03 04:05:06",
+    "revision_id": 5,
+    "source_ref": "manual p.4",
+    "status": "approved",
+    "tags": "[]",
+    "title": "Battery",
+    "updated_at": "<now:ts>",
+    "verified_at": "<now:ts>",
+    "verified_by": "reviewer@example.com"
+   }
+  ]
+ }
+}

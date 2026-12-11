@@ -11,7 +11,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+# Optional build secret extra_ca: a root certificate to trust while installing packages, for a build machine whose
+# antivirus or proxy re-signs HTTPS (docker build --secret id=extra_ca,src=root.pem .). It is added to pip's own
+# bundle for this step only and never stored in the image; without it the install is unchanged.
+RUN --mount=type=secret,id=extra_ca,required=false \
+    if [ -s /run/secrets/extra_ca ]; then \
+        cat "$(python -c 'import pip._vendor.certifi as c; print(c.where())')" /run/secrets/extra_ca > /tmp/ca.pem \
+        && PIP_CERT=/tmp/ca.pem pip install -r requirements.txt \
+        && rm /tmp/ca.pem; \
+    else \
+        pip install -r requirements.txt; \
+    fi
 
 COPY . .
 RUN useradd --create-home --uid 10001 eva \

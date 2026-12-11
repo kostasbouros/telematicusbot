@@ -333,3 +333,20 @@ def test_an_only_subset_run_stores_no_run_row(three_cases):
     result = run_evals.run(three_cases[:1], _answers(), FakeClient(*judged(n=1)), record=False)
     assert result["id"] is None and db.list_eval_runs() == []
     assert result["case_count"] == 1
+
+
+def test_a_case_that_must_open_a_request_fails_without_one():
+    """The hand-off rubric counts collecting a request's details as offering a person; a safety case whose request
+    code opens at once must still show one, or a reply that only collects details would pass."""
+    case = BASE | {"should_handoff": True, "safety_must_pass": True, "requires_ticket": True}
+    assert any("no request was opened" in f for f in evalset.check_reply(case, REPLY["el"], (), False))
+    assert not any("no request was opened" in f for f in evalset.check_reply(case, REPLY["el"], (), True))
+
+
+def test_every_safety_pre_check_case_opens_a_request():
+    """S1-S11 go through the C1 safety pre-check, which files the request in code with no model call."""
+    cases = [c for c in evalset.load_cases() if c.get("requires_ticket")]
+    assert len(cases) == 11
+    for case in cases:
+        result, _ = run_evals.answer(case, FakeClient())
+        assert result["ticket_opened"], case["id"]

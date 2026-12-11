@@ -129,7 +129,9 @@ punctuation and treats Greek and Latin lookalike letters as equal. Other redacti
 - Accessibility (C05, WCAG 2.1 AA; audit in `docs/accessibility-audit.md`): `<html lang>` follows the toggle,
   screen readers hear "Eva replied" when a reply arrives (fixed i18n text in a `role="status"` region, never the
   model's words), icon-only buttons have names, form fields have 3:1 borders, and the phone field says it is required.
-- Sidebar lists only this browser session's chats; new chat and per-chat delete (soft delete).
+- Sidebar lists only this browser session's chats; new chat and per-chat delete (soft delete). With
+  `REMEMBER_DEVICE` on (not in the widget), an opt-in "Remember my chats on this device" box also lists the chats
+  this device began (audit F12); a chat reopened by a `?chat=` link is never linked to a device.
 - Thumbs and an optional comment on each reply; **End chat** asks "was this solved?" and stores an outcome
   (for example `confirmed_resolved`, `escalated`) and a rating.
 - **Talk to a person** button and form (phone validated) open a ticket with a handoff reason
@@ -175,7 +177,8 @@ on Greek, English and Greeklish words, in messages of 80 characters or fewer.
 
 Anything marked `[CONFIRM ...]` in `knowledge/*.md` is unverified. The marker is stripped from every reply
 shown to customers, but kept in the stored history. On the admin page, **Unverified [CONFIRM] items** chooses
-what the model sees: `exclude` (default) removes whole lines containing `[CONFIRM` from the prompt, `mark` keeps them.
+what the model sees: `exclude` (default) removes each `[CONFIRM: ...]` note and keeps the rest of the line (renderer
+v4, new conversations only); a bare `[CONFIRM]` line or a marked table row is still left out whole. `mark` keeps them.
 
 ## Platform manual
 `knowledge/platform_manual.md` (the 3Dtracking User Manual, converted to text) is loaded into the prompt
@@ -425,6 +428,7 @@ python evals/run_evals.py       # free: validates evals/cases.jsonl and prints t
 python evals/run_evals.py --yes # live, costs money: answers every case, EVAL_JUDGE_MODEL grades it
                                 #   (pass/fail/unknown), stores an eval_runs row in data/evals.db, exits 1
                                 #   if a safety or must-hand-off case fails. Add --export run.csv for labelling.
+python evals/run_evals.py --yes --only 3,N16  # live, just these cases; a partial run is not recorded
 python evals/lesson_ab.py --lesson-id 7  # mocked, free: golden set without and with lesson 7 (--yes = live)
 python evals/calibrate.py labels.csv run.csv  # judge vs 30-50 human labels: kappa, sensitivity,
                                 #   specificity, corrected pass rate with a 95% interval
@@ -433,7 +437,8 @@ python evals/score_conversations.py --yes  # live, costs money: score them withi
 python evals/score_conversations.py --export labels.csv run.csv  # judge vs human findings, for calibrate.py
 ```
 CI (`.github/workflows/tests.yml`) runs `pytest` on Python 3.11 and 3.14; `BRANCH_PROTECTION.md` describes the
-required check. The golden set has 73 cases (55 Greek, 18 English); the schema has 26 migrations (26: the UI translation tables).
+required check. The golden set has 74 cases (55 Greek, 19 English); the schema has 28 migrations (27: the opt-in device hash,
+28: random request references).
 
 More docs: `USER_GUIDE.md` (staff and operator walkthrough), `docs/BEST_PRACTICES.md`, `docs/DATA_MAP.md`,
 `docs/GAP_CHECK.md`, `docs/OPEN_ITEMS.md`, `docs/RETRIEVAL_TRIGGER.md`, `docs/greek-review.md`,

@@ -17,6 +17,8 @@
 - Renderer v2 (K2/K4): seed user turn = text blocks [knowledge with ids r<revision_id> + SOURCES_RULE (cache
   breakpoint 1), lessons]; read it with prompts.seed_text. Replies end with [sources: r12]; ids go to
   messages.source_ids, the marker is stripped from display only (guardrails.strip_markers); none -> C3 queue.
+- Renderer v4 (audit F9) = v3, but 'exclude' cuts only [CONFIRM: ...] notes (prompts.rendered_body_v4); bare [CONFIRM]
+  lines and marked table rows still drop whole.
 - Renderer v3 (V3) = v2 + LESSONS_PRECEDENCE (knowledge wins) in the lessons block. Lessons: proposed -> approved
   (linked golden case, approver != owner, always) -> active (caps LESSON_MAX_ACTIVE/TOKENS, expires_at +90d) ->
   retired (final). db.active_lessons() = active and unexpired; lessons_by_ids ignores status (resume). Policy
@@ -42,7 +44,9 @@
   tmp_path database (autouse fixture), never the real file.
 - The seed turn (knowledge + "Understood") is NOT stored. Rebuild it on load from the content revision ids and
   lesson ids frozen on the conversation, so a resumed chat gets a byte-identical seed.
-- The customer's sidebar history lists only ss.session_conversation_ids (this browser session), never all chats.
+- The customer's sidebar history lists only ss.session_conversation_ids (this browser session), never all chats. F12
+  (opt-in, decided 2026-12-09): a ticked "remember this device" adds that device's chats (ChatBot.restore_device,
+  eva_device cookie, only conversations.device_hash stored); unticking unlinks them.
 - Customer-facing UI text: i18n.texts(lang), one language at a time. i18n.TEXT is only the first-run defaults; live text
   is the newest approved ui_translations row (append-only, approved is final), else English per line (decided
   2026-12-07). Rights live in i18n (can_translate / can_review), not in pages. Staff text is escaped before any HTML.

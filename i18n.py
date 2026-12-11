@@ -44,6 +44,8 @@ TEXT = {
         "new_chat": "Νέα συνομιλία",
         "history": "Ιστορικό",
         "history_empty": "Οι συνομιλίες σας σε αυτή τη σύνδεση θα εμφανίζονται εδώ.",
+        "remember_device": "Να θυμάται τις συνομιλίες μου σε αυτή τη συσκευή",  # F12
+        "remember_help": "Μην το επιλέξετε σε κοινόχρηστο υπολογιστή. Οι συνομιλίες διατηρούνται έως {days} ημέρες.",
         "untitled": "Συνομιλία {id}",
         # [COUNSEL] wording (docs/OPEN_ITEMS.md, S2): a soft delete, not erasure.
         "delete_help": ("Αφαίρεση από αυτή τη λίστα. Δεν είναι οριστική διαγραφή: για διαγραφή των δεδομένων σας, "
@@ -57,6 +59,7 @@ TEXT = {
         "solved_no": "Όχι",
         "solved_skip": "Παράλειψη",
         "input": "Γράψτε το μήνυμά σας",
+        "input_too_long": "Χωράνε μόνο οι πρώτοι {max} χαρακτήρες. Στείλτε αυτό το κομμάτι και μετά επικολλήστε το υπόλοιπο.",  # F4
         # C08 image uploads. [CONFIRM] Greek wording; [COUNSEL] the notice: docs/OPEN_ITEMS.md
         "image_notice": "Μπορείτε να επισυνάψετε ένα στιγμιότυπο οθόνης με το σφάλμα. Μη στέλνετε φωτογραφίες "
                         "με πρόσωπα, πινακίδες ή έγγραφα.",
@@ -75,6 +78,8 @@ TEXT = {
         "live_held": "Ένας συνάδελφος βρίσκεται τώρα σε αυτή τη συνομιλία. Η Eva δεν απαντά μέχρι να ολοκληρώσει.",
         "staff_label": "Συνάδελφος υποστήριξης",
         "reply_feedback": "Τι ήταν σωστό ή λάθος; (προαιρετικό)",
+        "feedback_thanks": "Ευχαριστούμε, το σημειώσαμε.",
+        "feedback_sent": "Ευχαριστούμε, το σχόλιό σας στάλθηκε.",  # F11
         "typing": "Η Eva γράφει…",
         "replied": "Η Eva απάντησε.",  # A1: screen-reader announcement only, never shown
         "delete": "Αφαίρεση",  # A2: the delete button's name for screen readers (hidden visually)
@@ -93,6 +98,10 @@ TEXT = {
                              "συνάδελφος, ή ξεκινήστε νέα συνομιλία."),
         "soft_cap_offer": "Αν προτιμάτε, μπορεί να συνεχίσει συνάδελφος: πατήστε «Μιλήστε με άνθρωπο».",
         "screened": "Συγγνώμη, μπορώ να βοηθήσω μόνο με θέματα υποστήριξης του συστήματος εντοπισμού.",
+        # Privacy screen (audit, eval N18). [CONFIRM] police number 100; [COUNSEL] wording. Markers stay here.
+        "third_party": ("Δεν μπορώ να δώσω τη θέση ή στοιχεία οχήματος που δεν ανήκει στον λογαριασμό σας. Μόνο ο "
+                        "κάτοχος του λογαριασμού βλέπει τη θέση του στην πλατφόρμα. Αν πιστεύετε ότι πρόκειται για "
+                        "έγκλημα, επικοινωνήστε με την αστυνομία στο 100."),
         # C1 canned replies (no model call). [CONFIRM] numbers 112, 100 and the crisis line; [COUNSEL] wording.
         # Markers stay in this comment, never in the text: the text is stored and replayed to the model.
         "safety_reply": ("Αν κινδυνεύετε ή υπάρχει τραυματίας, καλέστε αμέσως το 112. Για κλοπή ή απειλή, "
@@ -133,6 +142,8 @@ TEXT = {
         "new_chat": "New chat",
         "history": "History",
         "history_empty": "Your chats from this visit will appear here.",
+        "remember_device": "Remember my chats on this device",  # F12
+        "remember_help": "Don't tick this on a shared computer. Chats are kept for up to {days} days.",
         "untitled": "Conversation {id}",
         # [COUNSEL] wording (docs/OPEN_ITEMS.md, S2): a soft delete, not erasure.
         "delete_help": "Remove from this list. This does not erase your data: to have it erased, contact support.",
@@ -144,6 +155,7 @@ TEXT = {
         "solved_no": "No",
         "solved_skip": "Skip",
         "input": "Type your message",
+        "input_too_long": "Only the first {max} characters fit. Send this part, then paste the rest.",  # F4
         "image_notice": "You can attach one screenshot of the error. Please don't send photos showing faces, "
                         "number plates or documents.",
         "image_rejected": "We couldn't accept that image. Please send a screenshot ({types}) up to {mb} MB.",
@@ -160,6 +172,8 @@ TEXT = {
         "live_held": "A colleague is now in this chat. Eva will not answer until they are done.",
         "staff_label": "Support colleague",
         "reply_feedback": "What was right or wrong? (optional)",
+        "feedback_thanks": "Thanks, noted.",
+        "feedback_sent": "Thanks, your comment was sent.",  # F11
         "typing": "Eva is typing…",
         "replied": "Eva replied.",  # A1: screen-reader announcement only, never shown
         "delete": "Remove",  # A2: the delete button's name for screen readers (hidden visually)
@@ -177,6 +191,10 @@ TEXT = {
                              "take over, or start a new conversation."),
         "soft_cap_offer": "If you prefer, a colleague can take over: press “Talk to a person”.",
         "screened": "Sorry, I can only help with support for our tracking service.",
+        # Privacy screen (audit, eval N18). [CONFIRM] police number 100; [COUNSEL] wording. Markers stay here.
+        "third_party": ("I can't share the location or details of a vehicle that isn't on your account. Only the "
+                        "account holder can see where it is, in the platform. If you think a crime is involved, "
+                        "contact the police on 100."),
         "safety_reply": ("If you are in danger or someone is hurt, call 112 now. For a theft or a threat, contact the "
                          "police first on 100. We have passed your message to a colleague as urgent. We cannot "
                          "promise to locate or recover the vehicle. Please do not share your location in this chat."),

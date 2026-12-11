@@ -18,11 +18,15 @@ def test_defaults_imported_once_in_order():
     names = [c["name"] for c in db.list_categories()]
     assert names == [name for name, _ in DEFAULT_CONTENT]
     content = db.current_content()
-    assert [c["category"] for c in content] == ["General", "General", "FAQ", "Manuals"] + ["Examples"] * 5 + [
-        "Guardrails"] * 8 + ["Escalation policy", "Escalation policy"]
+    assert [c["category"] for c in content] == ["General", "General", "FAQ", "Manuals"] + ["Examples"] * 7 + [
+        "Guardrails"] * 9 + ["Escalation policy"] * 3
+    buttons = next(c for c in content if c["title"] == "Buttons without a name")  # audit F10
+    assert "Never invent a name" in buttons["body"] and buttons["body"] in seed_text(seed_messages(content)[0])
+    pending = next(c for c in content if c["title"] == "Pending requests")  # audit F8
+    assert "answer the new question" in pending["body"] and pending["body"] in seed_text(seed_messages(content)[0])
     assert content[2]["body"] == (KNOWLEDGE_DIR / "faq.md").read_text(encoding="utf-8").strip()
     ensure_default_content()  # idempotent: never re-imports or duplicates
-    assert len(db.list_categories()) == len(DEFAULT_CONTENT) and len(db.current_content()) == 19
+    assert len(db.list_categories()) == len(DEFAULT_CONTENT) and len(db.current_content()) == 23
 
 
 def test_migration_4_from_version_3_keeps_conversations(tmp_path, monkeypatch):
@@ -124,8 +128,8 @@ def test_session_history_and_language_saved_with_conversation():
     assert client.calls[1]["system"] == identity("el")
     assert ss.session_conversation_ids == [first, ss.conversation_id]  # a new chat keeps the history
 
-    bot.load_conversation(first)
-    assert ss.lang == "en"
+    bot.load_conversation(first)  # audit F7: opening an old chat keeps the chosen language; the chat takes it
+    assert ss.lang == "el" and db.get_conversation(first)["language"] == "el"
 
 
 @pytest.mark.parametrize("lang", ["el", "en"])

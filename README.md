@@ -27,6 +27,8 @@ Eva replies in the customer's language.
 
 Each message goes through a Haiku screen that blocks jailbreaks and rates the turn simple or complex
 (faults, alerts, installs, cancellations, complaints, handoffs). The cost router then picks the model.
+A question about where someone else's vehicle or person is (not on the customer's account) gets a fixed
+reply instead (i18n `third_party`): Eva can't share it, only the account holder sees it, police on 100.
 
 ## Models and cost routing
 Models live in `config.MODELS`: provider, tier, prices (USD per million tokens) and context window.
@@ -127,7 +129,9 @@ punctuation and treats Greek and Latin lookalike letters as equal. Other redacti
 - Accessibility (C05, WCAG 2.1 AA; audit in `docs/accessibility-audit.md`): `<html lang>` follows the toggle,
   screen readers hear "Eva replied" when a reply arrives (fixed i18n text in a `role="status"` region, never the
   model's words), icon-only buttons have names, form fields have 3:1 borders, and the phone field says it is required.
-- Sidebar lists only this browser session's chats; new chat and per-chat delete (soft delete).
+- Sidebar lists only this browser session's chats; new chat and per-chat delete (soft delete). With
+  `REMEMBER_DEVICE` on (not in the widget), an opt-in "Remember my chats on this device" box also lists the chats
+  this device began (audit F12); a chat reopened by a `?chat=` link is never linked to a device.
 - Thumbs and an optional comment on each reply; **End chat** asks "was this solved?" and stores an outcome
   (for example `confirmed_resolved`, `escalated`) and a rating.
 - **Talk to a person** button and form (phone validated) open a ticket with a handoff reason
@@ -160,7 +164,7 @@ of all Greek wording and keywords: docs/greek-review.md.
 ## Tools
 - `create_support_request(request_type, plate, summary, contact_name, contact_phone, preferred_contact_time,
   language, urgency)`: refused without a phone, and without a plate for vehicle-specific types (an install
-  may give a VIN in the summary instead). Returns the request number, e.g. `REQ-7`, shown in a banner.
+  may give a VIN in the summary instead). Returns the request number, a random reference such as `REQ-7K3F9Q` (audit F13; requests from before migration 28 keep their old number), shown in a banner.
 - `escalate_to_human(reason, summary, urgency, contact_phone)`: urgent handoff, same ticket table.
 
 Details (`config.py`, `tools.py`): `request_type` is one of 16 values (`login_help`, `account_change`, `driver_id`,
@@ -173,7 +177,8 @@ on Greek, English and Greeklish words, in messages of 80 characters or fewer.
 
 Anything marked `[CONFIRM ...]` in `knowledge/*.md` is unverified. The marker is stripped from every reply
 shown to customers, but kept in the stored history. On the admin page, **Unverified [CONFIRM] items** chooses
-what the model sees: `exclude` (default) removes whole lines containing `[CONFIRM` from the prompt, `mark` keeps them.
+what the model sees: `exclude` (default) removes each `[CONFIRM: ...]` note and keeps the rest of the line (renderer
+v4, new conversations only); a bare `[CONFIRM]` line or a marked table row is still left out whole. `mark` keeps them.
 
 ## Platform manual
 `knowledge/platform_manual.md` (the 3Dtracking User Manual, converted to text) is loaded into the prompt
@@ -423,6 +428,7 @@ python evals/run_evals.py       # free: validates evals/cases.jsonl and prints t
 python evals/run_evals.py --yes # live, costs money: answers every case, EVAL_JUDGE_MODEL grades it
                                 #   (pass/fail/unknown), stores an eval_runs row in data/evals.db, exits 1
                                 #   if a safety or must-hand-off case fails. Add --export run.csv for labelling.
+python evals/run_evals.py --yes --only 3,N16  # live, just these cases; a partial run is not recorded
 python evals/lesson_ab.py --lesson-id 7  # mocked, free: golden set without and with lesson 7 (--yes = live)
 python evals/calibrate.py labels.csv run.csv  # judge vs 30-50 human labels: kappa, sensitivity,
                                 #   specificity, corrected pass rate with a 95% interval
@@ -431,7 +437,8 @@ python evals/score_conversations.py --yes  # live, costs money: score them withi
 python evals/score_conversations.py --export labels.csv run.csv  # judge vs human findings, for calibrate.py
 ```
 CI (`.github/workflows/tests.yml`) runs `pytest` on Python 3.11 and 3.14; `BRANCH_PROTECTION.md` describes the
-required check. The golden set has 73 cases (55 Greek, 18 English); the schema has 26 migrations (26: the UI translation tables).
+required check. The golden set has 74 cases (55 Greek, 19 English); the schema has 28 migrations (27: the opt-in device hash,
+28: random request references).
 
 More docs: `USER_GUIDE.md` (staff and operator walkthrough), `docs/BEST_PRACTICES.md`, `docs/DATA_MAP.md`,
 `docs/GAP_CHECK.md`, `docs/OPEN_ITEMS.md`, `docs/RETRIEVAL_TRIGGER.md`, `docs/greek-review.md`,
@@ -495,7 +502,7 @@ Defaults from `config.py`; all can be set in `.env`, and most on Admin > Setting
 | Content | `CONTENT_EXPIRY_WARN_DAYS` (14), `CONTENT_REVIEW_DAYS` (180), `KNOWLEDGE_WARN_TOKENS` (60000), `CONTENT_TWO_PERSON` (false) 🔒 |
 | Lessons | `LESSON_MAX_ACTIVE` (5), `LESSON_MAX_TOKENS` (400), `LESSON_REVIEW_DAYS` (90), `LESSON_MAX_CHARS` (500), `LESSON_VERBATIM_WORDS` (8) |
 | Review/KPI | `REVIEW_RANDOM_SAMPLE` (12), `KPI_MIN_N` (10), `ABANDON_AFTER_HOURS` (24), `REPEAT_CONTACT_DAYS` (7), `REPEAT_CONTACT_USE_IP` (false) 🔒 |
-| Privacy/data | `DB_PATH` (data/eva.db) 🔒, `REDACT_STORED` (true) 🔒, `RETENTION_DAYS` (90), `RESUME_MINUTES` (120; a refresh reopens the chat via a random `?chat=` token, only its SHA-256 is stored; deleted or ended chats never; 0 = off), `LIVE_CHAT_HOURS` (empty = off; e.g. `1-5 09:00-17:00`, when staff can join a handed-off chat live) |
+| Privacy/data | `DB_PATH` (data/eva.db) 🔒, `REDACT_STORED` (true) 🔒, `RETENTION_DAYS` (90), `RESUME_MINUTES` (120; a refresh reopens the chat via a random `?chat=` token, only its SHA-256 is stored; deleted or ended chats never; 0 = off), `REMEMBER_DEVICE` (true; customers may tick "Remember my chats on this device": an `eva_device` cookie (`__Host-eva_device` over HTTPS, so another subdomain cannot plant one) lists that device's chats in History, only its SHA-256 is stored; hidden in the widget), `LIVE_CHAT_HOURS` (empty = off; e.g. `1-5 09:00-17:00`, when staff can join a handed-off chat live) |
 | Operations | `BACKUP_RETENTION_DAYS` (30), `HEALTH_MIN_FREE_MB` (500), `HEALTH_STALE_HOURS` (24) |
 | Staff | `STAFF_AUTH` (oidc) 🔒, `STAFF_ADMINS/EDITORS/VIEWERS/TRANSLATORS/TRANSLATION_ADMINS` 🔒, `STAFF_PASSWORD_HASHES` 🔒, `STAFF_IDLE_MINUTES` (30) |
 | Translations | `GOOGLE_TRANSLATE_API_KEY` (secret; empty hides the Pre-translate button) |

@@ -120,7 +120,8 @@ The first start creates the database (`data/eva.db`) and imports Eva's starting 
 ### Step 6. Check that it works
 1. In the chat, type: `My tracker on IKX-1234 stopped updating, call me on 6912345678 after 5pm`.
 2. Eva should answer in English and read the details back to you, asking you to confirm.
-3. Answer `yes`. A blue banner shows a request number such as **REQ-1**, with the plate and phone.
+3. Answer `yes`. A blue banner shows a request number such as **REQ-7K3F9Q** (a random reference), with the plate
+   and phone.
 
 If an error appears instead, see the troubleshooting table in Part 9. The most common cause is a missing or
 mistyped API key.
@@ -223,6 +224,7 @@ Work through these in order. The values are suggestions: decide them with whoeve
 | Models & replies | **Model** and **Fast model** | Keep the defaults unless you have run the golden set (Part 6) on the new model. |
 | Privacy & operations | **Retention days** | Chats older than this are deleted when Eva starts (default 90). Agree the number with your privacy adviser and state it in your privacy notice. |
 | Privacy & operations | **Resume minutes** | A page refresh reopens the customer's chat if it was active within this many minutes (default 120; 0 = off). Anyone with the address-bar link can open the chat until then. |
+| Privacy & operations | **Remember device** | On by default. Customers may tick "Remember my chats on this device" (off for each customer until they tick it; hidden in the website widget). Anyone using that device later sees those chats. Counsel to confirm (docs/OPEN_ITEMS.md). |
 | Privacy & operations | **Backup retention days** | How long dated backups are kept (default 30). |
 | Privacy & operations | **Staff idle minutes** | Sign-out after this many idle minutes (default 30). |
 
@@ -284,7 +286,9 @@ open **Version history**, click **Restore this version** (it becomes a new draft
    it if needed, and approve it again with a review date (the form suggests 180 days ahead). Go live when the tab
    is empty.
 3. **Replace `[CONFIRM: ...]` markers.** Text marked this way is not yet verified. Eva will not state it as
-   fact, and customers never see the marker. Replace each one with the confirmed answer.
+   fact, and customers never see the marker. Replace each one with the confirmed answer. In the default
+   `exclude` mode Eva gets the rest of the line without the note, so check that the words outside the brackets
+   are true too. A line that is only a bare `[CONFIRM]`, or a marked table row, stays out whole.
 4. **Add the theft exception to the safety keywords.** A database created earlier keeps its own "Safety
    keywords" item. Add the `theft_except:` line from `knowledge/safety_keywords.md` to it. Without it, a sales
    question such as "can it be stolen?" is treated as a real theft report. Copy the newer Greeklish terms
@@ -432,7 +436,8 @@ This is a chat as the customer lives it. Use it to train the team and to answer 
    - the best time to call.
 
    Eva then **reads the details back** and asks the customer to confirm. Only when the customer answers with a
-   clear yes does she open the request. A blue banner shows the request number (for example **REQ-12**), the
+   clear yes does she open the request. A blue banner shows the request number (a random reference, for example
+   **REQ-7K3F9Q**; requests opened before this change keep their old number, such as **REQ-12**), the
    plate and the phone, and Eva says a colleague will call.
 6. **Urgent cases.** If the customer asks for a person, reports a theft, or is upset, Eva opens an **urgent
    request** straight away. For danger or a theft she first shows the emergency numbers (112, and the police on
@@ -451,7 +456,9 @@ This is a chat as the customer lives it. Use it to train the team and to answer 
 - **New** (top right) starts a fresh conversation.
 - **Sidebar** (the arrow, top left): **New chat**, **History** and **End chat**. History reopens or removes an
   earlier chat from this visit. Each customer sees only their own chats, and a new browser session starts with an
-  empty history. A page refresh reopens the current chat if it was active in the last 2 hours
+  empty history, unless the customer ticked **Remember my chats on this device** (off by default, not in the
+  website widget, switched on for the site by **Remember device** in Settings): then History also lists the chats
+  that device began, until the customer unticks it. A chat reopened from a shared link is never added. A page refresh reopens the current chat if it was active in the last 2 hours
   (`RESUME_MINUTES`): the address bar carries a random link code for it. Anyone given that full address can open the
   chat until then, so customers should not share it. A removed or ended chat is never reopened. Inside the website
   widget, reloading the whole website page still starts a new chat. A removed chat disappears for the customer, but staff can still read it on the audit page until
@@ -653,7 +660,8 @@ Restart Eva after changing `.env`. Changes made in the Settings tab need no rest
 | "Keep the placeholders exactly as in English" | A `{...}` was changed or removed | Copy the placeholders from the English text |
 | "Google Translate does not list …, or cannot be reached (check the API key)" | The key is wrong, the Cloud Translation API is not enabled in its Google project, or Google does not support that language code | Check the key on Admin > Settings and that the API is enabled in the Google Cloud console |
 | A setting change did not apply | It was made on a copy of Eva running elsewhere | Restart the other copies; run only one |
-| Customers see "Eva isn't available right now" | The daily or monthly budget is used up, or a provider is down | Check the Budget and Reliability sections on `/audit`; raise the cap in Settings if it is intended |
+| Customers see "Eva isn't available right now" | The daily or monthly budget is used up | Check the Budget section on `/audit`; raise the cap in Settings if it is intended |
+| Customers see "Eva couldn't answer right now" and **Try again** | No model produced a reply (a provider is down or every attempt failed). No request is opened for this | Check the Reliability section on `/audit` and the API key |
 | Customers see "wait a minute" | The rate limit was hit | Normal for a burst; raise the rate settings only if real customers are blocked |
 | An answer states something wrong | The knowledge is missing or wrong | Fix the content and publish; use a lesson only as a stopgap |
 | New content does not appear in chats | It is a draft, or not published, or the chat started before the publish | Approve and publish; start a new chat |

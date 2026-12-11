@@ -345,3 +345,43 @@ def test_migration_14_adds_o3_tables_and_columns_without_touching_old_rows(tmp_p
     assert not db.record_budget_alert("day:2026-12-06", "alert", 9.0, 10.0)  # once per period and level
     with pytest.raises(sqlite3.IntegrityError):
         db.record_budget_alert("day:2026-12-06", "weird", 1.0, 10.0)
+
+
+def test_new_requests_get_a_random_reference_and_old_ones_keep_their_number(tmp_path, monkeypatch, real_refs):
+    """Audit F13: REQ numbers were the row id (REQ-1, REQ-2...): guessable and a count of requests. New tickets get a
+    random 6-character reference without look-alike characters; tickets from before migration 28 keep their number,
+    which customers were already told."""
+    import config
+    monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "v27.db"))
+    with db.connect() as conn:
+        for migration in db.MIGRATIONS[:27]:
+            conn.executescript(migration)
+    with db.connect(write=True) as conn:
+        conn.execute("INSERT INTO conversations (title) VALUES ('old')")
+        conn.execute("INSERT INTO handoff_tickets (conversation_id, reason, summary, urgency) VALUES (1, 'r', 's', 'medium')")
+    db.init_db()
+    cid = db.create_conversation("new")
+    new = [db.create_ticket(cid, "request", {"summary": f"s{i}"}) for i in range(20)]
+    refs = {t["id"]: t["ref"] for t in db.list_tickets()}
+    assert refs[1] == "1"
+    assert len({refs[i] for i in new}) == 20
+    assert all(len(refs[i]) == 6 and set(refs[i]) <= set(db.REF_ALPHABET) for i in new)
+    assert not set(db.REF_ALPHABET) & set("0O1IL")
+    assert db.request_number(new[0]) == f"REQ-{refs[new[0]]}"
+
+
+def test_a_reference_clash_draws_again_and_gives_up_after_five_draws(monkeypatch):
+    # Value: protects=a new request still files when its random ref collides; fails_when=the IntegrityError retry
+    # misses the ref clash or loops forever; why_new=no test forces a clash; seam=none; no_claim=real draw randomness
+    cid = db.create_conversation("c")
+    draws = iter(["AAAAAA", "AAAAAA", "BBBBBB"])
+    monkeypatch.setattr(db, "_new_ref", lambda: next(draws))
+    first = db.create_ticket(cid, "request", {"summary": "a"})
+    second = db.create_ticket(cid, "request", {"summary": "b"})  # first draw clashes, the second is used
+    assert (db.request_number(first), db.request_number(second)) == ("REQ-AAAAAA", "REQ-BBBBBB")
+    calls = []
+    monkeypatch.setattr(db, "_new_ref", lambda: calls.append(1) or "AAAAAA")
+    with pytest.raises(sqlite3.IntegrityError):
+        db.create_ticket(cid, "request", {"summary": "c"})
+    assert len(calls) == 5 and len(db.list_tickets(cid)) == 2  # five draws, then the error; nothing half-written
+    assert db.request_number(999) is None

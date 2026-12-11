@@ -207,8 +207,10 @@ def test_schema_version(pg_app):
     assert db.schema_version() == 28
 
 
-def test_sqlite_conn_has_the_same_members():
+def test_sqlite_conn_has_the_same_members(monkeypatch):
     """The SQLite Conn matches the protocol: savepoint() rolls back only its own part, lock() is a no-op."""
+    monkeypatch.setattr(config, "DATABASE_URL", "")  # SQLite in a postgres run too (fresh_db pins DB_PATH to tmp)
+    db.init_db()
     with db.connect(write=True) as conn:
         assert conn.dialect == "sqlite"
         conn.lock(dbcore.K_SEED)

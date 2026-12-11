@@ -44,3 +44,14 @@ def test_a_ticket_ref_clash_is_recognised_by_constraint_name_and_drawn_again(mon
 ])
 def test_placeholders_translate_outside_quotes_and_comments(sql, expected):
     assert to_pyformat(sql) == expected
+
+
+def test_dialect_helpers_pick_text_list_and_limit_per_backend():
+    """DESIGN 1.6: pick() chooses a whole literal text; in_list() and limit() shape the parameter per dialect."""
+    from types import SimpleNamespace
+
+    import dbcore
+    lite, pg = SimpleNamespace(dialect="sqlite"), SimpleNamespace(dialect="postgres")
+    assert (dbcore.pick(lite, sqlite="A", postgres="B"), dbcore.pick(pg, sqlite="A", postgres="B")) == ("A", "B")
+    assert (dbcore.in_list(lite, (1, 2)), dbcore.in_list(pg, (1, 2))) == ("[1, 2]", [1, 2])
+    assert [dbcore.limit(lite, -1), dbcore.limit(pg, -1), dbcore.limit(pg, 5), dbcore.limit(pg, None)] == [-1, None, 5, None]

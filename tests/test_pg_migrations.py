@@ -14,7 +14,7 @@ from dbcore.pg_migrations import PG_MIGRATIONS, checksum
 from tests.support import pg
 
 # Shipped migrations, frozen: CLAUDE.md "never edit an old migration" applies to PG_MIGRATIONS too.
-SHIPPED = {28: "e9a5178cf00a90fa3afb8ae15ec98122ff566f926414730843340a13b8019ca0"}
+SHIPPED = {28: "00d462223500463a9741fdb1846162c0e6a6b95686958164b88ddef4168769a3"}  # 5a: el/en seed rows added (owner yes)
 
 
 @pytest.mark.no_eva_db
@@ -183,7 +183,9 @@ def test_ops_migrate_on_postgres_needs_the_migrator_url(empty_db, monkeypatch, c
     assert "DATABASE_MIGRATOR_URL is not set" in capsys.readouterr().err
 
 
-def test_ops_migrate_on_sqlite(capsys):
+def test_ops_migrate_on_sqlite(capsys, monkeypatch):
     import ops
+    monkeypatch.setattr(config, "DATABASE_URL", "")  # SQLite in a postgres run too (fresh_db pins DB_PATH to tmp)
+    db.init_db()
     assert ops.main(["migrate"]) == 0
     assert capsys.readouterr().out == "schema version 28: nothing to do\n"

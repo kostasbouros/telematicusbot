@@ -14,6 +14,7 @@ from datetime import datetime
 
 import config
 import db
+import dbcore
 
 RIGHTS = "Locked: decides who can sign in or change things. Set it in .env, so nobody can grant themselves rights."
 RESTART = "Read once when the app starts. Change it in .env and restart the app."
@@ -206,7 +207,18 @@ SETTINGS = {s.name: s for s in [
     _s("REDACT_STORED", "Locked", "bool", "true", "Redact personal data before messages are stored.", lock=GUARD),
     _s("REPEAT_CONTACT_USE_IP", "Locked", "bool", "false", "Use the audit IP for repeat-contact counts (needs legal sign-off).",
        lock=GUARD),
-    _s("DB_PATH", "Locked", "text", "data/eva.db", "Where the database file lives.", lock=RESTART),
+    _s("DB_PATH", "Locked", "text", "data/eva.db",
+       "Where the database file lives (SQLite only; ignored when DATABASE_URL is set).", lock=RESTART),
+    _s("DATABASE_URL", "Locked", "secret", "",
+       "Empty = SQLite at DB_PATH. A PostgreSQL URL for the app role (eva_app).", lock=RESTART),
+    _s("DATABASE_MIGRATOR_URL", "Locked", "secret", "",
+       "Used only to apply schema migrations (eva_migrator). Empty = the app only checks the version.", lock=RESTART),
+    _s("DB_POOL_MAX", "Locked", "int", "10", "Most PostgreSQL connections this process opens.", lock=RESTART),
+    _s("DB_STATEMENT_TIMEOUT_MS", "Locked", "int", "15000",
+       "Longest single query before PostgreSQL cancels it.", lock=RESTART),
+    _s("DB_LOCK_TIMEOUT_MS", "Locked", "int", "3000", "Longest wait for a row or advisory lock.", lock=RESTART),
+    _s("DB_SSLMODE", "Locked", "text", "", "Empty = from the URL. Production: verify-full.", lock=RESTART),
+    _s("DB_SSLROOTCERT", "Locked", "text", "", "Path of the server CA file (Cloud SQL server CA).", lock=RESTART),
     _s("MAX_CONCURRENT_MODEL_CALLS", "Locked", "int", "6", "Model calls running at once in this process.", lock=RESTART),
     _s("EVAL_JUDGE_MODEL", "Locked", "text", "claude-opus-5-5", "Model that grades the golden set.", lock=RESTART),
     _s("EVAL_DB_PATH", "Locked", "text", "data/evals.db", "Database for eval runs.", lock=RESTART),
@@ -454,12 +466,12 @@ def refresh():
         version = db.settings_version()
     except db.OperationalError:  # database not migrated yet
         return False
-    key = (config.DB_PATH, version)
-    if key == _STATE["key"] or (version == 0 and not _STATE["active"]):
-        _STATE["key"] = key
+    seen = (dbcore.backend_id(), version)  # which database, at which settings version
+    if seen == _STATE["key"] or (version == 0 and not _STATE["active"]):
+        _STATE["key"] = seen
         return False
     with _LOCK:
-        if key == _STATE["key"]:
+        if seen == _STATE["key"]:
             return False
         overrides = {k: v for k, v in db.settings_overrides().items() if k in EDITABLE}
         for name in EDITABLE:
@@ -477,5 +489,5 @@ def refresh():
             setattr(config, n, v)
         if any(os.environ.get(n) != secrets_before[n] for n in SECRETS):
             _clear_clients()
-        _STATE.update(key=key, active=bool(overrides))
+        _STATE.update(key=seen, active=bool(overrides))
     return True

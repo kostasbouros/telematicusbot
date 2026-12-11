@@ -69,10 +69,16 @@ def pg_template(pg_server):
     return pg_server.make_template("eva_template", _migrate_eva)
 
 
+# Until prompt 5 ports db.* to Postgres (owner decision 2026-12-11), the postgres run skips every test that is not a
+# schema test (marked no_eva_db) with this one reason. Prompt 5 replaces it with a per-domain list; 5d removes it.
+NOT_PORTED = "db.* not ported to Postgres yet (prompt 5)"
+
+
 def _postgres_db(request, monkeypatch):
     """A clone of the Eva template for this test, as eva_app; returns a cleanup callable."""
     if not pg.schema_built():
         pytest.skip(pg.SCHEMA_NOT_BUILT)
+    pytest.skip(NOT_PORTED)
     server = request.getfixturevalue("pg_server")
     name, url = server.clone(request.getfixturevalue("pg_template"))
     monkeypatch.setattr(config, "DATABASE_URL", url, raising=False)
@@ -113,6 +119,9 @@ def fresh_db(request, tmp_path, monkeypatch):
 
 def _pin_config(monkeypatch):
     """Config every test starts from, whatever .env says."""
+    # Never a real database: a developer's .env may point DATABASE_URL at one. fresh_db sets the test's own.
+    monkeypatch.setattr(config, "DATABASE_URL", "")
+    monkeypatch.setattr(config, "DATABASE_MIGRATOR_URL", "")
     # Known Claude models, Gemini and Ollama off: tests never depend on the developer's .env.
     monkeypatch.setattr(config, "FAST_MODEL", "claude-haiku-5-5")
     monkeypatch.setattr(config, "MODEL", "claude-sonnet-5-5")
@@ -157,6 +166,37 @@ def _pin_config(monkeypatch):
         "gemini-test": config._model("gemini", 2, (0.30, 2.50, 0.075), 1_000_000, enabled=False),
         "ollama-test": config._model("ollama", 1, (0.0, 0.0, 0.0), 32768, enabled=False, vision=False),
     }))
+
+
+@pytest.fixture
+def pg_eva(pg_server, pg_template):
+    """A clone of the migrated Eva template, empty (no first-run content): (server, database name). Dropped after."""
+    name, _ = pg_server.clone(pg_template)
+    yield pg_server, name
+    pg_server.drop(name)
+
+
+@pytest.fixture
+def owner_conn(pg_eva):
+    """A psycopg connection to pg_eva's database as eva_migrator, the owner (DESIGN 1.7): trigger probes and raw
+    statements the grants refuse to eva_app. Autocommit off: each test's changes roll back."""
+    import psycopg
+    server, name = pg_eva
+    with psycopg.connect(server.conninfo(name, "eva_migrator"), options="-c search_path=eva -c TimeZone=UTC") as conn:
+        yield conn
+        conn.rollback()
+
+
+@pytest.fixture
+def sqlite_ref(tmp_path, monkeypatch):
+    """The path of a fresh, migrated, empty SQLite database, whichever backend the run uses: the reference the
+    Postgres schema is compared with."""
+    path = str(tmp_path / "reference.db")
+    with monkeypatch.context() as mp:
+        mp.setattr(config, "DATABASE_URL", "", raising=False)
+        mp.setattr(config, "DB_PATH", path)
+        db.init_db()
+    return path
 
 
 @pytest.fixture

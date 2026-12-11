@@ -667,6 +667,12 @@ def init_db():
         dbcore.backend().migrate(MIGRATIONS)
 
 
+def schema_version():
+    """The logical schema version, the same number on both backends: SQLite PRAGMA user_version, Postgres the
+    highest schema_migrations row (docs/postgres/DESIGN.md 5.4). 0 before the first migration."""
+    return dbcore.backend().schema_version()
+
+
 # --- conversations -----------------------------------------------------------------------
 
 def create_conversation(title="", lesson_ids=(), content_revision_ids=(), language="el", client_ip=None,

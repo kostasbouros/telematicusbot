@@ -396,6 +396,7 @@ python ops.py backup --dir backups        # backups/eva-YYYY-MM-DD.db, integrity
 python ops.py restore-test --dir backups  # opens a copy of the newest backup: integrity_check + row counts
 python ops.py health                      # DB write, free disk (HEALTH_MIN_FREE_MB), last successful call per enabled
                                           #   provider from usage_log (HEALTH_STALE_HOURS)
+python ops.py migrate                     # apply pending schema migrations; on PostgreSQL runs as DATABASE_MIGRATOR_URL
 ```
 Example crontab (the app's host, UTC):
 ```

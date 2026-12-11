@@ -236,6 +236,17 @@ def test_accessibility_page_language_reply_announcement_and_delete_name(monkeypa
     assert 'const say = "";' in _a11y_script(at)
 
 
+def test_a_too_long_paste_is_cut_to_the_limit_with_a_note(monkeypatch):
+    """Audit F4: st.chat_input ignores a change longer than max_chars, so a long paste vanished silently. The page
+    script cuts the paste to config.MAX_INPUT_CHARS and shows (and announces) the language's note."""
+    _fake(monkeypatch)
+    at = AppTest.from_file(APP).run(timeout=30)
+    script = _a11y_script(at)
+    note = TEXT["el"]["input_too_long"].format(max=f"{config.MAX_INPUT_CHARS:,}")
+    assert f"limit = {config.MAX_INPUT_CHARS}, note = {json.dumps(note)};" in script
+    assert 'addEventListener("paste"' in script and 'stChatInputTextArea' in script
+
+
 def test_widget_teaser_is_a_button_and_phone_is_marked_required():
     """C05: A7 the greeting is a real button, hidden from the Tab order when not shown; A8 phone says required."""
     widget = (Path(APP).parent / "static" / "eva-widget.js").read_text(encoding="utf-8")
@@ -246,9 +257,8 @@ def test_widget_teaser_is_a_button_and_phone_is_marked_required():
 
 
 def test_a_model_outage_keeps_the_message_on_screen_and_offers_a_retry(monkeypatch):
-    """O2/O5: when every model fails, the customer's words stay on screen (and stored), the degraded-mode text
-    shows with an ai_unavailable ticket, and a Retry button re-runs the turn from SQLite without storing the
-    message twice."""
+    """O2/F2: when every model fails, the customer's words stay on screen (and stored), a warning and a Retry
+    button show, no ticket opens, and Retry re-runs the turn from SQLite without storing the message twice."""
     class Outage(FakeClient):
         down = True
 
@@ -265,18 +275,16 @@ def test_a_model_outage_keeps_the_message_on_screen_and_offers_a_retry(monkeypat
     at.run(timeout=30)
     at.chat_input[0].set_value("Is my tracker online?").run(timeout=30)
     assert not at.exception
-    assert _messages(at) == ["Is my tracker online?", TEXT["en"]["degraded"]]  # hours line hidden: [CONFIRM]
-    assert not at.warning  # the degraded text and the banner say it; the Retry button stays
-    assert "REQ-" in at.info[0].value
+    assert _messages(at) == ["Is my tracker online?"]
+    assert [w.value for w in at.warning] == [TEXT["en"]["unavailable_saved"]]
     cid = at.session_state.conversation_id
-    assert [r["content"] for r in db.load_messages(cid)] == ["Is my tracker online?"]  # fallback is display-only
-    [ticket] = db.list_tickets(cid)
-    assert ticket["reason"] == "ai_unavailable" and "Is my tracker online?" in ticket["payload"]
+    assert [r["content"] for r in db.load_messages(cid)] == ["Is my tracker online?"]
+    assert db.list_tickets(cid) == [] and not at.button(key="talk_to_person").disabled
 
     client.down = False
     at.button(key="retry_turn").click().run(timeout=30)
     assert not at.exception
-    assert _messages(at) == ["Is my tracker online?", TEXT["en"]["degraded"], "Back again."]
+    assert _messages(at) == ["Is my tracker online?", "Back again."]
     assert not at.warning and at.session_state.retry_pending is None
     assert [r["role"] for r in db.load_messages(cid)] == ["user", "assistant"]  # one user row, not two
 
@@ -386,6 +394,48 @@ def test_feedback_form_saves_the_rating_on_submit(monkeypatch):
     assert [(r["value"], r["comment"]) for r in db.list_ratings()] == [(1, "fast")]
 
 
+def test_reply_comment_has_a_send_button_and_a_sent_state(monkeypatch):
+    """Audit F11: a thumb is saved at once ("Thanks, noted."); the optional comment goes with a Send button, and
+    once sent the form is replaced by a confirmation."""
+    _fake(monkeypatch, message(text("S")), message(text("Hello!")))
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    at.chat_input[0].set_value("Hi").run(timeout=30)
+    key = f"fb_{at.session_state.display[-1]['message_id']}"
+    at.feedback(key=key).set_value(0).run(timeout=30)
+    assert [(f["value"], f["comment"]) for f in db.list_feedback()] == [(-1, "")]
+    assert TEXT["en"]["feedback_thanks"] in [c.value for c in at.caption]
+    at.text_input(key=f"{key}_comment").set_value("wrong menu name")
+    next(b for b in at.button if b.label == TEXT["en"]["send_feedback"]).click().run(timeout=30)
+    assert not at.exception
+    assert [(f["value"], f["comment"]) for f in db.list_feedback()] == [(-1, "wrong menu name")]
+    assert TEXT["en"]["feedback_sent"] in [c.value for c in at.caption]
+    assert not [w for w in at.text_input if w.key == f"{key}_comment"]
+
+
+def test_remember_device_box_sets_and_clears_the_cookie(monkeypatch):
+    """Audit F12: unticked by default; ticking links the chat to a device token (only its hash is stored) and
+    writes the cookie; unticking unlinks it and clears the cookie."""
+    _fake(monkeypatch, message(text("S")), message(text("Hello!")))
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    at.chat_input[0].set_value("Hi").run(timeout=30)
+    cid = at.session_state.conversation_id
+    box = at.sidebar.checkbox(key="remember_device_box")
+    assert box.label == TEXT["en"]["remember_device"] and not box.value
+    box.check().run(timeout=30)
+    token = at.session_state.device_token
+    cookie = next(e.proto.srcdoc for e in at.get("iframe") if "eva_device" in e.proto.srcdoc)
+    assert json.dumps(token) in cookie and f"Max-Age={config.RETENTION_DAYS * 86400}" in cookie
+    assert '"__Host-eva_device"' in cookie and '"; Secure"' in cookie  # HTTPS pages use the __Host- name
+    assert db.get_conversation(cid)["device_hash"] and token not in str(db.get_conversation(cid))
+    at.sidebar.checkbox(key="remember_device_box").uncheck().run(timeout=30)
+    cookie = next(e.proto.srcdoc for e in at.get("iframe") if "eva_device" in e.proto.srcdoc)
+    assert "Max-Age=0" in cookie and db.get_conversation(cid)["device_hash"] is None
+
+
 def test_refresh_reopens_the_chat_from_the_address_bar_token(monkeypatch):
     """C06: the URL carries a random token (never the id); a new session with it shows the same chat."""
     _fake(monkeypatch, message(text("S")), message(text("Hello Maria")))
@@ -416,3 +466,52 @@ def test_image_uploads_on_shows_the_notice_and_text_still_works(monkeypatch):
     at.chat_input[0].set_value("hi").run(timeout=30)
     assert not at.exception
     assert _messages(at) == ["hi", "Hello!"]
+
+
+def test_privacy_screen_shows_the_third_party_reply_and_stores_it(monkeypatch):
+    # Value: protects=a question about someone else's car gets the privacy reply on screen (N18); fails_when=app.py
+    # shows t["screened"] again; why_new=only ChatBot.screened_reply is tested; seam=none; no_claim=screen prompt quality
+    from types import SimpleNamespace
+    screen = message(text("P"))
+    screen.usage = SimpleNamespace(input_tokens=40, output_tokens=1, cache_read_input_tokens=0,
+                                   cache_creation_input_tokens=0)
+    client = _fake(monkeypatch, screen)
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    at.chat_input[0].set_value("Where is my neighbour's car right now?").run(timeout=30)
+    assert not at.exception and len(client.calls) == 1  # the screen only; no model answered
+    assert _messages(at) == ["Where is my neighbour's car right now?", TEXT["en"]["third_party"]]
+    rows = db.load_messages(at.session_state.conversation_id)
+    assert chatbot._text_of(rows[-1]["content"]) == TEXT["en"]["third_party"]
+    with db.connect() as conn:
+        reason = conn.execute("SELECT reason FROM usage_log ORDER BY id DESC LIMIT 1").fetchone()["reason"]
+    assert reason.startswith("Privacy screen:")
+
+
+def test_staff_translated_text_cannot_close_the_page_script(monkeypatch):
+    """Review fix: values in the page's inline scripts have < and > escaped, so a translation (approved by one
+    translation admin) holding "</script>" stays inert text inside the script."""
+    import i18n
+    _fake(monkeypatch)
+    real = i18n.texts
+    monkeypatch.setattr(i18n, "texts", lambda lang: {**real(lang), "input_too_long": "</script><b>{max}"})
+    script = _a11y_script(AppTest.from_file(APP).run(timeout=30))
+    assert "</script><b>" not in script and "\\u003c/script\\u003e\\u003cb\\u003e" in script
+
+
+def test_a_failed_reply_in_a_chat_with_a_request_still_says_so(monkeypatch):
+    """F2: a failed turn shows no reply text, so the warning shows even when the chat already has a request
+    (before F2 the degraded text said it; without the warning the customer saw only a bare Retry button)."""
+    client = FakeClient(error=RuntimeError("provider down"))
+    monkeypatch.setattr(chatbot, "_default_client", lambda: client)
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    at.session_state.pii["[PHONE_1]"] = "6912345678"
+    at.button(key="talk_to_person").click().run(timeout=30)
+    assert at.session_state.handoff_ticket
+    at.chat_input[0].set_value("Is my tracker online?").run(timeout=30)
+    assert not at.exception
+    assert TEXT["en"]["unavailable_saved"] in [w.value for w in at.warning]
+    assert at.button(key="retry_turn")

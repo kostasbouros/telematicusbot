@@ -15,7 +15,8 @@ import db
 import limits
 import logs
 import routing
-from chatbot import UNRESOLVED_LIMIT, ChatBot, PartialReply, ReplyFailed
+from chatbot import (DEVICE_COOKIE, DEVICE_COOKIE_HTTPS, UNRESOLVED_LIMIT, ChatBot, PartialReply, ReplyFailed,
+                     device_cookie_name)
 from guardrails import clean_image, redact_pii, safe_markdown
 import i18n
 from prompts import business_hours_line, ensure_default_content
@@ -59,9 +60,10 @@ h1 {font-size: 1.5rem !important; font-weight: 700 !important; letter-spacing: -
 [data-testid="stForm"] {border: 1px solid #E8E6E6; border-radius: 20px; padding: 1rem 1.1rem;}
 /* Starter questions: large, left-aligned tap targets. */
 .st-key-suggestions button {justify-content: flex-start; text-align: left; min-height: 3.25rem;
-                            background: #FFFFFF; transition: border-color .15s, background .15s;}
+                            background: #FFFFFF; border-color: #8A8A8A; color: #242323;
+                            transition: border-color .15s, background .15s;}  /* neutral: red reads as an error */
 .st-key-suggestions button > div, .st-key-suggestions button p {justify-content: flex-start; text-align: left;}
-.st-key-suggestions button:hover {border-color: #ED1C24; background: #FDECEC;}
+.st-key-suggestions button:hover {border-color: #242323; background: #F3F3F3;}
 @media (max-width: 640px) {
     .block-container {padding-bottom: 1rem;}
     .eva-hero {padding: 1.1rem 1rem; margin: 0.75rem 0 0.5rem;}
@@ -78,7 +80,7 @@ h1 {font-size: 1.5rem !important; font-weight: 700 !important; letter-spacing: -
 /* A2: the delete button's text label is read by screen readers but hidden on screen (icon-only look). */
 [class*="st-key-delete_"] button p {position: absolute; width: 1px; height: 1px; overflow: hidden;
                                     clip: rect(0 0 0 0); white-space: nowrap;}
-.st-key-a11y {position: absolute; height: 0; overflow: hidden;}  /* the zero-height script frame, _page_a11y */
+.st-key-a11y, .st-key-device_cookie {position: absolute; height: 0; overflow: hidden;}  /* zero-height script frames */
 </style>
 """
 # Inside the website chat panel (static/eva-widget.js): the panel header already shows Eva's name and status.
@@ -116,6 +118,50 @@ def _save_reply_feedback(entry, question):
         return
     db.save_feedback(entry["message_id"], ss.conversation_id, redact_pii(question), redact_pii(entry["content"]),
                      entry.get("model"), 1 if ss[key] == 1 else -1, redact_pii(ss.get(f"{key}_comment", "")))
+
+
+def _send_reply_comment(entry, question):
+    """F11: the comment form's Send button. The thumb was saved already; a blank comment sends nothing."""
+    key = f"fb_{entry['message_id']}"
+    if (st.session_state.get(f"{key}_comment") or "").strip():
+        _save_reply_feedback(entry, question)
+        st.session_state[f"{key}_sent"] = True
+
+
+def _js(value):
+    """A value for an inline <script>: JSON with < and > escaped, so staff-translated text or a planted cookie
+    can never close the script element (json.dumps alone leaves "</script>" intact)."""
+    return json.dumps(value).replace("<", "\\u003c").replace(">", "\\u003e")
+
+
+
+
+def _toggle_device():
+    """F12: the sidebar box. Ticked -> a new token, this session's chats linked; unticked -> unlinked and the cookie
+    cleared. The cookie itself is written by _write_device_cookie on the run that follows."""
+    ss = st.session_state
+    bot = ChatBot(ss)
+    if ss.remember_device_box:
+        ss.device_cookie = bot.remember_device()
+    else:
+        bot.forget_device()
+        ss.device_cookie = ""
+
+
+def _write_device_cookie(token):
+    """Set (token) or clear ("") the device cookie on the page, from a same-origin zero-height frame."""
+    age = int(config.RETENTION_DAYS * 86400) if token else 0
+    script = """<script>
+try {
+  const page = window.parent;
+  const https = page.location.protocol === "https:";
+  const name = https ? %s : %s;  // must match chatbot.device_cookie_name
+  page.document.cookie = name + "=" + %s + "; Max-Age=%d; Path=/; SameSite=Strict" + (https ? "; Secure" : "");
+  if (https) page.document.cookie = %s + "=; Max-Age=0; Path=/";  // a pre-__Host- cookie is no longer read
+} catch (e) { /* not same-origin: nothing to do */ }
+</script>""" % (_js(DEVICE_COOKIE_HTTPS), _js(DEVICE_COOKIE), _js(token), age, _js(DEVICE_COOKIE))
+    with st.container(key="device_cookie"):
+        components.html(script, height=0)
 
 
 def _save_rating():
@@ -175,12 +221,15 @@ def _change_language():
             db.set_conversation_language(ss.conversation_id, ss.lang)
 
 
-def _page_a11y(lang, message, nonce, scroll=None):
+def _page_a11y(lang, message, nonce, scroll=None, note=""):
     """A3: set the page's lang (Streamlit always serves lang="en"). A1: say `message` (fixed i18n text, never model
     text) through a role="status" region kept in the page body, outside Streamlit's React tree. The component frame is
     same-origin; `nonce` changes the frame so the script runs again for each new reply.
     scroll: "form" shows the support form's top, "top" the page top; Streamlit pins chat pages to the bottom, which on
-    a phone hides the header and the form's phone field."""
+    a phone hides the header and the form's phone field.
+    note (F4): st.chat_input ignores any change longer than max_chars, so a long paste vanished without a word. A
+    paste that would pass config.MAX_INPUT_CHARS is cut to fit, and `note` is shown and announced. The handler is
+    re-added by each new frame (the old frame's functions die with it)."""
     script = """<script>/* %s */
 try {
   const doc = window.parent.document;
@@ -197,8 +246,35 @@ try {
   if (say) { live.textContent = ""; setTimeout(() => { live.textContent = say; }, 150); }
   const target = {form: ".st-key-support_form_open", top: '[data-testid="stMainBlockContainer"]'}[%s];
   if (target) [300, 900].forEach(ms => setTimeout(() => doc.querySelector(target)?.scrollIntoView({block: "start"}), ms));
+  const view = doc.defaultView, limit = %s, note = %s;
+  if (view.evaPaste) doc.removeEventListener("paste", view.evaPaste, true);
+  view.evaPaste = ev => {
+    const box = ev.target;
+    if (!box || box.dataset?.testid !== "stChatInputTextArea") return;
+    const pasted = ev.clipboardData?.getData("text") || "";
+    const start = box.selectionStart, end = box.selectionEnd, kept = box.value.length - (end - start);
+    if (kept + pasted.length <= limit) return;
+    ev.preventDefault();
+    const value = box.value.slice(0, start) + pasted.slice(0, Math.max(0, limit - kept)) + box.value.slice(end);
+    Object.getOwnPropertyDescriptor(view.HTMLTextAreaElement.prototype, "value").set.call(box, value);
+    box.dispatchEvent(new view.Event("input", {bubbles: true}));  // React's onChange, now within max_chars
+    let tip = doc.getElementById("eva-limit");
+    if (!tip) {
+      tip = doc.createElement("div");
+      tip.id = "eva-limit";
+      tip.setAttribute("role", "status");
+      tip.style.cssText = "position:fixed;left:50%%;bottom:6.5rem;transform:translateX(-50%%);z-index:1000;"
+        + "max-width:min(90vw,40rem);padding:.6rem .9rem;border-radius:12px;background:#242323;color:#FFFFFF;font-size:.9rem";
+      doc.body.appendChild(tip);
+    }
+    tip.textContent = note;
+    tip.hidden = false;
+    view.clearTimeout(view.evaTip);
+    view.evaTip = view.setTimeout(() => { tip.hidden = true; }, 8000);
+  };
+  doc.addEventListener("paste", view.evaPaste, true);
 } catch (e) { /* not same-origin: nothing to do */ }
-</script>""" % (nonce, json.dumps(lang), json.dumps(message), json.dumps(scroll))
+</script>""" % (nonce, _js(lang), _js(message), _js(scroll), config.MAX_INPUT_CHARS, _js(note))
     with st.container(key="a11y"):
         components.html(script, height=0)
 
@@ -234,6 +310,11 @@ bot = ChatBot(ss)  # seeds ss.messages with seed_messages() on first run; they a
 if "restore_checked" not in ss:  # C06: a refresh is a new session; the ?chat= token reopens the visitor's chat
     ss.restore_checked = True
     bot.restore(st.query_params.get("chat"))
+if "device_checked" not in ss:  # F12: an opted-in device's cookie lists its chats in History (none is opened)
+    ss.device_checked = True
+    if config.REMEMBER_DEVICE and not WIDGET and bot.restore_device(
+            st.context.cookies.get(device_cookie_name(st.context.url))):
+        ss.device_cookie = ss.device_token  # written again with a fresh expiry
 # Every state change ends in a rerun or an on_click callback, so syncing here keeps the URL on the current chat.
 resume_token = ss.resume_tokens.get(ss.conversation_id) if config.RESUME_MINUTES else None
 if resume_token:
@@ -243,14 +324,15 @@ elif "chat" in st.query_params:
 t = i18n.texts(ss.lang)  # staff-edited text: escape it before any HTML
 scroll = "form" if ss.pop("scroll_to_form", False) else (None if ss.display else "top")
 ss.scroll_n = ss.get("scroll_n", 0) + bool(scroll)  # a new frame each time, so the scroll runs again
-_page_a11y(ss.lang, t["replied"] if ss.pop("announce_reply", False) else "", f"{len(ss.display)}.{ss.scroll_n}", scroll)
+_page_a11y(ss.lang, t["replied"] if ss.pop("announce_reply", False) else "", f"{len(ss.display)}.{ss.scroll_n}", scroll,
+           t["input_too_long"].format(max=f"{config.MAX_INPUT_CHARS:,}"))
 
 ss.lang_picker = ss.lang  # follows ss.lang when a reopened conversation restores its language
 if WIDGET:
     lang_col, new_col = st.columns([3, 2], vertical_alignment="center")
 else:
     title_col, lang_col = st.columns([3, 2], vertical_alignment="center")
-    title_col.title(TITLE)
+    title_col.title(TITLE, anchor=False)
     title_col.markdown(f'<div class="eva-sub">{escape(t["subtitle"], quote=False)}</div>', unsafe_allow_html=True)
     new_col = lang_col
 with lang_col:
@@ -268,20 +350,34 @@ st.markdown(f'<div class="eva-disclosure" role="note" aria-label="{escape(t["dis
 if not ss.handoff_ticket:  # one ticket per chat: once it exists the banner below replaces the form
     with st.expander(t["form_title"], icon=":material/call:", key="support_form_open", on_change="rerun"):  # keyed state, so code can reopen it after the user closed it
         with st.form("support_form"):
-            st.text_input(t["form_name"], key="form_name", max_chars=100)
-            st.text_input(t["form_phone"], key="form_phone", max_chars=30)
+            st.text_input(t["form_name"], key="form_name", max_chars=100, autocomplete="name")
+            st.text_input(t["form_phone"], key="form_phone", max_chars=30, autocomplete="tel")
             st.text_input(t["form_plate"], key="form_plate", max_chars=20)
             st.text_input(t["form_time"], key="form_time", max_chars=60)
             st.text_area(t["form_message"], key="form_message", max_chars=config.MAX_INPUT_CHARS)
             st.form_submit_button(t["send_request"], type="primary", icon=":material/send:", on_click=_send_request)
         if ss.get("form_error"):
             st.error(t["form_phone_invalid"])
+# The request banner sits where the form was, so a callback confirmation shows next to it (audit).
+held = bool(ss.conversation_id and db.takeover_holder(ss.conversation_id))  # C02: a person holds the chat
+live = held or bool(ss.handoff_ticket and app_settings.live_hours_open())
+if ss.handoff_ticket:
+    ticket = db.list_tickets(ss.conversation_id)[0]
+    details = " · ".join(filter(None, [
+        ticket["plate"] and f"{t['plate']}: **{ticket['plate']}**",
+        ticket["contact_phone"] and f"{t['phone']}: **{ticket['contact_phone']}**",
+    ]))
+    hours = business_hours_line(ss.lang)  # staff-managed content only; hidden while unconfirmed
+    st.info(f"{t['request_number']}: **REQ-{ticket['ref']}**  \n" + (details + "  \n" if details else "")
+            + t["colleague"] + (f"  \n{hours}" if hours else "")
+            + ("" if ticket["contact_phone"] else f"  \n{t['handoff_no_phone']}")
+            + (f"  \n{t['live_held' if held else 'live_open']}" if live else ""), icon=":material/confirmation_number:")
 if "disclosure_shown_at" not in ss:  # stored on the conversation when it is created (chatbot._conversation_id)
     ss.disclosure_shown_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 with st.sidebar:
     st.button(t["new_chat"], icon=":material/add:", type="primary", on_click=_new_chat, use_container_width=True)
-    st.subheader(t["history"])
+    st.subheader(t["history"], anchor=False)
     mine = ss.session_conversation_ids  # only conversations started in this browser session
     conversations = db.list_conversations(mine)
     if not conversations:
@@ -302,6 +398,13 @@ with st.sidebar:
                 if cid == ss.conversation_id:
                     bot.new_conversation()
             st.rerun()
+
+    if config.REMEMBER_DEVICE and not WIDGET:  # F12: opt-in, off until the customer ticks it
+        ss.setdefault("remember_device_box", bool(ss.device_token))
+        st.checkbox(t["remember_device"], key="remember_device_box", on_change=_toggle_device)
+        st.caption(t["remember_help"].format(days=config.RETENTION_DAYS))
+    if "device_cookie" in ss:
+        _write_device_cookie(ss.pop("device_cookie"))
 
     if ss.conversation_id:
         st.divider()
@@ -355,19 +458,6 @@ if not ss.display and not shown:
                 col.button(question, icon=icon, key=f"suggest_{offset + i}", use_container_width=True,
                            on_click=lambda text=question: ss.update(pending_prompt=text))
 
-held = bool(ss.conversation_id and db.takeover_holder(ss.conversation_id))  # C02: a person holds the chat
-live = held or bool(ss.handoff_ticket and app_settings.live_hours_open())
-if ss.handoff_ticket:
-    ticket = db.list_tickets(ss.conversation_id)[0]
-    details = " · ".join(filter(None, [
-        ticket["plate"] and f"{t['plate']}: **{ticket['plate']}**",
-        ticket["contact_phone"] and f"{t['phone']}: **{ticket['contact_phone']}**",
-    ]))
-    hours = business_hours_line(ss.lang)  # staff-managed content only; hidden while unconfirmed
-    st.info(f"{t['request_number']}: **REQ-{ss.handoff_ticket}**  \n" + (details + "  \n" if details else "")
-            + t["colleague"] + (f"  \n{hours}" if hours else "")
-            + ("" if ticket["contact_phone"] else f"  \n{t['handoff_no_phone']}")
-            + (f"  \n{t['live_held' if held else 'live_open']}" if live else ""), icon=":material/confirmation_number:")
 
 
 @st.fragment(run_every=LIVE_POLL_S)
@@ -395,8 +485,14 @@ for i, entry in enumerate(ss.display):
             key = f"fb_{entry['message_id']}"
             st.feedback("thumbs", key=key, on_change=_save_reply_feedback, args=(entry, question))
             if ss.get(key) is not None:
-                st.text_input(t["reply_feedback"], key=f"{key}_comment",
-                              on_change=_save_reply_feedback, args=(entry, question))
+                st.caption(t["feedback_thanks"])  # F11: the thumb is saved at once
+                if ss.get(f"{key}_sent"):
+                    st.caption(t["feedback_sent"])
+                else:
+                    with st.form(f"{key}_form", border=False):
+                        st.text_input(t["reply_feedback"], key=f"{key}_comment")
+                        st.form_submit_button(t["send_feedback"], icon=":material/send:",
+                                              on_click=_send_reply_comment, args=(entry, question))
 
 if ss.get("unresolved_turns", 0) >= UNRESOLVED_LIMIT - 1 and not ss.handoff_ticket:
     st.info(t["offer_human"], icon=":material/person:")  # display-only; the next unresolved turn opens a ticket
@@ -406,8 +502,7 @@ elif ss.get("soft_capped") and not ss.handoff_ticket:
 retry = not shown and not held and ss.pop("retry_requested", False) and ss.get("retry_pending")
 if ss.get("retry_pending") and not shown and not retry and not held:
     # O2/O5: the last turn got no full reply. The message is stored; the customer chooses to retry (never automatic).
-    if not ss.handoff_ticket:  # with a ticket open, the degraded text and the banner already say it
-        st.warning(t["unavailable_saved"], icon=":material/cloud_off:")
+    st.warning(t["unavailable_saved"], icon=":material/cloud_off:")  # F2: the failed turn shows no reply text
     st.button(t["retry"], icon=":material/refresh:", key="retry_turn", on_click=_retry)
 
 
@@ -454,13 +549,13 @@ if shown or retry:
                 if model:
                     _stream_into(placeholder, bot.stream_reply(prompt, model, image))
                 else:
-                    reply = t["screened"]
+                    reply = bot.screened_reply()
                     bot.save_hidden_turn(prompt, reply)
                     placeholder.markdown(reply)
                     ss.display.append({"role": "assistant", "content": reply})
         except ReplyFailed as exc:
             # O5: the customer's message (and any partial reply) is stored; the rerun shows the retry offer.
-            # No words at all: last_reply is the degraded-mode text and a ticket is open (the banner shows it).
+            # No words at all: last_reply is empty and no ticket opens; the rerun shows the warning and Try again.
             if bot.last_reply:
                 ss.display.append({"role": "assistant", "content": bot.last_reply,
                                    "partial": isinstance(exc, PartialReply), "model": bot.last_model})

@@ -17,7 +17,7 @@ Text in [CONFIRM: ...] is NOT verified. Never state it as fact to a customer. Sa
 ## FAQ 3: I need to add, remove or change a user, a contact or a setting
 - **Customers say:** "αλλαγή κωδικού χρήστη", "προσθήκη επαφής", "create a new account", "change the email address", "snooze unit".
 - **Answer:** These are routine account changes handled by support, usually within the hour. Eva needs the details below and passes them on.
-- **Eva collects:** what to change (create user, deactivate user, new contact person, change email, alert recipients, snooze a unit), the user's name and company, the vehicles or area concerned, and who is authorised to ask. **[CONFIRM: who may authorise changes, and whether a request from the account owner's email is enough.]**
+- **Eva collects:** what to change (create user, deactivate user, new contact person, change email, alert recipients, snooze a unit), the user's name, email and company, the new user's role (admin, driver, viewer), the vehicles or area concerned, and who is authorised to ask. **[CONFIRM: who may authorise changes, and whether a request from the account owner's email is enough.]**
 - **Hand off:** always (Eva records the request and the details).
 
 ## FAQ 4: A driver's ID, PIN or tag is not accepted
@@ -28,8 +28,8 @@ Text in [CONFIRM: ...] is NOT verified. Never state it as fact to a customer. Sa
 
 ## FAQ 5: I get "towing", "unauthorized start" or "unauthorized driver" alerts that are false
 - **Customers say:** "ψευδές σήμα ρυμούλκησης", "UNAUTHORISED ενώ έχει το tag μαζί του", "false towing alarm", "I'm riding normally and keep getting alerts".
-- **Answer:** A false alert usually has a cause that can be found. Things seen in past tickets: the tag battery is weak or the tag has taken in water; the tag settings were lost; the unit is not wired to a switched power supply, so it cannot tell when the engine is on; the vehicle battery voltage is low; or the unit needs a reset or replacement. Ask whether the tag was with the driver, when it happened, and whether the vehicle was parked or moving. If it repeats, a technician check is the next step. **[CONFIRM: what Eva may say about SOC response and about whether alerts can be paused meanwhile.]**
-- **Eva collects:** plate, date and time of the alert, parked or driving, tag present or not, any recent battery change or work on the vehicle, contact number.
+- **Answer:** A false alert usually has a cause that can be found. Things seen in past tickets: the tag battery is weak or the tag has taken in water; the tag settings were lost; the unit is not wired to a switched power supply, so it cannot tell when the engine is on; the vehicle battery voltage is low; or the unit needs a reset or replacement. For an unauthorized start or driver alert, ask whether the tag was with the driver. Ask when it happened, and whether the vehicle was parked or moving. If it repeats, a technician check is the next step. **[CONFIRM: what Eva may say about SOC response and about whether alerts can be paused meanwhile.]**
+- **Eva collects:** plate, date and time of the alert, parked or driving, tag present or not (for unauthorized start or driver alerts only; it does not matter for towing), any recent battery change or work on the vehicle, contact number.
 - **Hand off:** always; propose a technician appointment when alerts repeat.
 
 ## FAQ 6: The battery drains, or I get low battery or power disconnection alerts
@@ -53,7 +53,7 @@ Text in [CONFIRM: ...] is NOT verified. Never state it as fact to a customer. Sa
 ## FAQ 9: I want a tracker installed (or removed). What do you need from me?
 - **Customers say:** "tracking installation needed", "deinstall tracker", "εγκατάσταση", "απεγκατάσταση", "ραντεβού".
 - **Answer:** Installation and removal need a technician visit. The request must give the details below, which match the template that appears in many tickets.
-- **Eva collects:** vehicle registration, make and model, VIN, engine number (if known), the address where the vehicle will be, a contact person with a phone number, and the preferred date. For removals, add the reason (sold, written off, moved to another vehicle) and where the old unit should go. Ask for one vehicle per request. **[CONFIRM: is one vehicle per ticket a firm rule? One resolution note rejected a ticket that listed 16 vehicles.]**
+- **Eva collects:** vehicle registration, make and model, VIN, engine number (if known), the address where the vehicle will be, a contact person with a phone number, and the preferred date. For removals, add the reason (sold, written off, moved to another vehicle) and where the old unit should go. Ask for one vehicle per request where possible (one ticket that listed 16 vehicles was rejected). **[CONFIRM: is one vehicle per ticket a firm rule?]**
 - **Hand off:** always, with the complete form.
 
 ## FAQ 10: I sold the vehicle, or I want to cancel the subscription, but I still get alerts or invoices

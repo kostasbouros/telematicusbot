@@ -227,7 +227,8 @@ def _item_editor(item, categories):
 
 def _confirm_setting(item):
     """C3: how [CONFIRM] text reaches the prompt. Saving adds a revision whose first line is the choice."""
-    modes = {"exclude": "Leave lines marked [CONFIRM] out of Eva's prompt",
+    modes = {"exclude": "Leave [CONFIRM: ...] notes out of Eva's prompt (the rest of the line stays; a bare [CONFIRM] "
+                        "line or a marked table row is left out)",
              "mark": "Send them with the marker; Eva says she will check and offers a colleague"}
     first, _, rest = item["body"].partition("\n")
     if "[CONFIRM" in first:

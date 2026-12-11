@@ -128,7 +128,7 @@ def _flags(message_id):
     with db.connect() as conn:
         flags = json.loads(conn.execute("SELECT grounding_flags FROM messages WHERE id = ?",
                                         (message_id,)).fetchone()[0])
-    return [f for f in flags if f != chatbot.NO_SOURCE]  # C3 figures only; K4 has its own tests (test_caching)
+    return [f for f in flags if f not in (chatbot.NO_SOURCE, chatbot.WRONG_LANGUAGE)]  # C3 figures only (K4, F6: test_caching)
 
 
 def test_flag_never_alters_stored_text():

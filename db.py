@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import sqlite3
 import threading
 import time
@@ -625,6 +626,25 @@ MIGRATIONS = [
     PRAGMA user_version = 26;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- Audit F12: opt-in "remember my chats on this device". SHA-256 of a random token kept in the customer's
+    -- browser cookie; the raw token is never stored. NULL = not remembered (the default).
+    ALTER TABLE conversations ADD COLUMN device_hash TEXT;
+    CREATE INDEX IF NOT EXISTS idx_conversations_device ON conversations(device_hash) WHERE device_hash IS NOT NULL;
+    PRAGMA user_version = 27;
+    COMMIT;
+    """,
+    """
+    BEGIN;
+    -- Audit F13: the customer-facing request number. New tickets get a random reference (db.REF_ALPHABET); tickets
+    -- from before keep their id, the number their customer was already given.
+    ALTER TABLE handoff_tickets ADD COLUMN ref TEXT;
+    UPDATE handoff_tickets SET ref = CAST(id AS TEXT);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_ticket_ref ON handoff_tickets(ref);
+    PRAGMA user_version = 28;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
@@ -723,6 +743,28 @@ def list_conversations(ids=None, limit=50):
                 (json.dumps(list(ids)), limit),
             ).fetchall()
     return [dict(r) for r in rows]
+
+
+def remember_device(conversation_ids, device_hash):
+    """F12: link the customer's own chats (this session's) to their device; deleted chats are skipped, and so is a
+    chat already linked to a device (it never moves off its owner's device)."""
+    with connect(write=True) as conn:
+        conn.execute("UPDATE conversations SET device_hash = ? WHERE deleted_at IS NULL AND device_hash IS NULL AND id IN "
+                     "(SELECT value FROM json_each(?))", (device_hash, json.dumps(list(conversation_ids))))
+
+
+def device_conversations(device_hash, limit=50):
+    """F12: ids of the chats linked to this device, newest first, without customer-deleted ones."""
+    with connect() as conn:
+        rows = conn.execute("SELECT id FROM conversations WHERE device_hash = ? AND deleted_at IS NULL "
+                            "ORDER BY id DESC LIMIT ?", (device_hash, limit)).fetchall()
+    return [r["id"] for r in rows]
+
+
+def forget_device(device_hash):
+    """F12: unlink every chat of this device ("Forget this device" or unticking the box)."""
+    with connect(write=True) as conn:
+        conn.execute("UPDATE conversations SET device_hash = NULL WHERE device_hash = ?", (device_hash,))
 
 
 def set_conversation_language(conversation_id, language):
@@ -1005,6 +1047,21 @@ def list_erasures(limit=50):
 
 # --- tickets and ratings -----------------------------------------------------------------
 
+REF_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"  # F13: no 0/O, 1/I/L, so a reference read aloud is not misheard
+REF_LENGTH = 6  # 31**6, about 887 million
+
+
+def _new_ref():
+    return "".join(secrets.choice(REF_ALPHABET) for _ in range(REF_LENGTH))
+
+
+def request_number(ticket_id):
+    """F13: what customers and staff see, "REQ-" + the ticket's reference (never the row id)."""
+    with connect() as conn:
+        row = conn.execute("SELECT ref FROM handoff_tickets WHERE id = ?", (ticket_id,)).fetchone()
+    return f"REQ-{row['ref']}" if row else None
+
+
 def create_ticket(conversation_id, kind, fields, idempotency_key=None):
     """fields: any of TICKET_FIELDS (reason and summary default to ''). Returns the ticket id. With an
     idempotency_key already used in this conversation, returns that ticket's id and creates nothing."""
@@ -1016,13 +1073,20 @@ def create_ticket(conversation_id, kind, fields, idempotency_key=None):
                                (conversation_id, idempotency_key)).fetchone()
             if row:
                 return row["id"]
-        return conn.execute(
-            "INSERT INTO handoff_tickets (conversation_id, kind, reason, summary, urgency, request_type, plate, "
-            "contact_name, contact_phone, preferred_contact_time, language, payload, idempotency_key) VALUES "
-            "(:conversation_id, :kind, :reason, :summary, :urgency, :request_type, :plate, :contact_name, "
-            ":contact_phone, :preferred_contact_time, :language, :payload, :idempotency_key)",
-            values | {"conversation_id": conversation_id, "kind": kind, "idempotency_key": idempotency_key},
-        ).lastrowid
+        for attempt in range(5):  # a clash on the unique ref index is astronomically rare; draw again
+            try:
+                return conn.execute(
+                    "INSERT INTO handoff_tickets (conversation_id, kind, reason, summary, urgency, request_type, plate, "
+                    "contact_name, contact_phone, preferred_contact_time, language, payload, idempotency_key, ref) "
+                    "VALUES (:conversation_id, :kind, :reason, :summary, :urgency, :request_type, :plate, "
+                    ":contact_name, :contact_phone, :preferred_contact_time, :language, :payload, :idempotency_key, "
+                    ":ref)",
+                    values | {"conversation_id": conversation_id, "kind": kind, "idempotency_key": idempotency_key,
+                              "ref": _new_ref()},
+                ).lastrowid
+            except sqlite3.IntegrityError as exc:
+                if "handoff_tickets.ref" not in str(exc) or attempt == 4:
+                    raise
 
 
 def ticket_by_key(conversation_id, idempotency_key):
@@ -1336,7 +1400,7 @@ def _flags(flags):
 
 
 def _confidence(body):
-    return "unverified" if "[CONFIRM" in body else "verified"  # same marker test as prompts._rendered_body
+    return "unverified" if "[CONFIRM" in body else "verified"  # same marker test as prompts._rendered_body (v1-v3)
 
 
 def _insert_revision(conn, item_id, body, actor, flags, status="draft"):
@@ -1742,13 +1806,15 @@ def open_handoffs():
     with connect() as conn:
         rows = conn.execute(
             "SELECT c.id AS conversation_id, c.handoff_reason AS reason, c.language, "
-            "MIN(t.id) AS ticket, MIN(t.created_at) AS since, GROUP_CONCAT(t.urgency) AS urgencies "
+            "MIN(t.id) AS ticket, (SELECT f.ref FROM handoff_tickets f WHERE f.conversation_id = c.id "
+            "ORDER BY f.id LIMIT 1) AS ref, "
+            "MIN(t.created_at) AS since, GROUP_CONCAT(t.urgency) AS urgencies "
             "FROM conversations c JOIN handoff_tickets t ON t.conversation_id = c.id "
             "WHERE c.handoff_reason IS NOT NULL AND c.deleted_at IS NULL AND c.ended_at IS NULL "
             "AND NOT EXISTS (SELECT 1 FROM takeover_events e WHERE e.conversation_id = c.id "
             "AND e.action = 'handback' AND e.created_at >= (SELECT MAX(t2.created_at) FROM handoff_tickets t2 "
             "WHERE t2.conversation_id = c.id)) GROUP BY c.id").fetchall()
-        result = [{k: r[k] for k in ("conversation_id", "reason", "language", "ticket", "since")}
+        result = [{k: r[k] for k in ("conversation_id", "reason", "language", "ticket", "ref", "since")}
                   | {"urgency": min(r["urgencies"].split(","), key=lambda u: URGENCY_RANK.get(u, 9)),
                      "holder": _holder(conn, r["conversation_id"])} for r in rows]
     return sorted(result, key=lambda h: (URGENCY_RANK.get(h["urgency"], 9), h["since"]))

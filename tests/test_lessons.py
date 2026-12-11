@@ -250,7 +250,7 @@ def test_renderer_v3_adds_precedence_only_with_lessons_and_keeps_the_knowledge_b
     assert prompts.LESSONS_PRECEDENCE in v3[0]["content"][1]["text"]
     assert prompts.LESSONS_PRECEDENCE not in v2[0]["content"][1]["text"]
     assert seed_messages(content, [], 3) == seed_messages(content, [], 2)
-    assert prompts.SEED_RENDERER_VERSION == 3
+    assert prompts.SEED_RENDERER_VERSION == 4
 
 
 # --- promotion into knowledge -----------------------------------------------------------------------------------------

@@ -1,9 +1,13 @@
+import itertools
+
 import pytest
 
 import config
 import db
 import i18n
 from prompts import ensure_default_content
+
+_REAL_NEW_REF = db._new_ref
 
 
 @pytest.fixture(autouse=True)
@@ -13,6 +17,9 @@ def fresh_db(tmp_path, monkeypatch):
     # Known Claude models, Gemini and Ollama off: tests never depend on the developer's .env.
     monkeypatch.setattr(config, "FAST_MODEL", "claude-haiku-5-5")
     monkeypatch.setattr(config, "MODEL", "claude-sonnet-5-5")
+    # app_settings reads os.environ (which load_dotenv filled from .env) and reloads config from it: pin both there too.
+    monkeypatch.setenv("FAST_MODEL", "claude-haiku-5-5")
+    monkeypatch.setenv("MODEL", "claude-sonnet-5-5")
     monkeypatch.setattr(config, "GEMINI_PAID_TIER_CONFIRMED", False)
     # Staff sign-in: OIDC with empty allowlists unless a test signs someone in (tests/test_security.py).
     monkeypatch.setattr(config, "STAFF_AUTH", "oidc")
@@ -51,9 +58,19 @@ def fresh_db(tmp_path, monkeypatch):
         "gemini-test": config._model("gemini", 2, (0.30, 2.50, 0.075), 1_000_000, enabled=False),
         "ollama-test": config._model("ollama", 1, (0.0, 0.0, 0.0), 32768, enabled=False, vision=False),
     }))
+    # F13: request references are random in the app; tests get "1", "2", ... (equal to the ids in a fresh database),
+    # so scripted replies can say REQ-1. The real generator is tested with the real_refs fixture.
+    refs = itertools.count(1)
+    monkeypatch.setattr(db, "_new_ref", lambda: str(next(refs)))
     db.init_db()
     ensure_default_content()
     i18n.ensure_default_ui_text()
+
+
+@pytest.fixture
+def real_refs(fresh_db, monkeypatch):
+    """F13: the app's random request references instead of the predictable test ones."""
+    monkeypatch.setattr(db, "_new_ref", _REAL_NEW_REF)
 
 
 @pytest.fixture

@@ -29,12 +29,15 @@ import routing
 import tools
 from guardrails import (ECHOED, _norm, filter_competitors, handoff_category, is_unresolved, known_tokens, output_flags,
                         parse_safety_keywords, redact_pii, safety_category, screen_input, source_ids,
-                        strip_confirm_stream, strip_markers, ungrounded_figures, unmask)
+                        strip_confirm_stream, strip_language_note, strip_markers, defuse_language_note, ungrounded_figures, unmask,
+                        wrong_language,
+                        GREEK_MAX_EN, GREEK_MIN_EL, LANGUAGE_MIN_LETTERS, greek_share)
 import i18n
 from prompts import (PROTECTED_CATEGORIES, SEED_RENDERER_VERSION, business_hours_line, identity,
                      knowledge_tokens, safety_keywords, seed_messages, seed_text)
 
 NO_SOURCE = "no source cited"  # K4: grounding flag for a v2+ reply that named no knowledge entry
+WRONG_LANGUAGE = "reply not in the chat's language"  # audit F6: the toggle sets the language (C5)
 # Lets the API drop (not reject) a replayed thinking block whose history changed, e.g. after a
 # knowledge edit or MAX_HISTORY trimming; the turn then runs without that reasoning.
 BINDING_BETA = "thinking-binding-controls-2026-08-01"
@@ -152,10 +155,39 @@ def _user_content(text, image):
     return [block] + ([{"type": "text", "text": text}] if text else [])
 
 
-def _text_of(content):
+# Audit F6: when the customer writes in the other script than the chat's language, the sent user turn ends with this
+# note. The system prompt already says it, but a note next to the message is what the model follows (live evals
+# 2026-12-09: L1 answered in Greek in an English chat). Stored as sent; _text_of strips it from everything shown.
+LANGUAGE_NOTE = {
+    "en": "The customer wrote in Greek, but this chat's language is English. Reply in English only.",
+    "el": "This chat's language is Greek. Reply in Greek only, in Greek letters, even if the customer wrote in "
+          "English or Greeklish.",
+}
+LANGUAGE_NOTE_TOGGLE = {  # the language rule's "offer once": only on the chat's first note
+    "en": " Offer once, in one short sentence, that they can switch to Greek with the language toggle at the top.",
+    "el": " If the message is in English (not Greeklish), offer once, in one short sentence, that they can switch "
+          "to English with the language toggle at the top.",
+}
+
+
+def language_note(text, lang, offered):
+    """F6: the note for a message written in the other script ("" otherwise, and for short messages and languages
+    other than el/en). Greeklish in an English chat is Latin script, so it is not detected."""
+    if lang not in LANGUAGE_NOTE or sum(ch.isalpha() for ch in text) < LANGUAGE_MIN_LETTERS:
+        return ""
+    share = greek_share(text)
+    if (lang == "en" and share < GREEK_MIN_EL) or (lang == "el" and share > GREEK_MAX_EN):
+        return ""
+    return f"\n\n<language_note>{LANGUAGE_NOTE[lang]}{'' if offered else LANGUAGE_NOTE_TOGGLE[lang]}</language_note>"
+
+
+def _text_of(content, user=False):
+    """The words of a message as people see them: text blocks joined. A customer turn (user=True) loses its F6
+    language note; a reply never does, so a note the model writes stays visible to the output check and to staff."""
+    strip = strip_language_note if user else (lambda t: t)
     if isinstance(content, str):
-        return content
-    return "".join(b["text"] for b in content if b.get("type") == "text")
+        return strip(content)
+    return "".join(strip(b["text"]) for b in content if b.get("type") == "text")
 
 
 class _TextBlock:
@@ -163,6 +195,19 @@ class _TextBlock:
 
     def __init__(self, text):
         self.text = text
+
+
+_DEVICE_SHAPE = re.compile(r"[A-Za-z0-9_-]{43}")  # F12: exactly what secrets.token_urlsafe(32) returns
+DEVICE_COOKIE = "eva_device"  # F12 over plain HTTP (local development)
+# Over HTTPS the browser accepts this name only from a Secure, Path=/, Domain-less cookie set by the page itself, so a
+# sibling subdomain or a plain-HTTP response cannot plant a device token in a customer's browser (fixation).
+DEVICE_COOKIE_HTTPS = "__Host-eva_device"
+
+
+def device_cookie_name(url):
+    """F12: the device cookie to read for a page at url (st.context.url). Over HTTPS only the __Host- cookie counts:
+    a plain eva_device cookie there may have been planted, so it is never adopted."""
+    return DEVICE_COOKIE_HTTPS if (url or "").lower().startswith("https://") else DEVICE_COOKIE
 
 
 def _resume_hash(token):
@@ -184,6 +229,7 @@ class ChatBot:
         self.last_model = None
         self.last_message_id = None
         self.fallbacks = []  # the rest of route()'s ranking, tried if the chosen model fails before replying
+        self.screened_text = "screened"  # the i18n text to show when route() returns None (set by the screen)
         self._usage = []  # this turn's API attempts, logged to usage_log once the turn is saved
         self._turn_id = None  # O1: shared by this turn's usage rows and log lines (logs.request_id)
         self._escalated_from = None  # the model that failed before the current fallback candidate
@@ -193,8 +239,12 @@ class ChatBot:
         self._turn_start = 0  # index in ss.messages where this turn's customer message sits (C4 confirmation)
         if getattr(self.ss, "lang", None) not in i18n.languages():
             self.ss.lang = i18n.DEFAULT_LANGUAGE
-        if not hasattr(self.ss, "session_conversation_ids"):  # the sidebar history: this session's chats only
-            self.ss.session_conversation_ids = []
+        if not hasattr(self.ss, "session_conversation_ids"):  # the sidebar history: this session's chats, plus a
+            self.ss.session_conversation_ids = []  # remembered device's (F12, opt-in); never anyone else's
+        if not hasattr(self.ss, "device_token"):  # F12: the raw cookie token while "remember this device" is on
+            self.ss.device_token, self.ss.device_ids = None, []
+        if not hasattr(self.ss, "started_ids"):  # F12: chats this session began (not reopened by a ?chat= link)
+            self.ss.started_ids = []
         if not hasattr(self.ss, "resume_tokens"):  # C06: cid -> the raw ?chat= token, this browser session only
             self.ss.resume_tokens = {}
         if not hasattr(self.ss, "messages"):
@@ -245,9 +295,9 @@ class ChatBot:
         # Real values from an earlier session are gone; reserve their tokens so new numbers never collide.
         self.ss.pii = dict.fromkeys(known_tokens(json.dumps([r["content"] for r in rows])))
         self.ss.display = []
-        t = i18n.texts(conversation["language"])
+        t = self._t()  # F7: the interface language is the customer's setting; the chat takes it below
         for r in rows:
-            text = _text_of(r["content"])
+            text = _text_of(r["content"], r["role"] == "user")
             if r["role"] == "user" and _has_image(r["content"]):  # C08: a marker, never the image itself
                 text = " ".join(filter(None, [text, t["image_attached"]]))
             if r["role"] == "user" and _is_plain_user(r) and text:
@@ -263,8 +313,8 @@ class ChatBot:
                                        | ({"staff": True} if r["staff"] else {}))
         self.ss.staff_seen = max((r["id"] for r in rows if r["staff"]), default=0)
         self.ss.conversation_id = conversation_id
-        enabled = i18n.languages()
-        self.ss.lang = conversation["language"] if conversation["language"] in enabled else i18n.DEFAULT_LANGUAGE
+        if conversation["language"] != self.ss.lang:  # as the language toggle does (app._change_language)
+            db.set_conversation_language(conversation_id, self.ss.lang)
         tickets = db.list_tickets(conversation_id)
         self.ss.handoff_ticket = tickets[0]["id"] if tickets else None
         self.ss.handoff_urgency = tickets[0]["urgency"] if tickets else None
@@ -297,6 +347,9 @@ class ChatBot:
             self.ss.resume_tokens[self.ss.conversation_id] = token
             log.info("knowledge block", extra={"knowledge_tokens": getattr(self.ss, "knowledge_tokens", None)})
             self.ss.session_conversation_ids.append(self.ss.conversation_id)
+            self.ss.started_ids.append(self.ss.conversation_id)
+            if self.ss.device_token:  # F12: a remembered device keeps its new chats too
+                db.remember_device([self.ss.conversation_id], _resume_hash(self.ss.device_token))
         return self.ss.conversation_id
 
     def restore(self, token):
@@ -306,15 +359,51 @@ class ChatBot:
         cid = db.resumable_conversation(_resume_hash(token), config.RESUME_MINUTES)
         if cid is None:
             return False
+        # A refresh is a new session with the default language, not a choice: the chat keeps its own (F7 is for
+        # opening a chat from History, where the customer's current setting wins).
+        language = db.get_conversation(cid)["language"]
+        if language in i18n.languages():
+            self.ss.lang = language
         self.load_conversation(cid)
         self.ss.resume_tokens[cid] = token
         if cid not in self.ss.session_conversation_ids:
             self.ss.session_conversation_ids.append(cid)
         return True
 
+    def remember_device(self):
+        """F12, opt-in: a new random token for this browser's cookie; the chats this session began are linked to its
+        hash. A chat reopened by a ?chat= link is not: that link lasts RESUME_MINUTES and must not become device access
+        for whoever holds it. Returns the token (app.py writes the cookie; only the hash is stored)."""
+        self.ss.device_token = secrets.token_urlsafe(32)
+        db.remember_device(self.ss.started_ids, _resume_hash(self.ss.device_token))
+        return self.ss.device_token
+
+    def restore_device(self, token):
+        """F12: a new tab presents the device cookie; that device's chats join this session's history list (none is
+        opened by itself). False for a missing or malformed token (app.py writes the token back into the page, so a
+        planted cookie must not carry markup). The shape check cannot tell an issued token from a planted one: over
+        HTTPS app.py reads only the __Host- cookie (device_cookie_name), which another origin cannot set."""
+        if not isinstance(token, str) or not _DEVICE_SHAPE.fullmatch(token):
+            return False
+        self.ss.device_token = token
+        self.ss.device_ids = [cid for cid in db.device_conversations(_resume_hash(token))
+                              if cid not in self.ss.session_conversation_ids]
+        self.ss.session_conversation_ids.extend(self.ss.device_ids)
+        return True
+
+    def forget_device(self):
+        """F12: unlink this device's chats and drop the older ones from this session's list (its own chats stay)."""
+        if self.ss.device_token:
+            db.forget_device(_resume_hash(self.ss.device_token))
+        keep = self.ss.conversation_id
+        self.ss.session_conversation_ids[:] = [cid for cid in self.ss.session_conversation_ids
+                                               if cid not in self.ss.device_ids or cid == keep]
+        self.ss.device_token, self.ss.device_ids = None, []
+
     def _prepare(self, user_input):
-        """What the model (and the database) gets: capped and, with REDACT_STORED, PII-redacted."""
-        text = user_input[: config.MAX_INPUT_CHARS]
+        """What the model (and the database) gets: capped, no typed <language_note> tag (F6) and, with REDACT_STORED,
+        PII-redacted."""
+        text = defuse_language_note(user_input[: config.MAX_INPUT_CHARS])
         return redact_pii(text, self.ss.pii) if config.REDACT_STORED else text
 
     def _display(self, text):
@@ -336,7 +425,7 @@ class ChatBot:
     def _withheld(self, reply, protected):
         """S3 output check: the reasons to withhold this reply from display ([] = show it). Read-only."""
         cid = self.ss.conversation_id
-        tickets = [t["id"] for t in db.list_tickets(cid)] if cid and "REQ-" in reply else []
+        tickets = [t["ref"] for t in db.list_tickets(cid)] if cid and "REQ-" in reply else []
         return output_flags(reply, protected, [seed_text(self.ss.messages[0]), self._customer_text()], tickets)
 
     def save_hidden_turn(self, user_input, reply):
@@ -416,6 +505,11 @@ class ChatBot:
         """The customer screen's texts in this chat's language (approved only, English for the rest)."""
         return i18n.texts(self.ss.lang)
 
+    def screened_reply(self):
+        """The fixed reply when route() returned None: the generic refusal, or (privacy screen) why Eva cannot share
+        another vehicle's location or details."""
+        return self._t()[self.screened_text]
+
     def _degraded_text(self):
         """Static degraded-mode reply: fixed text plus the staff-managed hours and contact line (hidden if unconfirmed)."""
         hours = business_hours_line(self.ss.lang)
@@ -488,9 +582,12 @@ class ChatBot:
                 verdict, usage = "screen failed", None
             if usage:
                 self._log_usage(config.FAST_MODEL, "screen", usage)
-            if verdict == "block":
+            if verdict in ("block", "privacy"):
+                self.screened_text = "third_party" if verdict == "privacy" else "screened"
                 if self._usage:
-                    self._usage[-1]["reason"] = "Blocked by the Haiku screen; no model answered."
+                    self._usage[-1]["reason"] = ("Privacy screen: asked about a vehicle or person that is not theirs; "
+                                                 "fixed reply." if verdict == "privacy"
+                                                 else "Blocked by the Haiku screen; no model answered.")
                 return None
             tier = 1 if verdict == "simple" else 2
         history = self._trimmed()
@@ -520,7 +617,10 @@ class ChatBot:
         self._title = text
         self.ss.retry_pending = None  # typing a new message instead of retrying drops the offer
         start = len(self.ss.messages)
-        self.ss.messages.append({"role": "user", "content": _user_content(text, image)})
+        offered = any(LANGUAGE_NOTE_TOGGLE.get(self.ss.lang, "\0") in json.dumps(m["content"])
+                      for m in self.ss.messages[2:] if m["role"] == "user")
+        sent = text + language_note(text, self.ss.lang, offered)  # F6; the title and display keep `text`
+        self.ss.messages.append({"role": "user", "content": _user_content(sent, image)})
         self._save(text, [self.ss.messages[start]])
         yield from self._answer(start, candidates)
 
@@ -533,7 +633,7 @@ class ChatBot:
         self.ss.retry_pending = None
         self._turn_started = self.clock()
         start = max(i for i, m in enumerate(self.ss.messages) if i >= 2 and _is_plain_user(m))
-        self._title = _text_of(self.ss.messages[start]["content"])
+        self._title = _text_of(self.ss.messages[start]["content"], user=True)
         if pending["model"]:
             candidates = [pending["model"]]
             self.reason = f"Manual retry, kept on {pending['model']} because a tool chain ran in this turn."
@@ -564,10 +664,7 @@ class ChatBot:
         try:
             yield from self._attempts(start, candidates, self._turn_started + config.TURN_DEADLINE_S, protected)
         except Exception as exc:
-            partial = self._fail(start, protected)
-            if not partial:  # O5 degraded mode: no model answered at all, so a person does (one ticket per chat)
-                self.request_human("ai_unavailable")
-                self.last_reply = self._degraded_text()
+            partial = self._fail(start, protected)  # no words: no ticket (audit F2); the app offers Try again
             if isinstance(exc, ReplyFailed) and not partial:
                 raise
             raise (PartialReply if partial else ReplyFailed)(type(exc).__name__) from exc
@@ -686,7 +783,7 @@ class ChatBot:
         flags = ungrounded_figures(reply, sources)
         # A figure the customer said in this chat is still flagged ("my plan includes 2 years" -> "yes, 2 years" is
         # the risk), but labelled ECHOED so staff can tell "you paid €50" noise from an invented figure.
-        customer = [_text_of(m["content"]) for m in self.ss.messages[1:] if m["role"] == "user"]
+        customer = [_text_of(m["content"], user=True) for m in self.ss.messages[1:] if m["role"] == "user"]
         said = set(flags) - set(ungrounded_figures(reply, sources + customer))
         flags = [ECHOED + f if f in said else f for f in flags]
         # K4: the frozen revision ids the reply named; an unknown id is dropped. v2+ replies with none go to review.
@@ -694,6 +791,8 @@ class ChatBot:
         sources = [i for i in dict.fromkeys(source_ids(reply)) if i in frozen]
         if not sources and getattr(self.ss, "seed_renderer_version", 1) >= 2:
             flags = flags + [NO_SOURCE]
+        if wrong_language(reply, self.ss.lang):  # F6: flagged for staff review; stored and shown as sent
+            flags = flags + [WRONG_LANGUAGE]
         # V2: whether this turn was a fallback, stored next to the reply for the KPI dashboard (content unchanged).
         self._save(self._title, self.ss.messages[self._stored:], model=self.last_model, grounding_flags=flags,
                    output_flags=withheld, fallback=self._is_fallback(self.last_reply), source_ids=sources)
@@ -728,7 +827,7 @@ class ChatBot:
         if self.ss.handoff_ticket and (urgency != "urgent" or getattr(self.ss, "handoff_urgency", None) == "urgent"):
             return self.ss.handoff_ticket
         history = self.ss.messages[2:]  # stored history: customer text is already redacted
-        words = [_text_of(m["content"]) for m in history if _is_plain_user(m) and _text_of(m["content"])] + (words or [])
+        words = [_text_of(m["content"], user=True) for m in history if _is_plain_user(m) and _text_of(m["content"], user=True)] + (words or [])
         blocks = [(m["role"], b) for m in history if isinstance(m["content"], list) for b in m["content"]]
         category = category or (handoff_category(words[-1]) if words else None)
         cid = self._conversation_id(words[-1] if words else self._t()["talk_to_person"])
@@ -910,7 +1009,7 @@ class ChatBot:
     def _customer_text(self):
         """Everything the customer typed in this chat, as stored (redacted): the model saw exactly this, so a raw
         phone or plate it writes that is not in here was not given by the customer."""
-        return "\n".join(_text_of(m["content"]) for m in self.ss.messages[2:] if _is_plain_user(m))
+        return "\n".join(_text_of(m["content"], user=True) for m in self.ss.messages[2:] if _is_plain_user(m))
 
     def _dispatch(self, cid, func_name, func_params):
         """(audit status, tool output). Order: validate, identity, duplicate, cap, confirmation, create."""
@@ -937,10 +1036,10 @@ class ChatBot:
         summary_text = " ".join(_norm(func_params["summary"]).split())
         key = hashlib.sha256(f"{func_name}:{summary_text}".encode()).hexdigest()
         if existing := db.ticket_by_key(cid, key):
-            return "duplicate", {"request_number": f"REQ-{existing}", "message": TICKET_MESSAGE}
+            return "duplicate", {"request_number": db.request_number(existing), "message": TICKET_MESSAGE}
         tickets = db.list_tickets(cid)
         if len(tickets) >= config.MAX_TICKETS_PER_CONVERSATION:
-            numbers = ", ".join(f"REQ-{t['id']}" for t in sorted(tickets, key=lambda t: t["id"]))
+            numbers = ", ".join(f"REQ-{t['ref']}" for t in sorted(tickets, key=lambda t: t["id"]))
             return "capped", {"error": TICKET_CAP.format(numbers=numbers)}
         if func_name == "create_support_request" and not self._confirmed():
             self.ss.confirm_pending_turn = self._turn_start
@@ -954,7 +1053,7 @@ class ChatBot:
         db.set_handoff_reason(cid, f"model_{kind}")
         self.ss.handoff_ticket, self.ss.handoff_urgency = ticket, params.get("urgency")
         self.ss.confirm_pending_turn = None
-        return "ok", {"request_number": f"REQ-{ticket}", "message": TICKET_MESSAGE}
+        return "ok", {"request_number": db.request_number(ticket), "message": TICKET_MESSAGE}
 
     def _confirmed(self):
         """C4: the customer said yes, in this turn, to a readback asked for in an earlier turn. Never model input."""

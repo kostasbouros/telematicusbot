@@ -34,7 +34,7 @@ def _queue():
     if not rows:
         st.info("No open handoffs.")
         return
-    st.dataframe([{"request": f"REQ-{h['ticket']}", "urgency": ("🔴 " if h["urgency"] == "urgent" else "")
+    st.dataframe([{"request": f"REQ-{h['ref']}", "urgency": ("🔴 " if h["urgency"] == "urgent" else "")
                    + h["urgency"], "waiting since": f"{h['since']} UTC", "reason": h["reason"],
                    "language": h["language"], "held by": h["holder"] or "nobody"} for h in rows], hide_index=True)
     st.caption(f"Updates every {REFRESH_S} seconds. Click Refresh to open a chat that arrived since.")
@@ -53,7 +53,7 @@ _queue()
 handoffs = db.open_handoffs()
 if not handoffs:
     st.stop()
-label = {h["conversation_id"]: f"REQ-{h['ticket']} · {h['urgency']} · {h['holder'] or 'free'}" for h in handoffs}
+label = {h["conversation_id"]: f"REQ-{h['ref']} · {h['urgency']} · {h['holder'] or 'free'}" for h in handoffs}
 chosen = st.selectbox("Open chat", list(label), format_func=label.get, key="inbox_chat")
 holder = db.takeover_holder(chosen)
 

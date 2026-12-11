@@ -112,7 +112,7 @@ if tickets and (total := db.count_tickets()) > len(tickets):
     st.caption(f"Showing the latest {len(tickets)} of {total} support requests.")
 if tickets:
     st.dataframe(
-        [{"request": f"REQ-{t['id']}", "created": t["created_at"], "kind": t["kind"], "type": t["request_type"],
+        [{"request": f"REQ-{t['ref']}", "created": t["created_at"], "kind": t["kind"], "type": t["request_type"],
           "urgency": t["urgency"], "plate": contact(t["plate"]), "phone": contact(t["contact_phone"]),
           "name": contact(t["contact_name"]),
           "call": t["preferred_contact_time"], "language": t["language"], "summary": t["summary"],

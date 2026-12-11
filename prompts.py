@@ -3,6 +3,7 @@
 Knowledge is staff-managed content in the database (pages/admin.py). knowledge/*.md are only the
 defaults imported into a fresh database.
 """
+import re
 from html import escape
 from pathlib import Path
 
@@ -14,7 +15,7 @@ KNOWLEDGE_DIR = Path(__file__).parent / "knowledge"
 # Any change to how the seed renders = a new _render_vN registered in _RENDERERS and a bump here. Never edit an old
 # renderer: each conversation freezes the version it started with (conversations.seed_renderer_version), and eval
 # runs record it (V1). [CONFIRM] docs/OPEN_ITEMS.md: owner.
-SEED_RENDERER_VERSION = 3
+SEED_RENDERER_VERSION = 4
 
 _IDENTITY = (
     "You are Eva, the virtual support assistant of a vehicle telematics company. You help customers with "
@@ -38,12 +39,16 @@ DEFAULT_CONTENT = [
     ("Examples", [("Example interactions", "examples.md"), ("Example: I don't know (Greek)", "example_dont_know.md"),
                   ("Example: handoff to a person (English)", "example_handoff.md"),
                   ("Example: support request with confirmation (Greek)", "example_ticket.md"),
-                  ("Example: how-to from the manual (English)", "example_how_to.md")]),
+                  ("Example: how-to from the manual (English)", "example_how_to.md"),
+                  ("Example: false alert while parked (Greek)", "example_false_alert_parked.md"),  # evals L4
+                  ("Example: unit not updating (English)", "example_not_updating.md")]),  # evals 8, N16
     ("Guardrails", [("Guardrails", "guardrails.md"), ("AI identity", "ai_identity.md"),
                     (SAFETY_KEYWORDS, "safety_keywords.md"), ("Grounding", "grounding.md"),
                     (CONFIRM_ITEMS, "confirm_items.md"), ("Reference data and tools", "reference_data.md"),
-                    ("Language, Greeklish and mixed input", "language_rule.md"), ("Register", "register.md")]),
+                    ("Language, Greeklish and mixed input", "language_rule.md"), ("Register", "register.md"),
+                    ("Buttons without a name", "manual_buttons.md")]),  # audit F10: icons lost in the manual's text
     ("Escalation policy", [("Tools & escalation", "tools_and_escalation.md"),
+                           ("Pending requests", "pending_requests.md"),  # audit F8: one mention, then drop it
                            (BUSINESS_HOURS, "business_hours.md")]),
 ]
 
@@ -193,6 +198,53 @@ def _render_v3(content, lessons):
     return seed
 
 
+_CONFIRM_NOTE = re.compile(r"\s*\**\[CONFIRM:[^\]]*\]\**")  # "**[CONFIRM: question]**": only the note is unverified
+_PLACEHOLDER_NOTE = re.compile(r"\[CONFIRM:\s*(?:\.\.\.|…)?\s*\]")  # text about the marker itself, not a note
+_LABEL = re.compile(r"^\s*[-*|]?\s*(?:\*\*[^*]*\*\*|[^:\s][^:]{0,40}:)?")  # "- **Answer:**" or "Contact:"
+
+
+def rendered_body_v4(body, mode):
+    """Part of renderer v4 (audit F9). 'exclude' removes each [CONFIRM: ...] note and keeps the verified rest of the
+    line (v1-v3 dropped the whole line, so 15 of 17 FAQ answers never reached Eva). A line with a bare [CONFIRM]
+    (wholly unverified, such as the business-hours line), a placeholder "[CONFIRM: ...]" (text about the marker), an
+    unclosed marker, a table row with a note (the note qualifies the cell: unconfirmed glossary terms stay out), or
+    nothing left but a label is still left out. 'mark' (and no setting) sends the text as written."""
+    body = body.strip()
+    if mode != "exclude":
+        return body
+    kept = []
+    for line in body.splitlines():
+        stripped = "" if _PLACEHOLDER_NOTE.search(line) else _CONFIRM_NOTE.sub("", line)
+        noted = stripped != line  # lines without a note stay byte-for-byte as written
+        stripped = stripped.rstrip() if noted else line
+        rest = _LABEL.sub("", stripped, count=1)
+        table_row = line.lstrip().startswith("|")  # a note in a cell qualifies that cell (glossary terms)
+        if (not stripped and line.strip()) or "[CONFIRM" in stripped or (noted and (table_row or not any(
+                ch.isalnum() for ch in rest))):
+            continue
+        kept.append(stripped)
+    return "\n".join(kept).strip()
+
+
+def _render_v4(content, lessons):
+    """Frozen once shipped. v3 with rendered_body_v4 for the knowledge bodies; the lessons block, ids, SOURCES_RULE
+    and breakpoints are the same as v3."""
+    mode = confirm_mode(content)
+    blocks = ((c, rendered_body_v4(c["body"], mode)) for c in content if c["title"] not in _NOT_RENDERED)
+    knowledge = "\n".join(
+        f'<knowledge id="r{c["revision_id"]}" category="{escape(c["category"])}" title="{escape(c["title"])}">'
+        f'\n{body}\n</knowledge>' for c, body in blocks if body
+    ) or "<knowledge>No knowledge has been provided.</knowledge>"
+    user = [{"type": "text", "text": knowledge + "\n" + SOURCES_RULE, "cache_control": {"type": "ephemeral"}}]
+    if lessons:
+        user.append({"type": "text", "text": "\n<approved_lessons>\n" + LESSONS_PRECEDENCE + "\n"
+                     + "\n".join(f"- {x}" for x in lessons) + "\n</approved_lessons>"})
+    return [
+        {"role": "user", "content": user},
+        {"role": "assistant", "content": [{"type": "text", "text": "Understood", "cache_control": {"type": "ephemeral"}}]},
+    ]
+
+
 def seed_text(message):
     """The seed's user turn as plain text: a string (v1) or text blocks (v2)."""
     content = message["content"]
@@ -206,4 +258,4 @@ def knowledge_tokens(seed):
     return routing.estimate_tokens(content if isinstance(content, str) else content[0]["text"])
 
 
-_RENDERERS = {1: _render_v1, 2: _render_v2, 3: _render_v3}
+_RENDERERS = {1: _render_v1, 2: _render_v2, 3: _render_v3, 4: _render_v4}

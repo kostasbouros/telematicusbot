@@ -533,6 +533,11 @@ mode. The image holds no secrets and no database (`.dockerignore`); both are mou
    docker build -t europe-west1-docker.pkg.dev/PROJECT_ID/eva/eva:1 .
    docker push europe-west1-docker.pkg.dev/PROJECT_ID/eva/eva:1
    ```
+   If the build machine's antivirus or proxy re-signs HTTPS (for example Avast's HTTPS scanning), `pip` fails with
+   `CERTIFICATE_VERIFY_FAILED`. Export that product's root certificate as a PEM file and pass it as a build
+   secret: `docker build --secret id=extra_ca,src=root.pem -t ... .` It is trusted only while packages install and
+   is never stored in the image. Running such a build on the same machine also needs it at run time:
+   `-v /path/root.pem:/certs/extra.pem:ro -e SSL_CERT_FILE=/certs/extra.pem`.
 2. Create a VM (an e2-small is enough to start) with a persistent disk, Docker installed, and a service account
    that can read the registry. Put `.env` and `.streamlit/secrets.toml` (staff sign-in) under `/srv/eva`:
    ```bash

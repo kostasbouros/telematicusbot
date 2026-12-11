@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import re
-import sqlite3
 import time
 
 import streamlit as st
@@ -121,14 +120,14 @@ def is_translation_admin():
 
 def friendly_error(exc):
     """A message a staff member can act on, for an exception from a save. Never the raw SQL error."""
-    if isinstance(exc, (PermissionError, ValueError)) and not isinstance(exc, sqlite3.Error):
+    if isinstance(exc, (PermissionError, ValueError)) and not isinstance(exc, db.DBError):
         return str(exc)
     text = str(exc)
-    if isinstance(exc, sqlite3.OperationalError) and "locked" in text:
+    if isinstance(exc, db.OperationalError) and "locked" in text:
         return "The database is busy with another save. Wait a few seconds, then try again. Nothing was changed."
-    if isinstance(exc, sqlite3.IntegrityError) and ("append-only" in text or "never deleted" in text):
+    if isinstance(exc, db.IntegrityError) and ("append-only" in text or "never deleted" in text):
         return "History cannot be edited or deleted. Nothing was changed: save a new version instead."
-    if isinstance(exc, sqlite3.IntegrityError):
+    if isinstance(exc, db.IntegrityError):
         return f"The database refused this change ({text}). Nothing was changed."
     logging.warning("staff action failed: %s", type(exc).__name__)  # the type only: messages may hold data
     return "Something went wrong and nothing was saved. Try again; if it keeps happening, tell engineering."

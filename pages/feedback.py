@@ -3,7 +3,6 @@
 Lessons reach every new conversation's prompt, so an editor only proposes one here, in their own words; it then
 needs a regression case, a second editor's approval and activation (pages/lessons.py, V3).
 """
-import sqlite3
 
 import streamlit as st
 
@@ -64,7 +63,7 @@ for item in queue:
                           disabled=not lesson.strip() or not acknowledged):
             try:
                 lesson_policy.propose(lesson, staff_email(), feedback_id=item["id"])
-            except (ValueError, sqlite3.Error) as exc:
+            except (ValueError, db.DBError) as exc:
                 st.error(friendly_error(exc))
             else:
                 notify("success", "Lesson proposed. A second editor approves it on the Lessons page.")

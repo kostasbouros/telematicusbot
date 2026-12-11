@@ -37,7 +37,8 @@
   to editors only; viewers see staff.HIDDEN (staff.contact / sees_contact, decided 2026-12-08). Reply rows in usage_log carry the routing reason (routing.explain).
 - Tool schemas live in config.TOOLS; implementations in tools.py; dispatch in ChatBot.handle_tool_use.
 - Tools that touch customer data take identity from session state, never from model-supplied input.
-- Persistence is SQLite (stdlib sqlite3) behind db.py ONLY. No SQL anywhere else. Parameterized queries only,
+- Persistence is SQLite (stdlib sqlite3) behind db.py and dbcore/ ONLY (dbcore = backend seam for the Postgres
+  migration). No SQL and no `import sqlite3` anywhere else; catch db.DBError / db.IntegrityError / db.OperationalError. Parameterized queries only,
   never f-strings or string concatenation into SQL. One short-lived connection per call (Streamlit runs
   scripts in threads), WAL + foreign_keys on. Schema changes = append a new migration string to
   db.MIGRATIONS (tracked by PRAGMA user_version); never edit an old one.

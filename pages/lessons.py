@@ -5,7 +5,6 @@ editor's approval, and activation is capped. Prefer promoting a lesson into know
 Conversations already started keep the lessons they froze, whatever happens here.
 """
 from datetime import datetime, timezone
-import sqlite3
 
 import streamlit as st
 
@@ -32,7 +31,7 @@ def _act(action, *args, done):
     """Run a db or lessons action; the result (done, or a refusal such as ValueError) is shown after the rerun."""
     try:
         action(*args)
-    except (ValueError, sqlite3.Error) as exc:
+    except (ValueError, db.DBError) as exc:
         notify("error", friendly_error(exc))
     else:
         notify("success", done)

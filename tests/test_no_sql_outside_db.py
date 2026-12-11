@@ -3,8 +3,8 @@
 Fails when a module outside them holds an SQL statement in a string, or imports sqlite3. Tests are exempt (they
 probe the database on purpose), and so is the one-off ETL tool the owner approved (D7, tools/sqlite_to_pg.py).
 
-KNOWN_DEBT is today's list of offenders. It must match exactly: a new offender fails, and so does a cleared one that
-is still listed, so the list only ever shrinks. Prompt 3 empties it.
+KNOWN_DEBT is the list of offenders. It must match exactly: a new offender fails, and so does a cleared one that
+is still listed, so the list only ever shrinks. Prompt 3 emptied it.
 """
 import ast
 import re
@@ -19,15 +19,7 @@ SQL = re.compile(r"\bSELECT\b[\s\S]+?\bFROM\b|\bINSERT\s+(?:OR\s+[A-Z]+\s+)?INTO
                  r"\bDELETE\s+FROM\b|\bCREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX|TRIGGER|VIEW)\b|\bPRAGMA\s+\w+|"
                  r"\bALTER\s+TABLE\b|\bDROP\s+(?:TABLE|INDEX|TRIGGER)\b")
 
-KNOWN_DEBT = {  # cleared by prompt 3 (db.DBError / db.IntegrityError / db.OperationalError replace these)
-    ("app_settings.py", "imports sqlite3"),
-    ("staff.py", "imports sqlite3"),
-    ("pages/admin.py", "imports sqlite3"),
-    ("pages/feedback.py", "imports sqlite3"),
-    ("pages/lessons.py", "imports sqlite3"),
-    ("pages/review.py", "imports sqlite3"),
-    ("pages/translations.py", "imports sqlite3"),
-}
+KNOWN_DEBT = set()  # prompt 3 cleared it: errors are db.DBError / db.IntegrityError / db.OperationalError
 
 
 def _modules():

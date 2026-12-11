@@ -1,5 +1,4 @@
 """C02/A05 live takeover: migration 25, holder rules, inbox order, AI pause, staff hours, both pages. Models faked."""
-import sqlite3
 from datetime import datetime
 from pathlib import Path
 
@@ -53,11 +52,11 @@ def test_migration_25_keeps_old_messages_and_events_are_append_only(tmp_path, mo
         assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) >= 25
     assert db.load_messages(cid)[0]["content"] == "hi" and db.load_messages(cid)[0]["staff"] is False
     assert db.pickup(cid, ANA)
-    with db.connect(write=True) as conn, pytest.raises(sqlite3.IntegrityError):
+    with db.connect(write=True) as conn, pytest.raises(db.IntegrityError):
         conn.execute("UPDATE takeover_events SET actor = 'x'")
-    with db.connect(write=True) as conn, pytest.raises(sqlite3.IntegrityError):
+    with db.connect(write=True) as conn, pytest.raises(db.IntegrityError):
         conn.execute("DELETE FROM takeover_events")
-    with db.connect(write=True) as conn, pytest.raises(sqlite3.IntegrityError):
+    with db.connect(write=True) as conn, pytest.raises(db.IntegrityError):
         conn.execute("INSERT INTO takeover_events (conversation_id, actor, action) VALUES (?, 'a', 'edit')", (cid,))
     with db.connect(write=True) as conn:  # a purge still works; the audit row stays without the chat
         conn.execute("UPDATE conversations SET created_at = datetime('now', '-200 days')")

@@ -1,7 +1,6 @@
 """K1 knowledge governance (review, approve, publish, expiry) and the K2 frozen seed renderer version."""
 import hashlib
 import json
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -217,7 +216,7 @@ def test_approval_needs_review_and_a_signed_in_approver():
     "UPDATE content_publication_items SET revision_id = 1",
 ])
 def test_content_rows_are_never_deleted_or_rewritten(sql):
-    with pytest.raises(sqlite3.IntegrityError), db.connect(write=True) as conn:
+    with pytest.raises(db.IntegrityError), db.connect(write=True) as conn:
         conn.execute(sql)
 
 

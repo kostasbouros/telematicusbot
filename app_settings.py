@@ -8,7 +8,6 @@ sign in, safeguards, values read once at startup) are shown but never changed he
 import importlib
 import os
 import re
-import sqlite3
 import threading
 from dataclasses import dataclass
 from datetime import datetime
@@ -453,7 +452,7 @@ def refresh():
     object if the app ever runs several processes."""
     try:
         version = db.settings_version()
-    except sqlite3.OperationalError:  # database not migrated yet
+    except db.OperationalError:  # database not migrated yet
         return False
     key = (config.DB_PATH, version)
     if key == _STATE["key"] or (version == 0 and not _STATE["active"]):

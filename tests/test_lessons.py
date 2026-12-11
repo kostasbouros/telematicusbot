@@ -1,5 +1,4 @@
 """V3 lessons lifecycle: reviewed prompt changes. Every model client is mocked; a live client raises."""
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -158,14 +157,14 @@ def test_case_ids_match_the_golden_set():
 
 def test_lessons_cannot_be_deleted_edited_or_revived():
     lesson_id = live_lesson("Archived, never deleted.")
-    with db.connect(write=True) as conn, pytest.raises(sqlite3.IntegrityError, match="never deleted"):
+    with db.connect(write=True) as conn, pytest.raises(db.IntegrityError, match="never deleted"):
         conn.execute("DELETE FROM lessons WHERE id = ?", (lesson_id,))
-    with db.connect(write=True) as conn, pytest.raises(sqlite3.IntegrityError, match="append-only"):
+    with db.connect(write=True) as conn, pytest.raises(db.IntegrityError, match="append-only"):
         conn.execute("UPDATE lessons SET text = 'changed' WHERE id = ?", (lesson_id,))
-    with db.connect(write=True) as conn, pytest.raises(sqlite3.IntegrityError, match="fixed once approved"):
+    with db.connect(write=True) as conn, pytest.raises(db.IntegrityError, match="fixed once approved"):
         conn.execute("UPDATE lessons SET linked_case_id = 'x' WHERE id = ?", (lesson_id,))
     db.retire_lesson(lesson_id, APPROVER)
-    with db.connect(write=True) as conn, pytest.raises(sqlite3.IntegrityError, match="stays retired"):
+    with db.connect(write=True) as conn, pytest.raises(db.IntegrityError, match="stays retired"):
         conn.execute("UPDATE lessons SET status = 'active' WHERE id = ?", (lesson_id,))
     with pytest.raises(ValueError):
         db.retire_lesson(lesson_id, APPROVER)

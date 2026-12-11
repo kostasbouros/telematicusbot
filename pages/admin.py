@@ -13,7 +13,6 @@ import difflib
 import json
 from datetime import date, timedelta
 from pathlib import Path
-import sqlite3
 
 import streamlit as st
 
@@ -147,7 +146,7 @@ def _run(action, notice):
     """A K1 action; a refused one (ValueError from db, e.g. the two-person rule) is shown, not raised."""
     try:
         action()
-    except (ValueError, sqlite3.Error) as exc:
+    except (ValueError, db.DBError) as exc:
         st.session_state.admin_error = friendly_error(exc)
     else:
         st.session_state.admin_notice = notice
@@ -366,7 +365,7 @@ def _categories_tab(categories):
                 else:
                     db.update_category(category["id"], active=not category["active"])
                     done = f"Category “{category['name']}” " + ("archived." if category["active"] else "restored.")
-            except (ValueError, sqlite3.Error) as exc:
+            except (ValueError, db.DBError) as exc:
                 st.error(friendly_error(exc))
             else:
                 notify("success", done)
@@ -376,7 +375,7 @@ def _categories_tab(categories):
         if st.form_submit_button("Add category") and name.strip():
             try:
                 db.create_category(name.strip())
-            except (ValueError, sqlite3.Error) as exc:
+            except (ValueError, db.DBError) as exc:
                 st.error(friendly_error(exc))
             else:
                 notify("success", f"Category “{name.strip()}” added.")

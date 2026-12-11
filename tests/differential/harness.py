@@ -114,6 +114,7 @@ class SqliteTarget:
     def fresh(self):
         """An empty, migrated database without first-run content (like the golden contract's)."""
         self.monkeypatch.setattr(config, "DB_PATH", str(self.directory / f"differential-{next(self._runs)}.db"))
+        self.monkeypatch.setattr(config, "DATABASE_URL", "")  # a postgres run's fresh_db set its clone here
         refs = itertools.count(1)
         self.monkeypatch.setattr(db, "_new_ref", lambda: str(next(refs)))
         db.init_db()

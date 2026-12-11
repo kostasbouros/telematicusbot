@@ -435,6 +435,9 @@ CREATE TABLE ui_languages (
     -- New (Postgres only): insertion order. SQLite orders by its hidden rowid; the ETL fills seq in rowid order.
     seq        bigint GENERATED ALWAYS AS IDENTITY UNIQUE
 );
+-- The two languages SQLite migration 25 inserts (prompt 5a: missing from the first baseline; owner approved the edit).
+INSERT INTO ui_languages (code, label, name_en, enabled, created_by) VALUES
+    ('el', 'Ελληνικά', 'Greek', true, 'migration'), ('en', 'English', 'English', true, 'migration');
 
 CREATE TABLE ui_strings (
     key        text PRIMARY KEY,

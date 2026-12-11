@@ -69,17 +69,33 @@ def pg_template(pg_server):
     return pg_server.make_template("eva_template", _migrate_eva)
 
 
-# Until prompt 5 ports db.* to Postgres (owner decision 2026-12-11), the postgres run skips every test that is not a
-# schema test (marked no_eva_db) with this one reason. Prompt 5 replaces it with a per-domain list; 5d removes it.
+# Until prompt 5 has ported every domain (owner decision 2026-12-11), the postgres run skips, with this one reason,
+# every test that is not a schema test (marked no_eva_db) unless its node id starts with an entry of PORTED and with
+# none of GATED. Each of 5a to 5c adds its domain's tests; 5d removes the gate.
 NOT_PORTED = "db.* not ported to Postgres yet (prompt 5)"
+PORTED = (
+    # 5a: conversations, messages, usage_log, tool_audit, devices (+ the seeding and chat-path reads they need)
+    "tests/test_port_5a.py", "tests/test_device.py", "tests/test_resume.py", "tests/test_persistence.py",
+    "tests/differential/test_differential.py::test_sqlite_vs_postgres[customer_chat]",
+    "tests/test_dbcore.py::test_dialect_helpers",
+    # Prompt 4 tests that select SQLite themselves, and modules that need only ported functions
+    "tests/test_pg_", "tests/test_schema_parity.py", "tests/test_guardrails.py", "tests/test_routing.py",
+    "tests/test_providers.py", "tests/test_uploads.py", "tests/test_logs.py", "tests/test_no_sql_outside_db.py",
+)
+GATED = (
+    "tests/test_resume.py::test_expired_chat_starts_a_new_one",  # raw backdating needs the owner role (5d)
+    "tests/test_persistence.py::test_feedback_becomes_lesson",  # feedback and lessons: 5b
+    "tests/test_persistence.py::test_lessons_frozen_per_conversation",  # lessons: 5b
+)
 
 
 def _postgres_db(request, monkeypatch):
     """A clone of the Eva template for this test, as eva_app; returns a cleanup callable."""
     if not pg.schema_built():
         pytest.skip(pg.SCHEMA_NOT_BUILT)
-    pytest.skip(NOT_PORTED)
-    server = request.getfixturevalue("pg_server")
+    if not request.node.nodeid.startswith(PORTED) or request.node.nodeid.startswith(GATED):
+        pytest.skip(NOT_PORTED)
+    server =request.getfixturevalue("pg_server")
     name, url = server.clone(request.getfixturevalue("pg_template"))
     monkeypatch.setattr(config, "DATABASE_URL", url, raising=False)
 
@@ -95,14 +111,14 @@ def fresh_db(request, tmp_path, monkeypatch):
     """Every test gets its own database: a SQLite file (default), or a Postgres clone with EVA_TEST_BACKEND=postgres.
     The real data/eva.db is never touched."""
     _pin_config(monkeypatch)
+    # Both backends: a test that switches to SQLite in a postgres run must still never reach data/eva.db.
+    monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "eva.db"))
     cleanup = None
     if BACKEND == "postgres":
         if request.node.get_closest_marker("no_eva_db"):
             yield
             return
         cleanup = _postgres_db(request, monkeypatch)
-    else:
-        monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "eva.db"))
     # F13: request references are random in the app; tests get "1", "2", ... (equal to the ids in a fresh database),
     # so scripted replies can say REQ-1. The real generator is tested with the real_refs fixture.
     refs = itertools.count(1)

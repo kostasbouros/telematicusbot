@@ -695,8 +695,8 @@ def resumable_conversation(resume_hash, minutes):
         row = conn.execute(
             "SELECT c.id FROM conversations c WHERE c.resume_hash = ? AND c.deleted_at IS NULL "
             "AND c.ended_at IS NULL AND COALESCE((SELECT MAX(m.created_at) FROM messages m "
-            "WHERE m.conversation_id = c.id), c.created_at) >= datetime('now', ?)",
-            (resume_hash, f"-{float(minutes)} minutes"),
+            "WHERE m.conversation_id = c.id), c.created_at) >= ?",
+            (resume_hash, _utcnow(minus=timedelta(minutes=float(minutes)))),
         ).fetchone()
     return row["id"] if row else None
 
@@ -717,10 +717,12 @@ def list_conversations(ids=None, limit=50):
             rows = conn.execute("SELECT * FROM conversations WHERE deleted_at IS NULL ORDER BY id DESC LIMIT ?",
                                 (limit,)).fetchall()
         else:
-            rows = conn.execute(
-                "SELECT * FROM conversations WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?)) "
-                "ORDER BY id DESC LIMIT ?",
-                (json.dumps(list(ids)), limit),
+            rows = conn.execute(dbcore.pick(
+                conn,
+                sqlite="SELECT * FROM conversations WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?)) "
+                       "ORDER BY id DESC LIMIT ?",
+                postgres="SELECT * FROM conversations WHERE deleted_at IS NULL AND id = ANY(?) ORDER BY id DESC LIMIT ?"),
+                (dbcore.in_list(conn, ids), limit),
             ).fetchall()
     return [dict(r) for r in rows]
 
@@ -729,8 +731,13 @@ def remember_device(conversation_ids, device_hash):
     """F12: link the customer's own chats (this session's) to their device; deleted chats are skipped, and so is a
     chat already linked to a device (it never moves off its owner's device)."""
     with connect(write=True) as conn:
-        conn.execute("UPDATE conversations SET device_hash = ? WHERE deleted_at IS NULL AND device_hash IS NULL AND id IN "
-                     "(SELECT value FROM json_each(?))", (device_hash, json.dumps(list(conversation_ids))))
+        conn.execute(dbcore.pick(
+            conn,
+            sqlite="UPDATE conversations SET device_hash = ? WHERE deleted_at IS NULL AND device_hash IS NULL AND id IN "
+                   "(SELECT value FROM json_each(?))",
+            postgres="UPDATE conversations SET device_hash = ? WHERE deleted_at IS NULL AND device_hash IS NULL "
+                     "AND id = ANY(?)"),
+            (device_hash, dbcore.in_list(conn, conversation_ids)))
 
 
 def device_conversations(device_hash, limit=50):
@@ -762,8 +769,8 @@ def set_handoff_reason(conversation_id, reason):
 def delete_conversation(conversation_id):
     """Soft delete: hidden from the customer, kept for the staff audit until purge_older_than removes it."""
     with connect(write=True) as conn:
-        conn.execute("UPDATE conversations SET deleted_at = datetime('now') WHERE id = ? AND deleted_at IS NULL",
-                     (conversation_id,))
+        conn.execute("UPDATE conversations SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL",
+                     (_utcnow(), conversation_id))
 
 
 def append_messages(conversation_id, messages, hidden=False, model=None, safety_category=None,
@@ -783,10 +790,10 @@ def append_messages(conversation_id, messages, hidden=False, model=None, safety_
             last_id = conn.insert_returning_id(
                 "INSERT INTO messages (conversation_id, role, content_json, hidden, model, safety_category, "
                 "grounding_flags, output_flags, status, fallback, source_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (conversation_id, m["role"], json.dumps(m["content"]), int(hidden),
+                (conversation_id, m["role"], json.dumps(m["content"]), bool(hidden),
                  model if assistant else None, safety_category if assistant else None,
                  flags if last else None, withheld if last else None, status if last else None,
-                 (None if fallback is None else int(fallback)) if last else None, sources if last else None),
+                 (None if fallback is None else bool(fallback)) if last else None, sources if last else None),
             )
     return last_id
 
@@ -807,8 +814,8 @@ def list_grounding_flags(limit=100):
 def mark_grounding_reviewed(message_id):
     """Takes a flagged reply out of the review queue. Touches review metadata only, never content_json."""
     with connect(write=True) as conn:
-        conn.execute("UPDATE messages SET grounding_reviewed_at = datetime('now') WHERE id = ? "
-                     "AND grounding_reviewed_at IS NULL", (message_id,))
+        conn.execute("UPDATE messages SET grounding_reviewed_at = ? WHERE id = ? "
+                     "AND grounding_reviewed_at IS NULL", (_utcnow(), message_id))
 
 
 def load_messages(conversation_id):
@@ -827,8 +834,8 @@ def load_messages(conversation_id):
 def end_conversation(conversation_id, outcome):
     with connect(write=True) as conn:
         conn.execute(
-            "UPDATE conversations SET outcome = ?, ended_at = datetime('now') WHERE id = ?",
-            (outcome, conversation_id),
+            "UPDATE conversations SET outcome = ?, ended_at = ? WHERE id = ?",
+            (outcome, _utcnow(), conversation_id),
         )
 
 
@@ -1083,7 +1090,8 @@ def list_tickets(conversation_id=None, limit=-1):
     """Newest first. limit=-1 (SQLite: no limit) returns every ticket; staff pages pass a number."""
     with connect() as conn:
         if conversation_id is None:
-            rows = conn.execute("SELECT * FROM handoff_tickets ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+            rows = conn.execute("SELECT * FROM handoff_tickets ORDER BY id DESC LIMIT ?",
+                                (dbcore.limit(conn, limit),)).fetchall()
         else:
             rows = conn.execute(
                 "SELECT * FROM handoff_tickets WHERE conversation_id = ? ORDER BY id DESC", (conversation_id,)
@@ -1094,16 +1102,16 @@ def list_tickets(conversation_id=None, limit=-1):
 def save_rating(conversation_id, value, comment=""):
     with connect(write=True) as conn:
         conn.execute(
-            "INSERT INTO ratings (conversation_id, value, comment) VALUES (?, ?, ?) "
+            "INSERT INTO ratings (conversation_id, value, comment, created_at) VALUES (?, ?, ?, ?) "
             "ON CONFLICT(conversation_id) DO UPDATE SET value = excluded.value, comment = excluded.comment, "
-            "created_at = datetime('now')",
-            (conversation_id, value, comment),
+            "created_at = excluded.created_at",
+            (conversation_id, value, comment, _utcnow()),
         )
 
 
 def list_ratings(limit=50):
     with connect() as conn:
-        rows = conn.execute("SELECT * FROM ratings ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+        rows = conn.execute("SELECT * FROM ratings ORDER BY created_at DESC, conversation_id DESC LIMIT ?", (limit,)).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -1254,8 +1262,10 @@ def list_lessons():
 def lessons_by_ids(ids):
     """Lesson texts frozen into a conversation, in the given order, whether still active or not."""
     with connect() as conn:
-        rows = conn.execute(
-            "SELECT id, text FROM lessons WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(list(ids)),)
+        rows = conn.execute(dbcore.pick(
+            conn,
+            sqlite="SELECT id, text FROM lessons WHERE id IN (SELECT value FROM json_each(?))",
+            postgres="SELECT id, text FROM lessons WHERE id = ANY(?)"), (dbcore.in_list(conn, ids),)
         ).fetchall()
     texts = {r["id"]: r["text"] for r in rows}
     return [texts[i] for i in ids if i in texts]
@@ -1303,9 +1313,9 @@ def accuracy_stats():
 def list_categories(include_archived=True):
     with connect() as conn:
         rows = conn.execute(
-            "SELECT c.*, (SELECT COUNT(*) FROM content_items i WHERE i.category_id = c.id AND i.active = 1) "
-            "AS active_items FROM content_categories c WHERE c.active = 1 OR ? ORDER BY c.position, c.id",
-            (int(include_archived),),
+            "SELECT c.*, (SELECT COUNT(*) FROM content_items i WHERE i.category_id = c.id AND i.active = TRUE) "
+            "AS active_items FROM content_categories c WHERE c.active = TRUE OR ? ORDER BY c.position, c.id",
+            (bool(include_archived),),
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -1348,8 +1358,8 @@ def list_items(category_id, include_archived=True):
             "SELECT i.*, r.id AS revision_id, r.body, r.created_at AS updated_at, r.status, r.actor AS author, "
             "r.confidence, r.verified_by, r.verified_at, r.review_due, r.expires_at, r.source_ref FROM content_items i "
             "JOIN content_revisions r ON r.id = (SELECT MAX(id) FROM content_revisions WHERE item_id = i.id) "
-            "WHERE i.category_id = ? AND (i.active = 1 OR ?) ORDER BY i.position, i.id",
-            (category_id, int(include_archived)),
+            "WHERE i.category_id = ? AND (i.active = TRUE OR ?) ORDER BY i.position, i.id",
+            (category_id, bool(include_archived)),
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -1418,8 +1428,14 @@ _MOVES = {"submit": (("draft",), "in_review"), "send_back": (("in_review",), "dr
           "retire": (("draft", "in_review", "approved"), "retired")}
 
 
-def _utcnow():
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+def _utcnow(minus=timedelta()):
+    """Now (or `minus` before now) in UTC, as SQLite's datetime('now') writes it: computed here on both backends."""
+    return (datetime.now(timezone.utc) - minus).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _next_day(day):
+    """'YYYY-MM-DD' of the day after `day`: SQLite's date(?, '+1 day'), computed here on both backends."""
+    return (datetime.fromisoformat(day).date() + timedelta(days=1)).isoformat()
 
 
 def move_revision(revision_id, action):
@@ -1464,7 +1480,7 @@ def _publish(conn, actor, reason):
     publication_id = conn.insert_returning_id("INSERT INTO content_publications (actor, reason) VALUES (?, ?)",
                                   (actor, reason))
     conn.execute("INSERT INTO content_publication_items (publication_id, revision_id) "
-                 "SELECT ?, MAX(id) FROM content_revisions WHERE status = 'approved' GROUP BY item_id",
+                 "SELECT CAST(? AS INTEGER), MAX(id) FROM content_revisions WHERE status = 'approved' GROUP BY item_id",
                  (publication_id,))
     return publication_id
 
@@ -1479,7 +1495,7 @@ def published_snapshot(now=None):
             "JOIN content_revisions r ON r.id = p.revision_id "
             "JOIN content_items i ON i.id = r.item_id JOIN content_categories c ON c.id = i.category_id "
             "WHERE p.publication_id = ? AND r.status = 'approved' AND (r.expires_at IS NULL OR r.expires_at > ?) "
-            "AND i.active = 1 AND c.active = 1 ORDER BY c.position, c.id, i.position, i.id",
+            "AND i.active = TRUE AND c.active = TRUE ORDER BY c.position, c.id, i.position, i.id",
             (publication_id, now or _utcnow())).fetchall()
     return publication_id, [dict(r) for r in rows]
 
@@ -1565,10 +1581,15 @@ def current_content(now=None):
 def content_by_revision_ids(ids):
     """The content frozen into a conversation, in the given order, whether still current or not."""
     with connect() as conn:
-        rows = conn.execute(
-            "SELECT r.id AS revision_id, i.id AS item_id, c.name AS category, i.title, r.body FROM content_revisions r "
-            "JOIN content_items i ON i.id = r.item_id JOIN content_categories c ON c.id = i.category_id "
-            "WHERE r.id IN (SELECT value FROM json_each(?))", (json.dumps(list(ids)),)
+        rows = conn.execute(dbcore.pick(
+            conn,
+            sqlite="SELECT r.id AS revision_id, i.id AS item_id, c.name AS category, i.title, r.body "
+                   "FROM content_revisions r JOIN content_items i ON i.id = r.item_id "
+                   "JOIN content_categories c ON c.id = i.category_id WHERE r.id IN (SELECT value FROM json_each(?))",
+            postgres="SELECT r.id AS revision_id, i.id AS item_id, c.name AS category, i.title, r.body "
+                     "FROM content_revisions r JOIN content_items i ON i.id = r.item_id "
+                     "JOIN content_categories c ON c.id = i.category_id WHERE r.id = ANY(?)"),
+            (dbcore.in_list(conn, ids),)
         ).fetchall()
     by_id = {r["revision_id"]: dict(r) for r in rows}
     return [by_id[i] for i in ids if i in by_id]
@@ -1618,7 +1639,7 @@ def record_usage(rows):
     with connect(write=True) as conn:
         conn.executemany(
             _USAGE_INSERT,
-            [tuple(int(r.get(k, 0)) if k == "estimated" else r.get(k) for k in USAGE_FIELDS) for r in rows],
+            [tuple(bool(r.get(k, 0)) if k == "estimated" else r.get(k) for k in USAGE_FIELDS) for r in rows],
         )
 
 
@@ -1628,47 +1649,60 @@ def usage_by_model(start, end):
             "SELECT provider, model, COUNT(*) AS calls, SUM(input_tokens) AS input_tokens, "
             "SUM(output_tokens) AS output_tokens, SUM(cache_read_tokens) AS cache_read_tokens, "
             "SUM(cache_write_tokens) AS cache_write_tokens, SUM(cost_usd) AS cost_usd, "
-            "SUM(estimated) AS estimated_calls FROM usage_log "
-            "WHERE created_at >= ? AND created_at < date(?, '+1 day') "
-            "GROUP BY provider, model ORDER BY cost_usd DESC",
-            (start, end),
+            "SUM(CASE WHEN estimated THEN 1 ELSE 0 END) AS estimated_calls FROM usage_log "
+            "WHERE created_at >= ? AND created_at < ? "
+            "GROUP BY provider, model ORDER BY cost_usd DESC NULLS LAST, provider, model",
+            (start, _next_day(end)),
         ).fetchall()
     return [dict(r) for r in rows]
 
 
 def usage_by_day(start, end):
     with connect() as conn:
-        rows = conn.execute(
-            "SELECT date(created_at) AS day, model, SUM(cost_usd) AS cost_usd, "
-            "SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) AS tokens "
-            "FROM usage_log WHERE created_at >= ? AND created_at < date(?, '+1 day') GROUP BY 1, 2 ORDER BY 1, 2",
-            (start, end),
+        rows = conn.execute(dbcore.pick(
+            conn,
+            sqlite="SELECT date(created_at) AS day, model, SUM(cost_usd) AS cost_usd, "
+                   "SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) AS tokens "
+                   "FROM usage_log WHERE created_at >= ? AND created_at < ? GROUP BY 1, 2 ORDER BY 1, 2",
+            postgres="SELECT created_at::date AS day, model, SUM(cost_usd) AS cost_usd, "
+                     "SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) AS tokens "
+                     "FROM usage_log WHERE created_at >= ? AND created_at < ? GROUP BY 1, 2 ORDER BY 1, 2"),
+            (start, _next_day(end)),
         ).fetchall()
     return [dict(r) for r in rows]
 
 
 def usage_rows(start, end):
     with connect() as conn:
-        rows = conn.execute("SELECT * FROM usage_log WHERE created_at >= ? AND created_at < date(?, '+1 day') "
-                            "ORDER BY id", (start, end)).fetchall()
+        rows = conn.execute("SELECT * FROM usage_log WHERE created_at >= ? AND created_at < ? "
+                            "ORDER BY id", (start, _next_day(end))).fetchall()
     return [dict(r) for r in rows]
 
 
 def admin_conversations(start, end, limit=500):
     """Every conversation started in the range, customer-deleted ones included, with its usage totals."""
     with connect() as conn:
-        rows = conn.execute(
-            "SELECT c.id, c.title, c.language, c.created_at, c.ended_at, c.outcome, c.deleted_at, c.client_ip, "
-            "c.user_agent, c.knowledge_tokens, "
-            "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS messages, "
-            "COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) AS tokens, "
-            "COALESCE(SUM(u.cost_usd), 0) AS cost_usd, GROUP_CONCAT(DISTINCT u.model) AS models "
-            "FROM conversations c LEFT JOIN usage_log u ON u.conversation_id = c.id "
-            "WHERE c.created_at >= ? AND c.created_at < date(?, '+1 day') "
-            "GROUP BY c.id ORDER BY c.id DESC LIMIT ?",
-            (start, end, limit),
+        rows = conn.execute(dbcore.pick(
+            conn,
+            sqlite="SELECT c.id, c.title, c.language, c.created_at, c.ended_at, c.outcome, c.deleted_at, c.client_ip, "
+                   "c.user_agent, c.knowledge_tokens, "
+                   "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS messages, "
+                   "COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) "
+                   "AS tokens, COALESCE(SUM(u.cost_usd), 0) AS cost_usd, GROUP_CONCAT(DISTINCT u.model) AS models "
+                   "FROM conversations c LEFT JOIN usage_log u ON u.conversation_id = c.id "
+                   "WHERE c.created_at >= ? AND c.created_at < ? "
+                   "GROUP BY c.id ORDER BY c.id DESC LIMIT ?",
+            postgres="SELECT c.id, c.title, c.language, c.created_at, c.ended_at, c.outcome, c.deleted_at, "
+                     "c.client_ip, c.user_agent, c.knowledge_tokens, "
+                     "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS messages, "
+                     "COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) "
+                     "AS tokens, COALESCE(SUM(u.cost_usd), 0) AS cost_usd, string_agg(DISTINCT u.model, ',') AS models "
+                     "FROM conversations c LEFT JOIN usage_log u ON u.conversation_id = c.id "
+                     "WHERE c.created_at >= ? AND c.created_at < ? "
+                     "GROUP BY c.id ORDER BY c.id DESC LIMIT ?"),
+            (start, _next_day(end), limit),
         ).fetchall()
-    return [dict(r) for r in rows]
+    return [dict(r) | {"cost_usd": r["cost_usd"] or 0} for r in rows]
 
 
 def message_timeline(conversation_id):
@@ -1678,13 +1712,15 @@ def message_timeline(conversation_id):
         rows = conn.execute(
             "SELECT m.id, m.role, m.content_json, m.hidden, m.model, m.created_at, m.staff_actor, "
             "COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) AS tokens, "
-            "COALESCE(SUM(u.cost_usd), 0) AS cost_usd, MAX(u.estimated) AS estimated, MAX(u.reason) AS reason "
+            "COALESCE(SUM(u.cost_usd), 0) AS cost_usd, "
+            "MAX(CASE WHEN u.estimated THEN 1 WHEN NOT u.estimated THEN 0 END) AS estimated, MAX(u.reason) AS reason "
             "FROM messages m "
             "LEFT JOIN usage_log u ON u.message_id = m.id "
             "WHERE m.conversation_id = ? GROUP BY m.id ORDER BY m.id",
             (conversation_id,),
         ).fetchall()
-    return [dict(r) | {"content": json.loads(r["content_json"]), "hidden": bool(r["hidden"])} for r in rows]
+    return [dict(r) | {"content": json.loads(r["content_json"]), "hidden": bool(r["hidden"]),
+                       "cost_usd": r["cost_usd"] or 0} for r in rows]
 
 
 # --- live takeover (C02/A05) ---------------------------------------------------------------
@@ -1819,14 +1855,14 @@ def spend_between(start, end):
     """USD logged in usage_log with start <= created_at < end ('YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS', UTC)."""
     with connect() as conn:
         return conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM usage_log WHERE created_at >= ? AND created_at < ?",
-                            (start, end)).fetchone()[0]
+                            (start, end)).fetchone()[0] or 0  # Postgres sums to 0.0; the contract says 0
 
 
 def conversation_spend(conversation_id):
     """USD logged against one conversation (every attempt: screen, replies, retries, failed attempts)."""
     with connect() as conn:
         return conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM usage_log WHERE conversation_id = ?",
-                            (conversation_id,)).fetchone()[0]
+                            (conversation_id,)).fetchone()[0] or 0
 
 
 # --- V1 evals ------------------------------------------------------------------------------
@@ -2143,8 +2179,11 @@ def tool_counts(start, end):
 def ui_languages(enabled_only=False):
     """[{code, label, name_en, enabled}] in the order they were added (Greek first: the default)."""
     with connect() as conn:
-        rows = conn.execute("SELECT code, label, name_en, enabled FROM ui_languages WHERE enabled >= ? ORDER BY rowid",
-                            (int(bool(enabled_only)),)).fetchall()
+        rows = conn.execute(dbcore.pick(
+            conn,
+            sqlite="SELECT code, label, name_en, enabled FROM ui_languages WHERE enabled OR NOT ? ORDER BY rowid",
+            postgres="SELECT code, label, name_en, enabled FROM ui_languages WHERE enabled OR NOT ? ORDER BY seq"),
+            (bool(enabled_only),)).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -2173,13 +2212,13 @@ def ensure_ui_strings(defaults, actor="seed"):
                 continue
             conn.execute("INSERT INTO ui_strings (key) VALUES (?)", (key,))
             source = conn.insert_returning_id("INSERT INTO ui_translations (key, lang, text, status, actor, reviewed_by, reviewed_at) "
-                                  "VALUES (?, 'en', ?, 'approved', ?, ?, datetime('now'))",
-                                  (key, texts["en"], actor, actor))
+                                  "VALUES (?, 'en', ?, 'approved', ?, ?, ?)",
+                                  (key, texts["en"], actor, actor, _utcnow()))
             for lang, text in texts.items():
                 if lang != "en" and lang in langs:
                     conn.execute("INSERT INTO ui_translations (key, lang, text, status, source_id, actor, reviewed_by, "
-                                 "reviewed_at) VALUES (?, ?, ?, 'approved', ?, ?, ?, datetime('now'))",
-                                 (key, lang, text, source, actor, actor))
+                                 "reviewed_at) VALUES (?, ?, ?, 'approved', ?, ?, ?, ?)",
+                                 (key, lang, text, source, actor, actor, _utcnow()))
 
 
 def ui_text(lang):

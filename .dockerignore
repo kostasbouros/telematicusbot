@@ -1,0 +1,22 @@
+# Secrets and the database never go into the image: mount them at run time.
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+data/
+backups/
+reports/
+
+# Local tooling
+.git/
+.github/
+.venv/
+.devcontainer/
+.claude/
+.gstack/
+.impeccable/
+.pytest_cache/
+__pycache__/
+*.pyc
+tests/
+evals/results/

@@ -513,6 +513,40 @@ for the widget, light theme with the brand red and Poppins font. Staff OIDC secr
 4. Community Cloud's disk is ephemeral: `data/eva.db` is lost when the app restarts or redeploys.
    For lasting history, point `DB_PATH` at persistent storage on a host that has it.
 
+## Deploy with Docker (Google Cloud)
+Run Eva as **one** container on a Compute Engine VM with a persistent disk. SQLite (`data/eva.db`), the provider
+breakers and the model-call limit live in one process, so do not scale it out, and do not use Cloud Run: its disk
+is wiped on every restart, and network file systems (Cloud Storage FUSE, Filestore) are not safe for SQLite in WAL
+mode. The image holds no secrets and no database (`.dockerignore`); both are mounted at run time.
+
+1. Build and push the image to Artifact Registry (replace `PROJECT_ID` and the region):
+   ```bash
+   gcloud artifacts repositories create eva --repository-format=docker --location=europe-west1
+   gcloud auth configure-docker europe-west1-docker.pkg.dev
+   docker build -t europe-west1-docker.pkg.dev/PROJECT_ID/eva/eva:1 .
+   docker push europe-west1-docker.pkg.dev/PROJECT_ID/eva/eva:1
+   ```
+2. Create a VM (an e2-small is enough to start) with a persistent disk, Docker installed, and a service account
+   that can read the registry. Put `.env` and `.streamlit/secrets.toml` (staff sign-in) under `/srv/eva`:
+   ```bash
+   docker run -d --restart=always --name eva -p 127.0.0.1:8501:8501 \
+     --env-file /srv/eva/.env \
+     -v /srv/eva/data:/app/data \
+     -v /srv/eva/secrets.toml:/app/.streamlit/secrets.toml:ro \
+     europe-west1-docker.pkg.dev/PROJECT_ID/eva/eva:1
+   ```
+   The container runs as uid 10001: `sudo chown -R 10001 /srv/eva/data` once before the first start.
+3. Serve it over HTTPS. Staff sign-in and the device cookie (`__Host-eva_device`) need it. The simplest is Caddy on
+   the same VM, which fetches the certificate itself; its whole config is
+   `eva.example.com { reverse_proxy localhost:8501 }`. A Google Cloud HTTPS load balancer also works.
+   Then set `TRUSTED_PROXY_HOPS=1` in `.env` and add `https://eva.example.com/oauth2callback` as the
+   redirect URI at your OIDC provider.
+4. Backups and health checks: run the `ops.py` commands from "Operations" inside the container, for example
+   `docker exec eva python ops.py backup --dir data/backups`, and copy each backup off the VM (for example to a
+   Cloud Storage bucket).
+5. To update: build and push a new tag, then `docker pull` it, `docker rm -f eva` and run step 2 again with the
+   new tag. Migrations run on the next start; take a backup first.
+
 ## Before go-live
 - **Content verification pass** (decided 2026-12-06): Admin > Content > **Never verified** lists every published
   version that no editor has checked (the first-run defaults and anything approved by migration 18). Open each

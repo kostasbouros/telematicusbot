@@ -1,0 +1,2 @@
+# Shell scripts keep LF on every checkout: bash fails on CRLF (tools/test_all.sh).
+*.sh text eol=lf

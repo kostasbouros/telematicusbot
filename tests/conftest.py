@@ -1,4 +1,7 @@
 import itertools
+import os
+import time
+from datetime import datetime, timezone
 
 import pytest
 
@@ -6,14 +9,110 @@ import config
 import db
 import i18n
 from prompts import ensure_default_content
+from tests.support import pg
 
 _REAL_NEW_REF = db._new_ref
 
+# PostgreSQL prompt 2: which database the suite runs on. sqlite (default) is exactly the old behaviour; postgres
+# needs DATABASE_URL_TEST (tools/test_all.sh starts a server and sets it). docs/postgres/DESIGN.md 1.7.
+BACKEND = os.environ.get("EVA_TEST_BACKEND", "sqlite")
+
+
+def pytest_configure(config):  # the hook's argument must be called config; the module is not used here
+    config.addinivalue_line("markers", "no_eva_db: the test manages its own databases (on postgres, fresh_db only "
+                                       "pins config and does not clone the Eva template)")
+    if BACKEND not in ("sqlite", "postgres"):
+        raise pytest.UsageError(f"EVA_TEST_BACKEND must be sqlite or postgres, not {BACKEND!r}")
+    if BACKEND == "postgres" and not os.environ.get("DATABASE_URL_TEST"):
+        raise pytest.UsageError("EVA_TEST_BACKEND=postgres needs DATABASE_URL_TEST (tools/test_all.sh sets it)")
+
+
+@pytest.fixture(scope="session")
+def backend():
+    return BACKEND
+
+
+@pytest.fixture(scope="session")
+def pg_server():
+    """The PostgreSQL test server, its roles ready. Only in a postgres run."""
+    if BACKEND != "postgres":
+        pytest.skip("EVA_TEST_BACKEND=sqlite: no PostgreSQL server in this run")
+    server = pg.Server(os.environ["DATABASE_URL_TEST"])
+    try:
+        server.check()
+    except Exception as exc:  # the URL may hold a password: report the class only
+        pytest.exit(f"PostgreSQL test server not reachable ({type(exc).__name__}); start it with tools/test_all.sh",
+                    returncode=4)
+    server.ensure_roles()
+    yield server
+    server.drop_all()
+
+
+def _migrate_eva(app_url, migrator_url):
+    """Builds the Eva schema in the template database the way the app will (DESIGN 5.2: init_db runs the
+    migrations when DATABASE_MIGRATOR_URL is set), then closes every pooled connection so it can be cloned."""
+    import dbcore
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(config, "DATABASE_URL", app_url, raising=False)
+        mp.setattr(config, "DATABASE_MIGRATOR_URL", migrator_url, raising=False)
+        try:
+            db.init_db()
+        finally:
+            dbcore.close_all()
+
+
+@pytest.fixture(scope="session")
+def pg_template(pg_server):
+    """The migrated Eva template database, built once per session."""
+    if not pg.schema_built():
+        pytest.skip(pg.SCHEMA_NOT_BUILT)
+    return pg_server.make_template("eva_template", _migrate_eva)
+
+
+def _postgres_db(request, monkeypatch):
+    """A clone of the Eva template for this test, as eva_app; returns a cleanup callable."""
+    if not pg.schema_built():
+        pytest.skip(pg.SCHEMA_NOT_BUILT)
+    server = request.getfixturevalue("pg_server")
+    name, url = server.clone(request.getfixturevalue("pg_template"))
+    monkeypatch.setattr(config, "DATABASE_URL", url, raising=False)
+
+    def cleanup():
+        import dbcore
+        dbcore.close_all()
+        server.drop(name)
+    return cleanup
+
 
 @pytest.fixture(autouse=True)
-def fresh_db(tmp_path, monkeypatch):
-    """Every test gets its own SQLite file; the real data/eva.db is never touched."""
-    monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "eva.db"))
+def fresh_db(request, tmp_path, monkeypatch):
+    """Every test gets its own database: a SQLite file (default), or a Postgres clone with EVA_TEST_BACKEND=postgres.
+    The real data/eva.db is never touched."""
+    _pin_config(monkeypatch)
+    cleanup = None
+    if BACKEND == "postgres":
+        if request.node.get_closest_marker("no_eva_db"):
+            yield
+            return
+        cleanup = _postgres_db(request, monkeypatch)
+    else:
+        monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "eva.db"))
+    # F13: request references are random in the app; tests get "1", "2", ... (equal to the ids in a fresh database),
+    # so scripted replies can say REQ-1. The real generator is tested with the real_refs fixture.
+    refs = itertools.count(1)
+    monkeypatch.setattr(db, "_new_ref", lambda: str(next(refs)))
+    try:
+        db.init_db()
+        ensure_default_content()
+        i18n.ensure_default_ui_text()
+        yield
+    finally:
+        if cleanup:
+            cleanup()
+
+
+def _pin_config(monkeypatch):
+    """Config every test starts from, whatever .env says."""
     # Known Claude models, Gemini and Ollama off: tests never depend on the developer's .env.
     monkeypatch.setattr(config, "FAST_MODEL", "claude-haiku-5-5")
     monkeypatch.setattr(config, "MODEL", "claude-sonnet-5-5")
@@ -58,13 +157,6 @@ def fresh_db(tmp_path, monkeypatch):
         "gemini-test": config._model("gemini", 2, (0.30, 2.50, 0.075), 1_000_000, enabled=False),
         "ollama-test": config._model("ollama", 1, (0.0, 0.0, 0.0), 32768, enabled=False, vision=False),
     }))
-    # F13: request references are random in the app; tests get "1", "2", ... (equal to the ids in a fresh database),
-    # so scripted replies can say REQ-1. The real generator is tested with the real_refs fixture.
-    refs = itertools.count(1)
-    monkeypatch.setattr(db, "_new_ref", lambda: str(next(refs)))
-    db.init_db()
-    ensure_default_content()
-    i18n.ensure_default_ui_text()
 
 
 @pytest.fixture
@@ -113,3 +205,32 @@ def resilience_state(monkeypatch):
     monkeypatch.setattr(providers, "BREAKER", providers.Breaker())
     monkeypatch.setattr(chatbot, "_SLOTS", threading.BoundedSemaphore(config.MAX_CONCURRENT_MODEL_CALLS))
     monkeypatch.setattr(chatbot, "_sleep", lambda seconds: None)
+
+
+class _FrozenTime:
+    """db.time with time() fixed; everything else is the real time module (only db sees this object)."""
+    def __init__(self, now):
+        self._now = now
+
+    def time(self):
+        return self._now
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """Freezes db's Python clock (datetime.now, time.time) at the current second, for the differential harness.
+    The database's own clock (datetime('now') in SQL) keeps running; the normalisers turn those values into format
+    tokens. Returns the frozen UTC datetime."""
+    frozen = datetime.now(timezone.utc).replace(microsecond=0)
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return frozen.astimezone(tz) if tz else frozen.replace(tzinfo=None)
+
+    monkeypatch.setattr(db, "datetime", Frozen)
+    monkeypatch.setattr(db, "time", _FrozenTime(frozen.timestamp()))
+    return frozen

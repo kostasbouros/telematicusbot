@@ -11,5 +11,6 @@ data/
 logs/
 CLAUDE.local.md
 .claude/settings.local.json
-docs/
+docs/*
+!docs/postgres/
 backups/

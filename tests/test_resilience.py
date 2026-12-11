@@ -477,10 +477,10 @@ def test_thinking_blocks_stay_in_storage_after_a_claude_turn():
 def test_migration_13_adds_partial_status_and_error_kind_with_checks():
     with db.connect(write=True) as conn:
         cid = conn.execute("INSERT INTO conversations (title) VALUES ('t')").lastrowid
-        with pytest.raises(sqlite3.IntegrityError):
+        with pytest.raises(db.IntegrityError):
             conn.execute("INSERT INTO messages (conversation_id, role, content_json, status) VALUES (?, ?, ?, ?)",
                          (cid, "assistant", "[]", "done"))
-        with pytest.raises(sqlite3.IntegrityError):
+        with pytest.raises(db.IntegrityError):
             conn.execute("INSERT INTO usage_log (provider, model, purpose, error_kind) VALUES (?, ?, ?, ?)",
                          ("anthropic", "m", "reply", "maybe"))
 

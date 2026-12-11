@@ -1,5 +1,4 @@
 """A07: judge scores on closed conversations. Every model client is a FakeClient; a live client raises."""
-import sqlite3
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -119,9 +118,9 @@ def test_scores_are_append_only_and_reviews_untouched():
     sc.score_pending(FakeClient(*judged("FAIL: bad")))
     assert db.current_reviews() == before
     with db.connect(write=True) as conn:
-        with pytest.raises(sqlite3.IntegrityError):
+        with pytest.raises(db.IntegrityError):
             conn.execute("UPDATE conversation_scores SET verdict = 'pass'")
-        with pytest.raises(sqlite3.IntegrityError):
+        with pytest.raises(db.IntegrityError):
             conn.execute("DELETE FROM conversation_scores")
 
 

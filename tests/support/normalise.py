@@ -58,6 +58,6 @@ def attempt(fn, *args, **kwargs):
         return fn(*args, **kwargs)
     except (ValueError, PermissionError) as exc:
         return {"raises": type(exc).__name__, "message": str(exc)}
-    except sqlite3.Error as exc:
+    except db.DBError as exc:
         text = str(exc)
         return {"raises": type(exc).__name__, "message": text if text in TRIGGER_MESSAGES else None}

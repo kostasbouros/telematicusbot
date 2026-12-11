@@ -1,7 +1,6 @@
 """UI translations: approved-only display, English fallback, placeholders, roles, languages, Google pre-translate."""
 import io
 import json
-import sqlite3
 import urllib.request
 from pathlib import Path
 
@@ -75,9 +74,9 @@ def test_history_is_append_only_and_approved_is_final(roles):
     with db.connect() as conn:
         for sql in ("UPDATE ui_translations SET status = 'pending' WHERE id = ?",
                     "UPDATE ui_translations SET text = 'x' WHERE id = ?", "DELETE FROM ui_translations WHERE id = ?"):
-            with pytest.raises(sqlite3.IntegrityError):
+            with pytest.raises(db.IntegrityError):
                 conn.execute(sql, (rid,))
-        with pytest.raises(sqlite3.IntegrityError):
+        with pytest.raises(db.IntegrityError):
             conn.execute("DELETE FROM ui_languages WHERE code = 'el'")
     with pytest.raises(ValueError):
         i18n.set_status(rid, "pending", ADMIN)

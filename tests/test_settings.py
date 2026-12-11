@@ -1,7 +1,6 @@
 """Admin settings: validation messages, who may change what, live apply, secrets masked, append-only history."""
 import importlib
 import os
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -97,9 +96,9 @@ def test_secrets_are_masked_in_history_and_reach_the_environment():
 
 def test_settings_history_is_append_only():
     db.set_setting("MAX_TOOL_ROUNDS", "9", "5", "9", "boss@example.com", "x")
-    with pytest.raises(sqlite3.IntegrityError, match="append-only"), db.connect() as conn:
+    with pytest.raises(db.IntegrityError, match="append-only"), db.connect() as conn:
         conn.execute("UPDATE settings_revisions SET reason = 'edited'")
-    with pytest.raises(sqlite3.IntegrityError, match="append-only"), db.connect() as conn:
+    with pytest.raises(db.IntegrityError, match="append-only"), db.connect() as conn:
         conn.execute("DELETE FROM settings_revisions")
 
 

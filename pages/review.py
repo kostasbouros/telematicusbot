@@ -5,7 +5,6 @@ table; a correction is a new row. Transcripts are shown as stored (display only)
 sampled ([COUNSEL] docs/OPEN_ITEMS.md: lawful basis for staff reading transcripts).
 """
 from datetime import datetime, timezone
-import sqlite3
 
 import streamlit as st
 
@@ -99,7 +98,7 @@ def _finding_form(cid, week, reason, supersedes=None):
                            "disposition": disposition if failure else None, "intent": intent,
                            "linked_case_id": case_id, "linked_lesson_id": lesson_id,
                            "linked_revision_id": revision_id, "supersedes": supersedes})
-        except (ValueError, sqlite3.Error) as exc:
+        except (ValueError, db.DBError) as exc:
             st.error(friendly_error(exc))
         else:
             st.rerun()

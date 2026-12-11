@@ -1,5 +1,4 @@
 """V2: reviews table, weekly sample, KPI dashboard. Every expected number below is worked out by hand from FIXTURE."""
-import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -191,7 +190,7 @@ def test_a_chat_still_in_progress_is_not_abandoned(fixture):
 def test_a_failure_needs_a_disposition_in_code_and_in_the_table(fixture):
     with pytest.raises(ValueError, match="disposition"):
         _review(fixture[1], "hallucination", severity="high")
-    with pytest.raises(sqlite3.IntegrityError), db.connect(write=True) as conn:
+    with pytest.raises(db.IntegrityError), db.connect(write=True) as conn:
         conn.execute("INSERT INTO reviews (conversation_id, week, sample_reason, reviewer, tag, severity) "
                      "VALUES (?, ?, 'random', 'x', 'hallucination', 'high')", (fixture[1], WEEK))
     _review(fixture[1], "rating_noise")  # not a failure: no disposition needed
@@ -206,7 +205,7 @@ def test_reviews_are_append_only_and_corrections_are_versioned(fixture):
     assert [r["tag"] for r in db.current_reviews([c[9]])] == ["good"]
     for sql in ("UPDATE reviews SET tag = 'good' WHERE id = ?", "UPDATE reviews SET disposition = 'none' WHERE id = ?",
                 "DELETE FROM reviews WHERE id = ?"):
-        with pytest.raises(sqlite3.IntegrityError, match="append-only"), db.connect(write=True) as conn:
+        with pytest.raises(db.IntegrityError, match="append-only"), db.connect(write=True) as conn:
             conn.execute(sql, (history[0]["id"],))
     with pytest.raises(ValueError, match="already corrected"):
         _review(c[9], "tone", severity="low", disposition="none", supersedes=history[0]["id"])

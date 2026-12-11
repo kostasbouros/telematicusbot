@@ -317,7 +317,7 @@ def test_migration_12_adds_trace_columns_once_and_leaves_old_usage_rows_unchange
         assert {k: after[k] for k in before} == before
         assert set(after) - set(before) == set(db.USAGE_FIELDS[12:])
         assert all(after[k] is None for k in db.USAGE_FIELDS[12:])
-    with db.connect(write=True) as conn, pytest.raises(sqlite3.IntegrityError):
+    with db.connect(write=True) as conn, pytest.raises(db.IntegrityError):
         conn.execute("INSERT INTO usage_log (provider, model, purpose, status) VALUES (?, ?, ?, ?)",
                      ("anthropic", "m", "reply", "weird"))
 
@@ -343,7 +343,7 @@ def test_migration_14_adds_o3_tables_and_columns_without_touching_old_rows(tmp_p
     assert db.take_token("k", 1, 0, now=1.0) and not db.take_token("k", 1, 0, now=2.0)
     assert db.record_budget_alert("day:2026-12-06", "alert", 8.0, 10.0)
     assert not db.record_budget_alert("day:2026-12-06", "alert", 9.0, 10.0)  # once per period and level
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(db.IntegrityError):
         db.record_budget_alert("day:2026-12-06", "weird", 1.0, 10.0)
 
 
@@ -381,7 +381,7 @@ def test_a_reference_clash_draws_again_and_gives_up_after_five_draws(monkeypatch
     assert (db.request_number(first), db.request_number(second)) == ("REQ-AAAAAA", "REQ-BBBBBB")
     calls = []
     monkeypatch.setattr(db, "_new_ref", lambda: calls.append(1) or "AAAAAA")
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(db.IntegrityError):
         db.create_ticket(cid, "request", {"summary": "c"})
     assert len(calls) == 5 and len(db.list_tickets(cid)) == 2  # five draws, then the error; nothing half-written
     assert db.request_number(999) is None

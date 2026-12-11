@@ -3,7 +3,6 @@
 Translators save lines (pending) and send them for review; translation admins approve, edit the English text, add
 languages and run the Google pre-translation. Rights are checked in i18n.py, not here.
 """
-import sqlite3
 
 import streamlit as st
 
@@ -32,7 +31,7 @@ def _act(action, *args, done=None):
     try:
         result = action(*args)
         st.session_state.translations_notice = ("ok", done(result) if callable(done) else done or "Saved.")
-    except (PermissionError, ValueError, OSError, sqlite3.Error) as exc:
+    except (PermissionError, ValueError, OSError, db.DBError) as exc:
         st.session_state.translations_notice = ("error", friendly_error(exc))
     st.rerun()
 

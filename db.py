@@ -2,18 +2,17 @@
 import hashlib
 import json
 import logging
-import os
 import re
 import secrets
-import sqlite3
 import threading
 import time
 import unicodedata
-from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 import config
+import dbcore
 import guardrails
+from dbcore import DBError, IntegrityError, OperationalError  # noqa: F401  (db.DBError, ... for callers)
 
 # Append new migrations; never edit an old one. Each ends by setting its own user_version.
 MIGRATIONS = [
@@ -654,30 +653,9 @@ TICKET_FIELDS = ("reason", "summary", "urgency", "request_type", "plate", "conta
                  "preferred_contact_time", "language", "payload")
 
 
-@contextmanager
 def connect(write=False):
-    """A new short-lived connection per call (Streamlit runs scripts in threads)."""
-    folder = os.path.dirname(config.DB_PATH)
-    if folder:
-        os.makedirs(folder, exist_ok=True)
-    conn = sqlite3.connect(config.DB_PATH, timeout=5, isolation_level=None)
-    conn.row_factory = sqlite3.Row
-    try:
-        conn.execute("PRAGMA foreign_keys = ON")
-        conn.execute("PRAGMA busy_timeout = 5000")
-        conn.execute("PRAGMA journal_mode = WAL")
-        conn.execute("PRAGMA secure_delete = ON")  # S2: deleted rows are overwritten, not left in free pages
-        if write:
-            conn.execute("BEGIN IMMEDIATE")
-        yield conn
-        if write:
-            conn.execute("COMMIT")
-    except BaseException:
-        if conn.in_transaction:
-            conn.execute("ROLLBACK")
-        raise
-    finally:
-        conn.close()
+    """A new short-lived connection per call (Streamlit runs scripts in threads). write=True: one transaction."""
+    return dbcore.backend().connect(write)
 
 
 _INIT_LOCK = threading.Lock()
@@ -685,12 +663,8 @@ _INIT_LOCK = threading.Lock()
 
 def init_db():
     # Pages call this on every rerun; on a new database two Streamlit threads would both run a migration.
-    # Serialize with BEGIN IMMEDIATE to prevent app + ops.py starting together on an empty database.
-    with _INIT_LOCK, connect() as conn:
-        conn.execute("BEGIN IMMEDIATE")  # exclusive lock across processes
-        version = conn.execute("PRAGMA user_version").fetchone()[0]  # re-read in case another process just finished
-        for migration in MIGRATIONS[version:]:
-            conn.executescript(migration)
+    with _INIT_LOCK:
+        dbcore.backend().migrate(MIGRATIONS)
 
 
 # --- conversations -----------------------------------------------------------------------
@@ -700,13 +674,13 @@ def create_conversation(title="", lesson_ids=(), content_revision_ids=(), langua
                         knowledge_tokens=None, resume_hash=None):
     """ChatBot always passes seed_renderer_version (prompts.SEED_RENDERER_VERSION); db cannot import prompts."""
     with connect(write=True) as conn:
-        return conn.execute(
+        return conn.insert_returning_id(
             "INSERT INTO conversations (title, lesson_ids, content_revision_ids, language, client_ip, user_agent, "
             "disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens, resume_hash) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (title, json.dumps(list(lesson_ids)), json.dumps(list(content_revision_ids)), language, client_ip,
              user_agent, disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens, resume_hash),
-        ).lastrowid
+        )
 
 
 def resumable_conversation(resume_hash, minutes):
@@ -800,14 +774,14 @@ def append_messages(conversation_id, messages, hidden=False, model=None, safety_
         for i, m in enumerate(messages):
             assistant = m["role"] == "assistant"
             last = i == last_assistant
-            last_id = conn.execute(
+            last_id = conn.insert_returning_id(
                 "INSERT INTO messages (conversation_id, role, content_json, hidden, model, safety_category, "
                 "grounding_flags, output_flags, status, fallback, source_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (conversation_id, m["role"], json.dumps(m["content"]), int(hidden),
                  model if assistant else None, safety_category if assistant else None,
                  flags if last else None, withheld if last else None, status if last else None,
                  (None if fallback is None else int(fallback)) if last else None, sources if last else None),
-            ).lastrowid
+            )
     return last_id
 
 
@@ -878,37 +852,22 @@ RATE_BUCKET_IDLE_S = 24 * 3600  # [COUNSEL] docs/OPEN_ITEMS.md: retention of has
 def checkpoint():
     """S2: copy the WAL into the database and truncate it, so deleted rows do not linger in the -wal file.
     Returns False when another connection was reading (the WAL is then truncated at a later checkpoint)."""
-    with connect() as conn:
-        busy = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
-    if busy:
+    done = dbcore.backend().checkpoint()
+    if not done:
         logging.getLogger(__name__).warning("WAL checkpoint was busy; the -wal file will be truncated later.")
-    return not busy
+    return done
 
 
 # --- O5 backups and health check: ops.py ------------------------------------------------------
 
 def backup_to(path):
-    """A consistent copy of the live database (sqlite3 online backup API).
-    shortcut: backup() restarts while others write; fine nightly on a small DB, else switch to VACUUM INTO."""
-    with connect() as conn:
-        dest = sqlite3.connect(path)
-        try:
-            conn.backup(dest)
-        finally:
-            dest.close()
+    """A consistent copy of the live database."""
+    dbcore.backend().backup_to(path)
 
 
 def verify_backup(path):
-    """Open a backup file read-only: (PRAGMA integrity_check result, row counts of the main tables)."""
-    conn = sqlite3.connect(f"file:{os.path.abspath(path)}?mode=ro", uri=True)
-    try:
-        result = conn.execute("PRAGMA integrity_check").fetchone()[0]
-        counts = {"conversations": conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0],
-                  "messages": conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0],
-                  "tickets": conn.execute("SELECT COUNT(*) FROM handoff_tickets").fetchone()[0]}
-    finally:
-        conn.close()
-    return result, counts
+    """(integrity check result, row counts of the main tables) of a backup file, opened read-only."""
+    return dbcore.backend().verify_backup(path)
 
 
 def health_write():
@@ -1075,7 +1034,7 @@ def create_ticket(conversation_id, kind, fields, idempotency_key=None):
                 return row["id"]
         for attempt in range(5):  # a clash on the unique ref index is astronomically rare; draw again
             try:
-                return conn.execute(
+                return conn.insert_returning_id(
                     "INSERT INTO handoff_tickets (conversation_id, kind, reason, summary, urgency, request_type, plate, "
                     "contact_name, contact_phone, preferred_contact_time, language, payload, idempotency_key, ref) "
                     "VALUES (:conversation_id, :kind, :reason, :summary, :urgency, :request_type, :plate, "
@@ -1083,9 +1042,9 @@ def create_ticket(conversation_id, kind, fields, idempotency_key=None):
                     ":ref)",
                     values | {"conversation_id": conversation_id, "kind": kind, "idempotency_key": idempotency_key,
                               "ref": _new_ref()},
-                ).lastrowid
-            except sqlite3.IntegrityError as exc:
-                if "handoff_tickets.ref" not in str(exc) or attempt == 4:
+                )
+            except IntegrityError as exc:
+                if exc.constraint != "idx_ticket_ref" or attempt == 4:
                     raise
 
 
@@ -1205,10 +1164,10 @@ def propose_lesson(text, owner, token_estimate, source_conversation_id=None, fee
     with connect(write=True) as conn:
         if feedback_id is not None:
             conn.execute("UPDATE feedback SET status = 'approved' WHERE id = ?", (feedback_id,))
-        return conn.execute(
+        return conn.insert_returning_id(
             "INSERT INTO lessons (text, status, owner, token_estimate, source_conversation_id) "
             "VALUES (?, 'proposed', ?, ?, ?)",
-            (text, owner.lower(), int(token_estimate), source_conversation_id)).lastrowid
+            (text, owner.lower(), int(token_estimate), source_conversation_id))
 
 
 def _lesson(conn, lesson_id):
@@ -1353,10 +1312,10 @@ def create_category(name, position=None):
         with connect(write=True) as conn:
             if position is None:
                 position = conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM content_categories").fetchone()[0]
-            return conn.execute(
+            return conn.insert_returning_id(
                 "INSERT INTO content_categories (name, position) VALUES (?, ?)", (name, position)
-            ).lastrowid
-    except sqlite3.IntegrityError as exc:
+            )
+    except IntegrityError as exc:
         raise ValueError(DUPLICATE_CATEGORY) from exc
 
 
@@ -1372,7 +1331,7 @@ def update_category(category_id, name=None, position=None, active=None):
                 "active = COALESCE(?, active) WHERE id = ?",
                 (name, position, None if active is None else int(active), category_id),
             )
-        except sqlite3.IntegrityError as exc:
+        except IntegrityError as exc:
             raise ValueError(DUPLICATE_CATEGORY) from exc
 
 
@@ -1404,9 +1363,9 @@ def _confidence(body):
 
 
 def _insert_revision(conn, item_id, body, actor, flags, status="draft"):
-    return conn.execute(
+    return conn.insert_returning_id(
         "INSERT INTO content_revisions (item_id, body, actor, flags, status, confidence) VALUES (?, ?, ?, ?, ?, ?)",
-        (item_id, body, actor, _flags(flags), status, _confidence(body))).lastrowid
+        (item_id, body, actor, _flags(flags), status, _confidence(body)))
 
 
 def _insert_item(conn, category_id, title, body, position=None, actor=None, flags=None, status="draft"):
@@ -1414,9 +1373,9 @@ def _insert_item(conn, category_id, title, body, position=None, actor=None, flag
         position = conn.execute(
             "SELECT COALESCE(MAX(position), 0) + 1 FROM content_items WHERE category_id = ?", (category_id,)
         ).fetchone()[0]
-    item_id = conn.execute(
+    item_id = conn.insert_returning_id(
         "INSERT INTO content_items (category_id, title, position) VALUES (?, ?, ?)", (category_id, title, position)
-    ).lastrowid
+    )
     _insert_revision(conn, item_id, body, actor, flags, status)
     return item_id
 
@@ -1496,8 +1455,8 @@ def publish(actor, reason):
 
 
 def _publish(conn, actor, reason):
-    publication_id = conn.execute("INSERT INTO content_publications (actor, reason) VALUES (?, ?)",
-                                  (actor, reason)).lastrowid
+    publication_id = conn.insert_returning_id("INSERT INTO content_publications (actor, reason) VALUES (?, ?)",
+                                  (actor, reason))
     conn.execute("INSERT INTO content_publication_items (publication_id, revision_id) "
                  "SELECT ?, MAX(id) FROM content_revisions WHERE status = 'approved' GROUP BY item_id",
                  (publication_id,))
@@ -1619,9 +1578,9 @@ def import_content(categories):
     approved and published so a fresh install has knowledge ([CONFIRM] docs/OPEN_ITEMS.md: nobody verified them)."""
     with connect(write=True) as conn:
         for position, (name, items) in enumerate(categories, start=1):
-            category_id = conn.execute(
+            category_id = conn.insert_returning_id(
                 "INSERT INTO content_categories (name, position) VALUES (?, ?)", (name, position)
-            ).lastrowid
+            )
             for item_position, (title, body) in enumerate(items, start=1):
                 _insert_item(conn, category_id, title, body, item_position, status="approved")
         _publish(conn, "system", "First-run defaults")
@@ -1776,9 +1735,9 @@ def staff_reply(conversation_id, actor, text):
     with connect(write=True) as conn:
         if _holder(conn, conversation_id) != actor:
             return None
-        message_id = conn.execute(
+        message_id = conn.insert_returning_id(
             "INSERT INTO messages (conversation_id, role, content_json, staff_actor) VALUES (?, 'assistant', ?, ?)",
-            (conversation_id, json.dumps([{"type": "text", "text": text}]), actor)).lastrowid
+            (conversation_id, json.dumps([{"type": "text", "text": text}]), actor))
         _event(conn, conversation_id, actor, "reply")
     return message_id
 
@@ -1872,10 +1831,10 @@ def record_eval_run(run):
     lesson_ids = run.get("lesson_ids")  # V3: the seed's lesson ids; None for callers from before V3
     values.append(None if lesson_ids is None else json.dumps(list(lesson_ids)))
     with connect(write=True) as conn:
-        return conn.execute(
+        return conn.insert_returning_id(
             "INSERT INTO eval_runs (prompt_hash, code_hash, answer_models, judge_model, judge_hash, lesson_count, "
             "renderer_version, price_version, case_count, passed, failed, unknown, cached, blocked, cost_usd, "
-            "lesson_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", values).lastrowid
+            "lesson_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", values)
 
 
 def list_eval_runs():
@@ -1979,12 +1938,12 @@ def add_review(row):
                 raise ValueError("The superseded review is not on this conversation.")
             if conn.execute("SELECT 1 FROM reviews WHERE supersedes = ?", (v["supersedes"],)).fetchone():
                 raise ValueError("That review was already corrected.")
-        return conn.execute(
+        return conn.insert_returning_id(
             "INSERT INTO reviews (conversation_id, week, sample_reason, reviewer, tag, severity, disposition, intent, "
             "linked_case_id, linked_lesson_id, linked_revision_id, supersedes) VALUES (:conversation_id, :week, "
             ":sample_reason, :reviewer, :tag, :severity, :disposition, :intent, :linked_case_id, :linked_lesson_id, "
             ":linked_revision_id, :supersedes)", v,
-        ).lastrowid
+        )
 
 
 def current_reviews(conversation_ids=None):
@@ -2025,9 +1984,9 @@ def unscored_closed_conversations(rubric_hash):
 
 def add_score(conversation_id, verdict, judge_model, rubric_hash, cost_usd):
     with connect(write=True) as conn:
-        return conn.execute(
+        return conn.insert_returning_id(
             "INSERT INTO conversation_scores (conversation_id, verdict, judge_model, rubric_hash, cost_usd) "
-            "VALUES (?, ?, ?, ?, ?)", (conversation_id, verdict, judge_model, rubric_hash, cost_usd)).lastrowid
+            "VALUES (?, ?, ?, ?, ?)", (conversation_id, verdict, judge_model, rubric_hash, cost_usd))
 
 
 def score_spend_since(start):
@@ -2207,9 +2166,9 @@ def ensure_ui_strings(defaults, actor="seed"):
             if key in known:
                 continue
             conn.execute("INSERT INTO ui_strings (key) VALUES (?)", (key,))
-            source = conn.execute("INSERT INTO ui_translations (key, lang, text, status, actor, reviewed_by, reviewed_at) "
+            source = conn.insert_returning_id("INSERT INTO ui_translations (key, lang, text, status, actor, reviewed_by, reviewed_at) "
                                   "VALUES (?, 'en', ?, 'approved', ?, ?, datetime('now'))",
-                                  (key, texts["en"], actor, actor)).lastrowid
+                                  (key, texts["en"], actor, actor))
             for lang, text in texts.items():
                 if lang != "en" and lang in langs:
                     conn.execute("INSERT INTO ui_translations (key, lang, text, status, source_id, actor, reviewed_by, "
@@ -2254,8 +2213,8 @@ def add_ui_translation(key, lang, text, actor, status="pending"):
     with connect(write=True) as conn:
         source = conn.execute("SELECT MAX(id) FROM ui_translations WHERE key = ? AND lang = 'en' AND status = 'approved'",
                               (key,)).fetchone()[0]
-        return conn.execute("INSERT INTO ui_translations (key, lang, text, status, source_id, actor) "
-                            "VALUES (?, ?, ?, ?, ?, ?)", (key, lang, text, status, source, actor)).lastrowid
+        return conn.insert_returning_id("INSERT INTO ui_translations (key, lang, text, status, source_id, actor) "
+                            "VALUES (?, ?, ?, ?, ?, ?)", (key, lang, text, status, source, actor))
 
 
 def ui_translation(revision_id):

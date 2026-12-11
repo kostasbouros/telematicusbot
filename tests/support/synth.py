@@ -8,7 +8,7 @@ build_scaled() writes a larger data set with stated proportions; run it from the
 All people, phones, plates and addresses are fake: phones are +30 6900 00xxxx, plates TST-nnnn, IPs from the
 documentation range 203.0.113.0/24, e-mails @example.com.
 
-Dialect hooks: BACKDATE and VERIFY_CUSTOMER below are the only raw SQL here. No public db function can age a row
+Dialect hooks: BACKDATE, VERIFY_CUSTOMER and SAME_SECOND below are the only raw SQL here. No public db function can age a row
 or set conversations.verified_customer_id; the existing tests use the same statements. Prompt 2 moves these
 behind the backend.
 """
@@ -31,6 +31,7 @@ BACKDATE = {
     "staff_activity": "UPDATE staff_activity SET last_seen = datetime('now', ?) WHERE email = ?",
 }
 VERIFY_CUSTOMER = "UPDATE conversations SET verified_customer_id = ? WHERE id = ?"
+SAME_SECOND = "UPDATE conversations SET created_at = (SELECT created_at FROM conversations WHERE id = ?) WHERE id = ?"
 
 # Fixed timestamps far from today, so golden files can keep them verbatim (tests/test_baseline_contract.py masks
 # only values near the wall clock).
@@ -50,6 +51,15 @@ def backdate(table, key, days):
 def verify_customer(conversation_id, customer_id):
     with db.connect(write=True) as conn:
         conn.execute(VERIFY_CUSTOMER, (customer_id, conversation_id))
+
+
+def same_second(source_id, *conversation_ids):
+    """Give conversations the created_at of `source_id`. repeat_contacts counts a chat as a repeat only when the
+    other one is strictly older, at one-second resolution: without this, the answer depended on whether building the
+    world crossed a second boundary (prompt 2 found the flake)."""
+    with db.connect(write=True) as conn:
+        for cid in conversation_ids:
+            conn.execute(SAME_SECOND, (source_id, cid))
 
 
 def _user(text):
@@ -142,6 +152,8 @@ def small_world():
     db.set_handoff_reason(c4, "second_reason_ignored")
     w["t4"] = db.create_ticket(c4, "escalation", {"summary": "Wants a person", "urgency": "high",
                                                   "contact_name": "Test Person"}, idempotency_key="key-4")
+    # c2 shares c1's phone, c4 shares c1's IP and browser: one second for all three keeps repeat_contacts stable.
+    same_second(c1, c2, c4)
     db.pickup(c4, STAFF.upper())
     w["m4_staff"] = db.staff_reply(c4, STAFF, "Γεια σας, είμαι ο υπάλληλος.")
 

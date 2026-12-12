@@ -451,6 +451,27 @@ python ops.py health --dir backups        # adds schema version, connections, re
   (there is no overwrite-on-delete). Copies in dumps, Cloud SQL backups and point-in-time logs age out after
   `BACKUP_RETENTION_DAYS` (logs: at most 7 days on the Enterprise edition). docs/DATA_MAP.md has the wording.
 
+### Moving a SQLite database into PostgreSQL (one-off cut-over)
+`tools/sqlite_to_pg.py` loads an existing `eva.db` into a migrated, empty PostgreSQL database. Stop the app, run
+`python ops.py backup` (it checkpoints the WAL), run `python ops.py migrate` against the new database, then:
+```
+export DATABASE_MIGRATOR_URL=postgresql://eva_migrator@host/eva?sslmode=verify-full   # the URL is never an argument
+python tools/sqlite_to_pg.py data/eva.db --dry-run       # counts, target checks, estimated time; writes nothing
+python tools/sqlite_to_pg.py data/eva.db                 # load, reset sequences, ANALYZE, verify; exit 1 on any problem
+python tools/sqlite_to_pg.py data/eva.db --resume        # continue after a crash (finished tables are kept)
+python tools/sqlite_to_pg.py data/eva.db --verify-only   # re-run the checks on a loaded target
+```
+- It refuses unless the target is at the current schema with every trigger enabled and every table empty (only the
+  seeded `el` and `en` rows of `ui_languages` are allowed), and the source columns match the target's.
+- The source is opened read-only. Each table loads in one transaction, with its user triggers disabled only inside it;
+  a crash leaves that table empty and the triggers on. Progress is kept in the `eva_etl` schema (names, counts, hashes).
+  A failed or bad load is fixed by dropping and recreating the target database; the source is never touched.
+- Verification compares row counts, a sha256 per table (and per 10,000-row block, to name the damaged block), foreign
+  keys, triggers, sequences (each is set to the highest id SQLite ever issued, so erased ids are not reused) and about
+  25 read-only `db.*` queries run on a snapshot of the source and on the target.
+- It prints table names, counts, hashes and timings only: never a row, a value or a connection string. Timings from a
+  rehearsal at 1M messages: docs/postgres/DRILLS.md. Switch `DATABASE_URL` only after it prints `verified`.
+
 A stale provider in `health` means no successful call in that window. On a quiet night that can just mean no traffic.
 
 Recommendations only (not built, need approval): Litestream for a recovery point of minutes instead of a day; a

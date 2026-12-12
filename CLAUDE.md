@@ -38,7 +38,8 @@
 - Tool schemas live in config.TOOLS; implementations in tools.py; dispatch in ChatBot.handle_tool_use.
 - Tools that touch customer data take identity from session state, never from model-supplied input.
 - Persistence is SQLite (stdlib sqlite3) behind db.py and dbcore/ ONLY (dbcore = backend seam for the Postgres
-  migration). No SQL and no `import sqlite3` anywhere else; catch db.DBError / db.IntegrityError / db.OperationalError. Parameterized queries only,
+  migration). No SQL and no `import sqlite3` anywhere else (documented exceptions, D7: tools/sqlite_to_pg.py, the one-off
+  SQLite->Postgres ETL, and its test data builders tests/support/etl_data.py and etl_bulk.py; none prints a row or a value); catch db.DBError / db.IntegrityError / db.OperationalError. Parameterized queries only,
   never f-strings or string concatenation into SQL. One short-lived connection per call (Streamlit runs
   scripts in threads), WAL + foreign_keys on. Schema changes = append a new migration string to
   db.MIGRATIONS (tracked by PRAGMA user_version); never edit an old one. Postgres (DATABASE_URL set): psycopg only in

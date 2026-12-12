@@ -397,6 +397,18 @@ Several Postgres workers each hold their own bucket, so the real limit is the co
 - The real saving is a **client-side TTL cache in `store/`** for `ui-text`, `ui-languages` (10 seconds) and `settings/version` (per script run): the inventory shows 18 of the 31 calls of a plain first turn are `ui_text`/`ui_languages` and two more are `settings_version`. Nothing that a new chat freezes (`content/snapshot`, `lessons?status=active`) or that gates a write is ever cached. A staff approval of a translation shows in the chat within 10 seconds; that is the accepted staleness.
 - With the cache a plain first turn needs about 11-13 API calls instead of 31. A `GET /v1/conversations/{id}/context` batched read is **not** designed in v1; prompt 4 measures first (budget to agree with you before that prompt).
 
+### 6.4a Latency budget (agreed 2026-12-12, before API prompt 4)
+
+| measure | budget |
+|---|---|
+| added overhead per chat turn, p95, API vs direct (same host or region) | <= 150 ms |
+| one API call, p95, keep-alive | <= 15 ms |
+| API calls in a plain first turn | <= 13 (31 direct today; the TTL cache in 6.4 is what gets it there) |
+| time to first streamed token | no visible change |
+
+Measured per turn with `tools/perf` (direct vs `DATA_ACCESS=api`) and recorded in `docs/api/PERF.md`. If p95 overhead is over budget, 
+add the batched `GET /v1/conversations/{id}/context` read; do not tune the client first.
+
 ### 6.5 Client timeouts and retries (`store/`)
 
 Connect 2 s, read 10 s (30 s for `exports` and `erasures`), pooled keep-alive, one `httpx.Client` per process. Retried once with 100-300 ms jitter: GETs, and writes that carry an Idempotency-Key. Never retried: `rate-limit-checks`, `staff-sessions` PUT, `takeover-claims`, writes without a key. A retried keyed write that hits `idempotency_in_progress` waits 1 s and retries once more.

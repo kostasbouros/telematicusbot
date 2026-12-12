@@ -1,0 +1,9 @@
+{
+ "function": "idempotency_purge",
+ "result": {
+  "again": 0,
+  "fresh": "in_progress",
+  "old": "new",
+  "purged": 1
+ }
+}

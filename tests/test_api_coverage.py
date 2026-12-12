@@ -37,6 +37,11 @@ INTERNAL = {
     "add_score": 'evals/score_conversations.py only',
     "unscored_closed_conversations": 'evals/score_conversations.py only',
     "list_tool_calls": 'no runtime caller (tests and ETL only)',
+    "idempotency_begin": 'the API\'s own Idempotency-Key bookkeeping (docs/api/DESIGN.md 5); no caller outside eva_api',
+    "idempotency_finish": 'same: the API\'s own bookkeeping',
+    "idempotency_release": 'same: the API\'s own bookkeeping',
+    "idempotency_purge": 'run by the API\'s daily job; no HTTP route',
+    "conversation_access": 'the API\'s own proof check for chat routes (DESIGN 3.3); the proofs travel in a header',
     "list_erasures": 'no runtime caller (ETL only); add a route when a page needs it',
 }
 

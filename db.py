@@ -644,6 +644,12 @@ MIGRATIONS = [
     PRAGMA user_version = 28;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- Prompt 9: the indexes of PostgreSQL migration 29 are Postgres-only (SQLite keeps its plans); same number on both lists.
+    PRAGMA user_version = 29;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",

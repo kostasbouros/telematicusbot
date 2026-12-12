@@ -311,8 +311,8 @@ actions ran: referential actions run with the table owner's rights.
   - `lessons.source_conversation_id`: tens of rows.
   - `content_items.category_id` and `content_publication_items.revision_id`: hundreds of rows, never on a customer
     path.
-  - `messages(created_at)` (for `reply_sources`) and `usage_log(conversation_id, created_at)`: candidates for
-    prompt 9, which adds indexes only with an `EXPLAIN (ANALYZE, BUFFERS)` plan and a new migration.
+  - `messages(created_at)` (for `reply_sources`): **added in migration 29** (prompt 9, docs/postgres/PERF.md).
+    `usage_log(conversation_id, created_at)`: **not added**: none of the captured statements filters on both columns (PERF.md), so no plan calls for it.
 - `ui_languages.seq` (identity, UNIQUE) replaces SQLite's hidden `rowid` for "the order they were added". The ETL
   fills it in rowid order. **Rejected:** `ORDER BY created_at, code`, because the seeded languages share one second.
 

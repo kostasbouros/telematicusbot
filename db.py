@@ -1121,10 +1121,10 @@ def save_feedback(message_id, conversation_id, question, reply, model, value, co
     """One rating per reply; rating again updates it and puts it back in the review queue."""
     with connect(write=True) as conn:
         conn.execute(
-            "INSERT INTO feedback (message_id, conversation_id, question, reply, model, value, comment) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(message_id) DO UPDATE SET value = excluded.value, "
-            "comment = excluded.comment, status = 'new', created_at = datetime('now')",
-            (message_id, conversation_id, question, reply, model, value, comment),
+            "INSERT INTO feedback (message_id, conversation_id, question, reply, model, value, comment, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(message_id) DO UPDATE SET value = excluded.value, "
+            "comment = excluded.comment, status = 'new', created_at = excluded.created_at",
+            (message_id, conversation_id, question, reply, model, value, comment, _utcnow()),
         )
 
 
@@ -1134,10 +1134,11 @@ def list_feedback(status="new", limit=100):
         rows = conn.execute(
             "SELECT f.*, c.client_ip, c.user_agent, "
             "SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens) AS tokens, "
-            "SUM(u.cost_usd) AS cost_usd, MAX(u.estimated) AS estimated, MAX(u.reason) AS reason "
+            "SUM(u.cost_usd) AS cost_usd, MAX(CASE WHEN u.estimated THEN 1 WHEN NOT u.estimated THEN 0 END) "
+            "AS estimated, MAX(u.reason) AS reason "
             "FROM feedback f LEFT JOIN conversations c ON c.id = f.conversation_id "
             "LEFT JOIN usage_log u ON u.message_id = f.message_id "
-            "WHERE f.status = ? GROUP BY f.id ORDER BY f.id DESC LIMIT ?",
+            "WHERE f.status = ? GROUP BY f.id, c.id ORDER BY f.id DESC LIMIT ?",
             (status, limit),
         ).fetchall()
     return [dict(r) for r in rows]
@@ -1184,8 +1185,12 @@ def propose_lesson(text, owner, token_estimate, source_conversation_id=None, fee
             (text, owner.lower(), int(token_estimate), source_conversation_id))
 
 
-def _lesson(conn, lesson_id):
-    row = conn.execute("SELECT * FROM lessons WHERE id = ?", (lesson_id,)).fetchone()
+def _lesson(conn, lesson_id, lock=False):
+    """lock=True: the row stays locked until COMMIT on Postgres (DESIGN 7 row 5); SQLite's BEGIN IMMEDIATE already is."""
+    sql = (dbcore.pick(conn, sqlite="SELECT * FROM lessons WHERE id = ?",
+                       postgres="SELECT * FROM lessons WHERE id = ? FOR UPDATE")
+           if lock else "SELECT * FROM lessons WHERE id = ?")
+    row = conn.execute(sql, (lesson_id,)).fetchone()
     if row is None:
         raise ValueError(f"No lesson {lesson_id}.")
     return row
@@ -1194,7 +1199,7 @@ def _lesson(conn, lesson_id):
 def link_lesson_case(lesson_id, case_id):
     """The golden-set case that tests this lesson. Only while proposed (a trigger also enforces it)."""
     with connect(write=True) as conn:
-        if _lesson(conn, lesson_id)["status"] != "proposed":
+        if _lesson(conn, lesson_id, lock=True)["status"] != "proposed":
             raise ValueError("The regression case can only change while the lesson is proposed.")
         conn.execute("UPDATE lessons SET linked_case_id = ? WHERE id = ?", (str(case_id), lesson_id))
 
@@ -1205,7 +1210,7 @@ def approve_lesson(lesson_id, actor):
     if not actor:
         raise ValueError("Approving needs a signed-in editor.")
     with connect(write=True) as conn:
-        row = _lesson(conn, lesson_id)
+        row = _lesson(conn, lesson_id, lock=True)
         if row["status"] != "proposed":
             raise ValueError("Only a proposed lesson can be approved.")
         if not row["linked_case_id"]:
@@ -1231,7 +1236,8 @@ def activate_lesson(lesson_id, actor, now=None):
         raise ValueError("Activating needs a signed-in editor.")
     now = now or _utcnow()
     with connect(write=True) as conn:
-        row = _lesson(conn, lesson_id)
+        conn.lock(dbcore.K_LESSONS)  # DESIGN 7 row 7: a FOR UPDATE on the counted rows cannot stop a new one joining
+        row = _lesson(conn, lesson_id, lock=True)
         if row["status"] != "approved":
             raise ValueError("Only an approved lesson can be activated.")
         count, tokens = conn.execute("SELECT COUNT(*), COALESCE(SUM(token_estimate), 0) FROM lessons "
@@ -1241,8 +1247,8 @@ def activate_lesson(lesson_id, actor, now=None):
         if tokens + (row["token_estimate"] or 0) > config.LESSON_MAX_TOKENS:
             raise ValueError(f"Active lessons would exceed {config.LESSON_MAX_TOKENS} tokens: retire one first.")
         conn.execute(
-            "UPDATE lessons SET status = 'active', activated_at = ?, expires_at = datetime(?, ?) WHERE id = ?",
-            (now, now, f"+{int(config.LESSON_REVIEW_DAYS)} days", lesson_id))
+            "UPDATE lessons SET status = 'active', activated_at = ?, expires_at = ? WHERE id = ?",
+            (now, _shift(now, -int(config.LESSON_REVIEW_DAYS)), lesson_id))
 
 
 def active_lessons(now=None):
@@ -1277,7 +1283,7 @@ def retire_lesson(lesson_id, actor):
     if not actor:
         raise ValueError("Retiring needs a signed-in editor.")
     with connect(write=True) as conn:
-        if _lesson(conn, lesson_id)["status"] == "retired":
+        if _lesson(conn, lesson_id, lock=True)["status"] == "retired":
             raise ValueError("The lesson is already retired.")
         conn.execute("UPDATE lessons SET status = 'retired', retired_by = ?, retired_at = ? WHERE id = ?",
                      (actor.lower(), _utcnow(), lesson_id))
@@ -1289,7 +1295,7 @@ def promote_lesson(lesson_id, category_id, actor):
     if not actor:
         raise ValueError("Promoting needs a signed-in editor.")
     with connect(write=True) as conn:
-        row = _lesson(conn, lesson_id)
+        row = _lesson(conn, lesson_id, lock=True)
         if row["status"] == "retired" or row["promoted_revision_id"]:
             raise ValueError("Only a lesson that is not retired or already promoted can be promoted.")
         item_id = _insert_item(conn, category_id, f"Lesson L{lesson_id}", row["text"], actor=actor.lower())
@@ -1303,7 +1309,7 @@ def accuracy_stats():
     with connect() as conn:
         rows = conn.execute(
             "SELECT COALESCE(model, 'unknown') AS model, COUNT(*) AS ratings, "
-            "SUM(value = 1) AS up FROM feedback GROUP BY 1 ORDER BY 1"
+            "SUM(CASE WHEN value = 1 THEN 1 ELSE 0 END) AS up FROM feedback GROUP BY 1 ORDER BY 1"
         ).fetchall()
     return [dict(r) | {"accuracy": r["up"] / r["ratings"]} for r in rows]
 
@@ -1323,9 +1329,23 @@ def list_categories(include_archived=True):
 DUPLICATE_CATEGORY = "A category with that name already exists."
 
 
+def _category_key(name):
+    """C1: the case-insensitive name key, the same fold as Postgres's content_categories_name_key (DESIGN 2.7)."""
+    return name.lower().replace("ς", "σ")
+
+
+def _check_category_name(conn, name, category_id=None):
+    """C1 on both backends: refuse a name that equals another category's ignoring case, Greek included."""
+    key = _category_key(name)
+    for row in conn.execute("SELECT id, name FROM content_categories"):
+        if row["id"] != category_id and _category_key(row["name"]) == key:
+            raise ValueError(DUPLICATE_CATEGORY)
+
+
 def create_category(name, position=None):
     try:
         with connect(write=True) as conn:
+            _check_category_name(conn, name)
             if position is None:
                 position = conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM content_categories").fetchone()[0]
             return conn.insert_returning_id(
@@ -1339,13 +1359,15 @@ def update_category(category_id, name=None, position=None, active=None):
     """Archiving (active=False) is refused while the category still has active items."""
     with connect(write=True) as conn:
         if active is False and conn.execute(
-                "SELECT 1 FROM content_items WHERE category_id = ? AND active = 1", (category_id,)).fetchone():
+                "SELECT 1 FROM content_items WHERE category_id = ? AND active = TRUE", (category_id,)).fetchone():
             raise ValueError("Archive or move the category's items first.")
+        if name is not None:
+            _check_category_name(conn, name, category_id)
         try:
             conn.execute(
                 "UPDATE content_categories SET name = COALESCE(?, name), position = COALESCE(?, position), "
                 "active = COALESCE(?, active) WHERE id = ?",
-                (name, position, None if active is None else int(active), category_id),
+                (name, position, None if active is None else bool(active), category_id),
             )
         except IntegrityError as exc:
             raise ValueError(DUPLICATE_CATEGORY) from exc
@@ -1403,7 +1425,7 @@ def update_item(item_id, title=None, position=None, active=None, category_id=Non
             "UPDATE content_items SET title = COALESCE(?, title), position = COALESCE(?, position), "
             "active = COALESCE(?, active), category_id = COALESCE(?, category_id), language = COALESCE(?, language), "
             "tags = COALESCE(?, tags) WHERE id = ?",
-            (title, position, None if active is None else int(active), category_id, language,
+            (title, position, None if active is None else bool(active), category_id, language,
              None if tags is None else json.dumps(list(tags), ensure_ascii=False), item_id),
         )
 
@@ -1413,6 +1435,9 @@ def add_revision(item_id, body, actor=None, flags=None):
     (the author), `flags` the instruction-like patterns they acknowledged (S3). Restoring an old version is this
     too: a new draft with the old text, reviewed and published like any edit."""
     with connect(write=True) as conn:
+        # DESIGN 7 row 17: two identical saves cannot both pass the "unchanged" check.
+        conn.execute(dbcore.pick(conn, sqlite="SELECT id FROM content_items WHERE id = ?",
+                                 postgres="SELECT id FROM content_items WHERE id = ? FOR UPDATE"), (item_id,))
         latest = conn.execute(
             "SELECT body FROM content_revisions WHERE item_id = ? ORDER BY id DESC LIMIT 1", (item_id,)
         ).fetchone()
@@ -1433,6 +1458,11 @@ def _utcnow(minus=timedelta()):
     return (datetime.now(timezone.utc) - minus).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _midnight(value):
+    """C2: a date-only 'YYYY-MM-DD' becomes 'YYYY-MM-DD 00:00:00' (what a Postgres timestamp reads back as)."""
+    return f"{value} 00:00:00" if isinstance(value, str) and len(value) == 10 else value
+
+
 def _next_day(day):
     """'YYYY-MM-DD' of the day after `day`: SQLite's date(?, '+1 day'), computed here on both backends."""
     return (datetime.fromisoformat(day).date() + timedelta(days=1)).isoformat()
@@ -1443,9 +1473,11 @@ def move_revision(revision_id, action):
     of new conversations at once; conversations that froze it keep it."""
     sources, target = _MOVES[action]
     with connect(write=True) as conn:
-        changed = conn.execute(
-            "UPDATE content_revisions SET status = ? WHERE id = ? AND status IN (SELECT value FROM json_each(?))",
-            (target, revision_id, json.dumps(sources))).rowcount
+        changed = conn.execute(dbcore.pick(
+            conn,
+            sqlite="UPDATE content_revisions SET status = ? WHERE id = ? AND status IN (SELECT value FROM json_each(?))",
+            postgres="UPDATE content_revisions SET status = ? WHERE id = ? AND status = ANY(?)"),
+            (target, revision_id, dbcore.in_list(conn, sources))).rowcount
     if changed != 1:
         raise ValueError(f"Only a version that is {' or '.join(s.replace('_', ' ') for s in sources)} can do that.")
 
@@ -1455,8 +1487,11 @@ def approve_revision(revision_id, actor, review_due=None, expires_at=None, confi
     no page can bypass it. Approval does not publish: the version reaches customers with the next publish."""
     if not actor:
         raise ValueError("Approving needs a signed-in editor.")
+    review_due, expires_at = _midnight(review_due), _midnight(expires_at)  # C2: both backends read back a timestamp
     with connect(write=True) as conn:
-        row = conn.execute("SELECT actor, status FROM content_revisions WHERE id = ?", (revision_id,)).fetchone()
+        row = conn.execute(dbcore.pick(  # DESIGN 7 row 4: the lock serialises two approvers
+            conn, sqlite="SELECT actor, status FROM content_revisions WHERE id = ?",
+            postgres="SELECT actor, status FROM content_revisions WHERE id = ? FOR UPDATE"), (revision_id,)).fetchone()
         if row is None or row["status"] not in ("in_review", "approved"):
             raise ValueError("Submit the version for review first.")
         if config.CONTENT_TWO_PERSON and (row["actor"] or "").lower() == actor.lower():
@@ -1477,6 +1512,7 @@ def publish(actor, reason):
 
 
 def _publish(conn, actor, reason):
+    conn.lock(dbcore.K_PUBLISH)  # DESIGN 7 row 6: ids are assigned and committed in lock order
     publication_id = conn.insert_returning_id("INSERT INTO content_publications (actor, reason) VALUES (?, ?)",
                                   (actor, reason))
     conn.execute("INSERT INTO content_publication_items (publication_id, revision_id) "
@@ -1511,7 +1547,7 @@ def publish_preview():
             "LEFT JOIN (SELECT r.item_id, r.id AS revision_id FROM content_publication_items x "
             "JOIN content_revisions r ON r.id = x.revision_id "
             "WHERE x.publication_id = (SELECT MAX(id) FROM content_publications)) p ON p.item_id = i.id "
-            "WHERE a.id IS NOT p.revision_id ORDER BY c.position, c.id, i.position, i.id").fetchall()
+            "WHERE a.id IS DISTINCT FROM p.revision_id ORDER BY c.position, c.id, i.position, i.id").fetchall()
     return [dict(r) for r in rows]
 
 
@@ -1532,9 +1568,10 @@ def expiry_queue(now=None, warn_days=14):
             "r.verified_by, r.verified_at FROM content_revisions r "
             "JOIN content_items i ON i.id = r.item_id JOIN content_categories c ON c.id = i.category_id "
             "WHERE r.id = (SELECT MAX(id) FROM content_revisions WHERE item_id = r.item_id AND status = 'approved') "
-            "AND i.active = 1 AND c.active = 1 AND ((r.expires_at IS NOT NULL AND r.expires_at <= datetime(?, ?)) "
-            "OR (r.review_due IS NOT NULL AND r.review_due <= ?)) ORDER BY COALESCE(r.expires_at, r.review_due)",
-            (now, f"+{int(warn_days)} days", now)).fetchall()
+            "AND i.active = TRUE AND c.active = TRUE AND ((r.expires_at IS NOT NULL AND r.expires_at <= ?) "
+            "OR (r.review_due IS NOT NULL AND r.review_due <= ?)) "
+            "ORDER BY COALESCE(r.expires_at, r.review_due) NULLS FIRST, r.id",
+            (_shift(now, -int(warn_days)), now)).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -1546,7 +1583,7 @@ def unverified_items():
             "FROM content_revisions r "
             "JOIN content_items i ON i.id = r.item_id JOIN content_categories c ON c.id = i.category_id "
             "WHERE r.id = (SELECT MAX(id) FROM content_revisions WHERE item_id = r.item_id AND status != 'retired') "
-            "AND r.confidence = 'unverified' AND i.active = 1 AND c.active = 1 "
+            "AND r.confidence = 'unverified' AND i.active = TRUE AND c.active = TRUE "
             "ORDER BY c.position, c.id, i.position, i.id").fetchall()
     return [dict(r) for r in rows]
 
@@ -1560,7 +1597,7 @@ def never_verified():
             "FROM content_publication_items p JOIN content_revisions r ON r.id = p.revision_id "
             "JOIN content_items i ON i.id = r.item_id JOIN content_categories c ON c.id = i.category_id "
             "WHERE p.publication_id = (SELECT MAX(id) FROM content_publications) AND r.status = 'approved' "
-            "AND r.verified_by IS NULL AND i.active = 1 AND c.active = 1 "
+            "AND r.verified_by IS NULL AND i.active = TRUE AND c.active = TRUE "
             "ORDER BY c.position, c.id, i.position, i.id").fetchall()
     return [dict(r) for r in rows]
 
@@ -1604,6 +1641,7 @@ def import_content(categories):
     """categories: [(name, [(title, body), ...]), ...]. One transaction; used for the first-run defaults, which are
     approved and published so a fresh install has knowledge ([CONFIRM] docs/OPEN_ITEMS.md: nobody verified them)."""
     with connect(write=True) as conn:
+        conn.lock(dbcore.K_SEED)  # DESIGN 7 row 25 (the emptiness re-check waits for the owner's decision)
         for position, (name, items) in enumerate(categories, start=1):
             category_id = conn.insert_returning_id(
                 "INSERT INTO content_categories (name, position) VALUES (?, ?)", (name, position)
@@ -1895,7 +1933,8 @@ def get_eval_result(cache_key):
 
 def put_eval_result(cache_key, result):
     with connect(write=True) as conn:
-        conn.execute("INSERT OR REPLACE INTO eval_cache (cache_key, result) VALUES (?, ?)",
+        conn.execute("INSERT INTO eval_cache (cache_key, result) VALUES (?, ?) "
+                     "ON CONFLICT(cache_key) DO UPDATE SET result = excluded.result",
                      (cache_key, json.dumps(result, ensure_ascii=False)))
 
 
@@ -1980,12 +2019,18 @@ def add_review(row):
                 raise ValueError("The superseded review is not on this conversation.")
             if conn.execute("SELECT 1 FROM reviews WHERE supersedes = ?", (v["supersedes"],)).fetchone():
                 raise ValueError("That review was already corrected.")
-        return conn.insert_returning_id(
-            "INSERT INTO reviews (conversation_id, week, sample_reason, reviewer, tag, severity, disposition, intent, "
-            "linked_case_id, linked_lesson_id, linked_revision_id, supersedes) VALUES (:conversation_id, :week, "
-            ":sample_reason, :reviewer, :tag, :severity, :disposition, :intent, :linked_case_id, :linked_lesson_id, "
-            ":linked_revision_id, :supersedes)", v,
-        )
+        try:
+            with conn.savepoint():
+                return conn.insert_returning_id(
+                    "INSERT INTO reviews (conversation_id, week, sample_reason, reviewer, tag, severity, disposition, "
+                    "intent, linked_case_id, linked_lesson_id, linked_revision_id, supersedes) VALUES "
+                    "(:conversation_id, :week, :sample_reason, :reviewer, :tag, :severity, :disposition, :intent, "
+                    ":linked_case_id, :linked_lesson_id, :linked_revision_id, :supersedes)", v,
+                )
+        except IntegrityError as exc:  # DESIGN 7 row 19: a correction that raced another one (Postgres unique index)
+            if exc.constraint == "idx_reviews_supersedes":
+                raise ValueError("That review was already corrected.") from exc
+            raise
 
 
 def current_reviews(conversation_ids=None):
@@ -1995,10 +2040,13 @@ def current_reviews(conversation_ids=None):
             rows = conn.execute("SELECT r.* FROM reviews r WHERE NOT EXISTS "
                                 "(SELECT 1 FROM reviews s WHERE s.supersedes = r.id) ORDER BY r.id").fetchall()
         else:
-            rows = conn.execute(
-                "SELECT r.* FROM reviews r WHERE NOT EXISTS (SELECT 1 FROM reviews s WHERE s.supersedes = r.id) "
-                "AND r.conversation_id IN (SELECT value FROM json_each(?)) ORDER BY r.id",
-                (json.dumps(list(conversation_ids)),)).fetchall()
+            rows = conn.execute(dbcore.pick(
+                conn,
+                sqlite="SELECT r.* FROM reviews r WHERE NOT EXISTS (SELECT 1 FROM reviews s WHERE s.supersedes = r.id) "
+                       "AND r.conversation_id IN (SELECT value FROM json_each(?)) ORDER BY r.id",
+                postgres="SELECT r.* FROM reviews r WHERE NOT EXISTS (SELECT 1 FROM reviews s WHERE s.supersedes = r.id) "
+                         "AND r.conversation_id = ANY(?) ORDER BY r.id"),
+                (dbcore.in_list(conn, conversation_ids),)).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -2035,7 +2083,7 @@ def score_spend_since(start):
     """USD the judge spent on scores created at or after `start` ('YYYY-MM-DD', UTC)."""
     with connect() as conn:
         return conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM conversation_scores WHERE created_at >= ?",
-                            (start,)).fetchone()[0]
+                            (start,)).fetchone()[0] or 0
 
 
 def latest_scores():

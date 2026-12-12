@@ -35,19 +35,21 @@ TIER2_SHARE, ROUNDS, OUT_TOKENS, JUDGE_OVERHEAD, JUDGE_OUT = 1 / 3, 1.5, 500, 60
 
 @contextmanager
 def _db(path):
-    """Point db.py at another file for a moment (None: stay)."""
-    previous = config.DB_PATH
-    config.DB_PATH = path or previous
+    """Point db.py at another SQLite file for a moment (None: stay). Evals never use Postgres (DESIGN 1.5, R8)."""
+    previous = config.DB_PATH, config.DATABASE_URL
+    if path:
+        config.DB_PATH, config.DATABASE_URL = path, ""
     try:
         yield
     finally:
-        config.DB_PATH = previous
+        config.DB_PATH, config.DATABASE_URL = previous
 
 
 def _workdb():
     """A fresh temporary database with the first-run defaults (knowledge/*.md and the UI texts, as app.py loads
     them); never the app database. Without the texts a Greek case's fixed reply falls back to English."""
     config.DB_PATH = str(Path(tempfile.mkdtemp()) / "evals-work.db")
+    config.DATABASE_URL = ""  # DESIGN 1.5 (R8): with Postgres configured, eval chats would land in production
     db.init_db()
     ensure_default_content()
     i18n.ensure_default_ui_text()

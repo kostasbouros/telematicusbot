@@ -43,6 +43,11 @@
   scripts in threads), WAL + foreign_keys on. Schema changes = append a new migration string to
   db.MIGRATIONS (tracked by PRAGMA user_version); never edit an old one. Postgres (DATABASE_URL set): psycopg only in
   dbcore/; a schema change also appends dbcore/pg_migrations.PG_MIGRATIONS with the same number (checksums frozen).
+- PostgreSQL operations (prompt 7): ops.py backup/restore-test/health work on both backends; Postgres runs pg_dump/pg_restore
+  as subprocesses in dbcore/pg_tools.py (psycopg only in dbcore/), roles eva_app (the app), eva_backup (DATABASE_BACKUP_URL,
+  read-only), a CREATEDB role (DATABASE_ADMIN_URL, restore-test only). ENVIRONMENT=production = TLS verify-full + CA file or the
+  pool never opens. Errors and ops output never carry a URL, password, DETAIL or row value; tests/test_ops_pg.py and
+  tests/test_pg_security.py prove it.
 - DB file is DB_PATH (default data/eva.db). Never read, print, commit or paste its contents. Tests use a
   tmp_path database (autouse fixture), never the real file.
 - The seed turn (knowledge + "Understood") is NOT stored. Rebuild it on load from the content revision ids and

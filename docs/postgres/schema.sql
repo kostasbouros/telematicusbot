@@ -14,6 +14,8 @@
 -- CREATE ROLE eva_migrator LOGIN PASSWORD :'migrator_pw';   -- owns every object, runs migrations
 -- CREATE ROLE eva_app      LOGIN PASSWORD :'app_pw';        -- the app: DML per the grant matrix, never DDL
 -- CREATE ROLE eva_ro       LOGIN PASSWORD :'ro_pw';         -- reporting: SELECT, no customer text or contact data
+-- CREATE ROLE eva_backup   LOGIN PASSWORD :'backup_pw';     -- ops.py backup (pg_dump): reads everything, writes nothing
+-- GRANT pg_read_all_data TO eva_backup;
 -- CREATE DATABASE eva OWNER eva_migrator TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C';
 -- REVOKE ALL ON DATABASE eva FROM PUBLIC;
 -- GRANT CONNECT ON DATABASE eva TO eva_app, eva_ro;

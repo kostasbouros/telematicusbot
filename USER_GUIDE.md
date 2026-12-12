@@ -399,6 +399,14 @@ Copy each backup off the server, encrypted, to a second place, with the same ret
 copy the chosen backup over the database file, delete the `-wal` and `-shm` files next to it, start Eva again.
 Details and an example schedule are in the README, section "Operations".
 
+If Eva runs on PostgreSQL (your engineer sets `DATABASE_URL`), the same three commands work, but the backup is a
+`.dump` file and the weekly restore test restores it into a temporary database and counts every table: a restore
+test that prints `"integrity": "ok"` and `"mismatch": {}` proves the backup can really be restored. The `health`
+check also warns when the newest backup is older than a day and a half, when the database and the program are on
+different versions, or when the database is nearly out of connections. Send the person who runs the server the
+README section "Operations on PostgreSQL". After a restore, erase again any customer whose erasure was done after
+the backup date (Usage & audit page, erasure log).
+
 ### Go-live checklist
 - [ ] Part 2 step 6 works (a test request opens)
 - [ ] First admin can sign in; sign-in works for each person who needs it

@@ -50,7 +50,7 @@ What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI
 | Ollama (self-hosted model) | Same as above | Only if `OLLAMA_HOST` is set | Runs on our own machine **[CONFIRM]: where it is hosted** |
 | LibreTranslate (in-project translation server) | The English customer-screen texts only (staff-written, no customer data), when a translation admin clicks Pre-translate | `LIBRETRANSLATE_URL`, by default `http://127.0.0.1:5000` on the same machine | None if kept local. If the address is changed to another host, that host receives the texts **[CONFIRM]** |
 | Staff identity provider (OIDC) | Staff sign-in only, no customer data | Staff pages | **[CONFIRM]: which provider** |
-| Hosting provider for the app and its database | Everything in the database | Always | **[CONFIRM]: provider, region, backups** |
+| Hosting provider for the app and its database | Everything in the database | Always | **[CONFIRM]: provider, region, backups.** On PostgreSQL: Cloud SQL region and edition, once prompt 10 decides them |
 
 ## Retention
 
@@ -60,6 +60,7 @@ What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI
 | Usage log, tool audit, erasure log | Kept indefinitely, no text | **[COUNSEL]** |
 | Lessons, knowledge content | Kept indefinitely (needed to rebuild old chats exactly) | **[COUNSEL]** |
 | Backups | `python ops.py backup` (nightly, cron) writes `backups/eva-YYYY-MM-DD.db` and deletes dated files older than `BACKUP_RETENTION_DAYS` (default 30). An erased or purged chat therefore survives in backups for at most that many days, then ages out. The off-host copy follows the same retention (README "Operations") | Decided 2026-12-06: 30 days, daily only, off-host encrypted in the EU with the same expiry. **[COUNSEL]: confirm; [CONFIRM]: the off-host provider** |
+| Backups on PostgreSQL | Cloud SQL automated daily backups kept `BACKUP_RETENTION_DAYS`; point-in-time recovery logs kept min(`BACKUP_RETENTION_DAYS`, 7) days (Enterprise edition); `ops.py backup` pg_dump files (`eva-YYYY-MM-DD.dump`) pruned at `BACKUP_RETENTION_DAYS`. All copies encrypted at rest | Prompt 7, 2026-12-12. **[COUNSEL]: confirm that point-in-time logs shorter than the backups satisfy the erasure promise** |
 
 **Lawful basis** for each processing purpose (answering support questions, callbacks, staff audit of IP and browser, quality review through feedback and lessons): **[COUNSEL]**.
 
@@ -70,6 +71,7 @@ What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI
   1. Find the customer's conversations by conversation number, or by the phone, plate or name on their tickets. Chat text is stored redacted, so it cannot be searched.
   2. Download a readable JSON export: conversation details including IP and browser, messages, tickets, ratings and feedback.
   3. Tick the confirmation box and erase. This permanently deletes the conversations with their messages, tickets, ratings and feedback. Deleted database pages are overwritten (`secure_delete`), and the write-ahead log is truncated (`wal_checkpoint(TRUNCATE)`), so the data is not left in the database files.
+  3b. On PostgreSQL rows are deleted at once, invisible to every query, and their space is reclaimed by autovacuum within minutes; there is no overwrite-on-delete (`secure_delete`). Copies in backups and recovery logs age out after `BACKUP_RETENTION_DAYS`. Server logs never contain query values (bound parameters are not logged, errors keep no DETAIL line).
   4. An `erasure_log` row records who erased which conversation numbers, and how many rows. It holds no text.
 - What erasure does **not** reach: lessons that quote the customer, backup copies (until they age out after `BACKUP_RETENTION_DAYS`), and anything copied out of the app (exports, emails).
 

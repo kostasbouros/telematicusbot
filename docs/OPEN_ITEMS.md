@@ -161,6 +161,18 @@ setting, the customer's chat polls, and staff replies are redacted and kept with
 | Backups use the online backup API, which can restart while other connections write. Fine nightly on a small DB; switch to `VACUUM INTO` if backups stall | db.py `backup_to` shortcut | Engineering |
 | Not built (recommendations, need approval): the FTS5 keyword-answer tier (needs an index kept in step with content revisions, a match threshold, and answers no grounding check covers), Litestream, a reverse-proxy config (WebSocket upgrade, long read timeouts) | none | Product and engineering |
 
+## PostgreSQL operations and compliance (prompt 7, 2026-12-12)
+
+| Item | Placeholder in code | Who confirms |
+|---|---|---|
+| **[COUNSEL]** On PostgreSQL an erased chat is deleted at once and invisible, but its bytes stay in free space until reused, in the write-ahead log (point-in-time recovery, at most 7 days on the Cloud SQL Enterprise edition) and in backups for up to `BACKUP_RETENTION_DAYS`. There is no `secure_delete` equivalent. DESIGN decision D6 accepted this; counsel to confirm it meets the erasure promise and the privacy notice wording | docs/postgres/DESIGN.md 8.1, 8.3 | Legal counsel |
+| **[COUNSEL]** Point-in-time recovery logs (7 days) are shorter than the backups (30 days): the recovery point for a fault is anywhere in the last 7 days, then one day granularity until 30 | Cloud SQL settings (prompt 10) | Legal counsel and operations |
+| **[CONFIRM]** The off-host copy of `.dump` files: destination, region, encryption and expiry equal to `BACKUP_RETENTION_DAYS`. Not in code | README "Operations on PostgreSQL" | Engineering and hosting |
+| **[CONFIRM]** Production TLS: the server CA file for `DB_SSLROOTCERT` (Cloud SQL server CA) and `ENVIRONMENT=production`, so the app refuses anything weaker than verify-full | config.py `ENVIRONMENT` | Engineering |
+| **[CONFIRM]** The three secrets `DATABASE_BACKUP_URL`, `DATABASE_ADMIN_URL`, `DATABASE_MIGRATOR_URL` live in the secret store, and the backup job runs as `eva_backup` (read everything, write nothing). The admin role (CREATEDB) is used only by the weekly restore test and should not be the app host's default credential | .env.example | Engineering |
+| **[CONFIRM]** Cloud SQL log flags `log_parameter_max_length=0`, `log_parameter_max_length_on_error=0`, `log_statement=none`: without them statement values can reach Cloud Logging and outlive an erasure. `ops.py health` reports them and fails on them in production | docs/postgres/DESIGN.md 8.2 | Engineering (prompt 10) |
+| A lost connection at COMMIT now tells staff "may not have been saved: check, then try again" instead of "nothing was changed" (risk R12) | dbcore/errors.py `CONNECTION_LOST` | Decided in the design |
+
 ## Budgets, limits, loop guard, thinking (O3) and the cost estimate (O2 correction)
 
 Every number below is a placeholder. The report calls budget layers and loop guards inference, not sources.

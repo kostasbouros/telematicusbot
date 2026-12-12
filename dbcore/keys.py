@@ -6,3 +6,4 @@ K_SEED = 2      # import_content, ensure_ui_strings, default items
 K_PUBLISH = 3   # publish, _publish
 K_LESSONS = 4   # activate_lesson
 K_SETTINGS = 5  # set_setting
+K_ETL = 6       # session lock, tools/sqlite_to_pg.py (one ETL at a time)

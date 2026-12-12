@@ -1,0 +1,29 @@
+# Cloud Build: build the Eva image from the Dockerfile and push it to Artifact Registry. Nothing is deployed here:
+# run the image on a Compute Engine VM with a persistent disk (README "Deploy with Docker"), not on Cloud Run,
+# while Eva stores its data in SQLite. The image holds no secrets and no database (.dockerignore).
+#
+# Set _REGION and _REPOSITORY on the trigger if yours differ. The repository must exist first:
+#   gcloud artifacts repositories create eva --repository-format=docker --location=europe-west1
+substitutions:
+  _REGION: europe-west1
+  _REPOSITORY: eva
+  _IMAGE: eva
+
+steps:
+  - name: gcr.io/cloud-builders/docker
+    env:
+      - DOCKER_BUILDKIT=1  # the Dockerfile's optional build secret (RUN --mount=type=secret) needs BuildKit
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_IMAGE}:$COMMIT_SHA
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_IMAGE}:latest
+      - .
+
+images:  # pushed after the build succeeds
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_IMAGE}:$COMMIT_SHA
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_IMAGE}:latest
+
+options:
+  logging: CLOUD_LOGGING_ONLY

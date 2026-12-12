@@ -1051,9 +1051,13 @@ def request_number(ticket_id):
     return f"REQ-{row['ref']}" if row else None
 
 
-def create_ticket(conversation_id, kind, fields, idempotency_key=None):
+TICKETS_FULL = "This chat already has the most requests allowed."
+
+
+def create_ticket(conversation_id, kind, fields, idempotency_key=None, max_tickets=None):
     """fields: any of TICKET_FIELDS (reason and summary default to ''). Returns the ticket id. With an
-    idempotency_key already used in this conversation, returns that ticket's id and creates nothing."""
+    idempotency_key already used in this conversation, returns that ticket's id and creates nothing. With
+    max_tickets, raises ValueError(TICKETS_FULL) when the chat already has that many (O1, under the row lock)."""
     values = {k: None for k in TICKET_FIELDS} | {"reason": "", "summary": "", "urgency": "medium"}
     values |= {k: fields[k] for k in TICKET_FIELDS if k in fields}
     with connect(write=True) as conn:
@@ -1063,6 +1067,9 @@ def create_ticket(conversation_id, kind, fields, idempotency_key=None):
                                (conversation_id, idempotency_key)).fetchone()
             if row:
                 return row["id"]
+        if max_tickets is not None and conn.execute("SELECT COUNT(*) FROM handoff_tickets WHERE conversation_id = ?",
+                                                    (conversation_id,)).fetchone()[0] >= max_tickets:
+            raise ValueError(TICKETS_FULL)
         for attempt in range(5):  # a clash on the unique ref index is astronomically rare; draw again
             try:
                 with conn.savepoint():  # row 3: a failed INSERT aborts a Postgres transaction without one
@@ -1675,6 +1682,17 @@ def import_content(categories):
             for item_position, (title, body) in enumerate(items, start=1):
                 _insert_item(conn, category_id, title, body, item_position, status="approved")
         _publish(conn, "system", "First-run defaults")
+
+
+def ensure_default_items(category_id, items):
+    """items: [(title, body), ...]. Adds, approved, each one whose title is missing from the category (archived items
+    count as present). The check and the inserts share one transaction under K_SEED, so two app instances starting
+    together after an upgrade add each item once (DESIGN 7 row 26, O3). Returns the new item ids."""
+    with connect(write=True) as conn:
+        conn.lock(dbcore.K_SEED)
+        titles = {r[0] for r in conn.execute("SELECT title FROM content_items WHERE category_id = ?", (category_id,))}
+        return [_insert_item(conn, category_id, title, body, status="approved")
+                for title, body in items if title not in titles]
 
 
 # --- usage audit (pages/audit.py) ---------------------------------------------------------

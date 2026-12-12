@@ -604,6 +604,14 @@ def c_import_content(w, tmp):
             "duplicate": attempt(db.import_content, [("extra", [])])}
 
 
+@case
+def c_ensure_default_items(w, tmp):
+    existing = db.list_items(w["cat_faq"])[0]["title"]
+    added = db.ensure_default_items(w["cat_faq"], [(existing, "ignored"), ("Brand new", "Body [CONFIRM].")])
+    return {"added": added, "items": db.list_items(w["cat_faq"]), "revisions": db.list_revisions(added[0]),
+            "again": db.ensure_default_items(w["cat_faq"], [("Brand new", "other")])}
+
+
 # usage, audit and analytics
 @case
 def c_record_usage(w, tmp):

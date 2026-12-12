@@ -1037,10 +1037,8 @@ class ChatBot:
         key = hashlib.sha256(f"{func_name}:{summary_text}".encode()).hexdigest()
         if existing := db.ticket_by_key(cid, key):
             return "duplicate", {"request_number": db.request_number(existing), "message": TICKET_MESSAGE}
-        tickets = db.list_tickets(cid)
-        if len(tickets) >= config.MAX_TICKETS_PER_CONVERSATION:
-            numbers = ", ".join(f"REQ-{t['ref']}" for t in sorted(tickets, key=lambda t: t["id"]))
-            return "capped", {"error": TICKET_CAP.format(numbers=numbers)}
+        if len(db.list_tickets(cid)) >= config.MAX_TICKETS_PER_CONVERSATION:
+            return self._capped(cid)
         if func_name == "create_support_request" and not self._confirmed():
             self.ss.confirm_pending_turn = self._turn_start
             return "needs_confirmation", {"status": "needs_confirmation", "message": CONFIRM_FIRST}
@@ -1049,11 +1047,21 @@ class ChatBot:
         params |= {f: tools.AI_MARK + params[f] for f in ("summary", "reason") if f in params}
         # shortcut: a code-triggered ticket earlier in the chat does not stop this one, so staff may see two
         # tickets on one conversation (the cap above bounds it).
-        ticket = escalation.create_handoff(cid, kind, params, contact, idempotency_key=key)
+        try:  # O1: re-checked under the conversation lock, so two parallel turns cannot both pass the cap above
+            ticket = escalation.create_handoff(cid, kind, params, contact, idempotency_key=key,
+                                               max_tickets=config.MAX_TICKETS_PER_CONVERSATION)
+        except ValueError as exc:
+            if str(exc) != db.TICKETS_FULL:
+                raise
+            return self._capped(cid)
         db.set_handoff_reason(cid, f"model_{kind}")
         self.ss.handoff_ticket, self.ss.handoff_urgency = ticket, params.get("urgency")
         self.ss.confirm_pending_turn = None
         return "ok", {"request_number": db.request_number(ticket), "message": TICKET_MESSAGE}
+
+    def _capped(self, cid):
+        numbers = ", ".join(f"REQ-{t['ref']}" for t in sorted(db.list_tickets(cid), key=lambda t: t["id"]))
+        return "capped", {"error": TICKET_CAP.format(numbers=numbers)}
 
     def _confirmed(self):
         """C4: the customer said yes, in this turn, to a readback asked for in an earlier turn. Never model input."""

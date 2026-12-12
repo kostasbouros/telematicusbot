@@ -534,6 +534,8 @@ mode. The image holds no secrets and no database (`.dockerignore`); both are mou
    docker build -t europe-west1-docker.pkg.dev/PROJECT_ID/eva/eva:1 .
    docker push europe-west1-docker.pkg.dev/PROJECT_ID/eva/eva:1
    ```
+   Or let Cloud Build do it: a trigger on this repo with configuration `cloudbuild.yaml` builds the image and
+   pushes it as `:COMMIT_SHA` and `:latest` (set `_REGION` / `_REPOSITORY` on the trigger if yours differ).
    If the build machine's antivirus or proxy re-signs HTTPS (for example Avast's HTTPS scanning), `pip` fails with
    `CERTIFICATE_VERIFY_FAILED`. Export that product's root certificate as a PEM file and pass it as a build
    secret: `docker build --secret id=extra_ca,src=root.pem -t ... .` It is trusted only while packages install and

@@ -69,35 +69,10 @@ def pg_template(pg_server):
     return pg_server.make_template("eva_template", _migrate_eva)
 
 
-# Until prompt 5 has ported every domain (owner decision 2026-12-11), the postgres run skips, with this one reason,
-# every test that is not a schema test (marked no_eva_db) whose node id starts with an entry of GATED. 5a to 5c are
-# ported, so GATED holds only what needs 5d's functions (settings, translations, DSAR, purge, health); 5d removes it.
-NOT_PORTED = "db.* not ported to Postgres yet (prompt 5)"
-GATED = (
-    "tests/test_baseline_contract.py",  # its world fixture calls every domain, 5d included
-    "tests/test_app.py",  # app start runs the retention purge
-    "tests/test_settings.py", "tests/test_translations.py", "tests/test_ops.py",
-    "tests/differential/test_differential.py::test_sqlite_vs_postgres[retention_erasure]",
-    "tests/test_db.py::test_cascade_delete_keeps_lessons", "tests/test_db.py::test_ratings_outcomes_and_purge",
-    "tests/test_db.py::test_usage_summaries_and_purge_keeps_cost_history",
-    "tests/test_db.py::test_export_is_readable_and_complete",
-    "tests/test_db.py::test_erasure_removes_every_row_keeps_cost_and_truncates_the_wal",
-    "tests/test_db.py::test_purge_checkpoints_the_wal",
-    "tests/test_dbcore.py::test_trigger_refusal_is_a_db_integrity_error_with_the_history_message",  # set_setting
-    "tests/test_limits.py::test_idle_rate_buckets_are_pruned_with_the_retention_purge",
-    "tests/test_reviews.py::test_erasure_and_purge_keep_reviews_without_the_conversation",
-    "tests/test_security.py::test_editor_finds_exports_and_erases_a_customer",
-    "tests/test_takeover.py::test_customer_sees_the_labelled_staff_reply_and_eva_stays_quiet_while_held",  # app start
-)
-
-
 def _postgres_db(request, monkeypatch):
     """A clone of the Eva template for this test, as eva_app; returns a cleanup callable."""
     if not pg.schema_built():
         pytest.skip(pg.SCHEMA_NOT_BUILT)
-    everything = os.environ.get("EVA_PG_ALL") == "1"  # discovery runs while porting; goes with the gate in 5d
-    if not everything and request.node.nodeid.startswith(GATED):
-        pytest.skip(NOT_PORTED)
     server = request.getfixturevalue("pg_server")
     name, url = server.clone(request.getfixturevalue("pg_template"))
     monkeypatch.setattr(config, "DATABASE_URL", url, raising=False)

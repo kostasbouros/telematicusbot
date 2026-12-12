@@ -4,16 +4,24 @@ import os
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 
+import pytest
+
 import config
 import db
 from tests.support import raw
 import ops
 
 
+# Backups of a Postgres database (pg_dump, restore test) are prompt 7; db.backup_to raises NotImplementedError there.
+BACKUPS_ARE_SQLITE = pytest.mark.skipif(os.environ.get("EVA_TEST_BACKEND", "sqlite") == "postgres",
+                                        reason="Postgres backups come in prompt 7")
+
+
 def _out(capsys):
     return json.loads(capsys.readouterr().out.strip().splitlines()[-1])
 
 
+@BACKUPS_ARE_SQLITE
 def test_backup_opens_passes_integrity_check_holds_a_known_row_and_prunes_old_files(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(config, "BACKUP_RETENTION_DAYS", 30)
     cid = db.create_conversation(title="known row")
@@ -73,6 +81,7 @@ def test_health_flags_low_disk_and_a_provider_never_seen(capsys, monkeypatch):
     assert report["disk"]["status"] == "low" and report["providers"]["anthropic"]["status"] == "never"
 
 
+@BACKUPS_ARE_SQLITE
 def test_cli_runs_against_the_test_database(tmp_path, capsys):
     assert ops.main(["backup", "--dir", str(tmp_path / "b")]) == 0
     assert ops.main(["restore-test", "--dir", str(tmp_path / "b")]) == 0

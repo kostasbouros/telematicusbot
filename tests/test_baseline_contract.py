@@ -35,6 +35,8 @@ UPDATE = os.environ.get("EVA_UPDATE_GOLDEN") == "1"
 START, END = "2000-01-01", "2100-01-01"
 NOT_CHARACTERISED = {
     "connect": "the connection context manager every case goes through; tested by tests/test_db.py",
+    "restore_check": "PostgreSQL only (pg_restore into a throw-away database); tests/test_ops_pg.py",
+    "health_report": "PostgreSQL only (connections, replicas, log flags); tests/test_ops_pg.py",
 }
 
 # --- the world: built once, copied per case -------------------------------------------------------------------
@@ -962,7 +964,7 @@ def test_every_public_db_function_is_characterised():
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_contract(name, world, tmp_path):
     if name in ("backup_to", "verify_backup") and os.environ.get("EVA_TEST_BACKEND", "sqlite") == "postgres":
-        pytest.skip("Postgres backups come in prompt 7")
+        pytest.skip("the golden file is the SQLite backup; PostgreSQL dumps are in tests/test_ops_pg.py")
     result = normalise(CASES[name](world, str(tmp_path)), tmp=str(tmp_path))
     text = json.dumps({"function": name, "result": result}, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
     path = GOLDEN / f"{name}.json"

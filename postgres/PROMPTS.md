@@ -214,7 +214,8 @@ compared) saved in docs/postgres/DRILLS.md.
 ```
 Goal: move an existing SQLite database into Postgres losslessly, repeatably and safely.
 Build tools/sqlite_to_pg.py (documented exception to the SQL rule, per my approval in prompt 0). It must:
-- refuse to run unless the target is empty and migrated to the current schema;
+- refuse to run unless the target is empty and migrated to the current schema ("empty" allows the two ui_languages
+  rows, el and en, that the Postgres baseline migration seeds, as SQLite migration 25 does; owner decision 2026-12-12);
 - read the SQLite file read-only; never print rows; log only table names, counts and hashes;
 - load in FK-safe order, in batches, inside one resumable transaction per table, with user triggers disabled on
   the target only for the load (ALTER TABLE ... DISABLE TRIGGER USER) and re-enabled and verified afterwards;

@@ -29,6 +29,7 @@ def test_defaults_imported_once_in_order():
     assert len(db.list_categories()) == len(DEFAULT_CONTENT) and len(db.current_content()) == 23
 
 
+@pytest.mark.usefixtures("on_sqlite")  # SQLite's migration history: Postgres starts at baseline 28
 def test_migration_4_from_version_3_keeps_conversations(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "v3.db"))
     with db.connect() as conn:

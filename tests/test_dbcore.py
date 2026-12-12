@@ -4,6 +4,7 @@ import sqlite3
 import pytest
 
 import db
+from tests.support import raw
 import staff
 from dbcore import errors
 from dbcore.sql import to_pyformat
@@ -11,7 +12,7 @@ from dbcore.sql import to_pyformat
 
 def test_trigger_refusal_is_a_db_integrity_error_with_the_history_message():
     db.set_setting("MAX_TOOL_ROUNDS", "9", "5", "9", "boss@example.com", "x")
-    with pytest.raises(db.IntegrityError, match="append-only") as caught, db.connect() as conn:
+    with pytest.raises(db.IntegrityError, match="append-only") as caught, raw.connect() as conn:
         conn.execute("DELETE FROM settings_revisions")
     assert not isinstance(caught.value, sqlite3.Error)
     assert staff.friendly_error(caught.value).startswith("History cannot be edited or deleted.")

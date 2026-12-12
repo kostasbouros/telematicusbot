@@ -1040,6 +1040,7 @@ def create_ticket(conversation_id, kind, fields, idempotency_key=None):
     values = {k: None for k in TICKET_FIELDS} | {"reason": "", "summary": "", "urgency": "medium"}
     values |= {k: fields[k] for k in TICKET_FIELDS if k in fields}
     with connect(write=True) as conn:
+        _lock_conversation(conn, conversation_id)  # DESIGN 7 rows 1-2: the key re-check below sees committed tickets
         if idempotency_key is not None:
             row = conn.execute("SELECT id FROM handoff_tickets WHERE conversation_id = ? AND idempotency_key = ?",
                                (conversation_id, idempotency_key)).fetchone()
@@ -1047,15 +1048,16 @@ def create_ticket(conversation_id, kind, fields, idempotency_key=None):
                 return row["id"]
         for attempt in range(5):  # a clash on the unique ref index is astronomically rare; draw again
             try:
-                return conn.insert_returning_id(
-                    "INSERT INTO handoff_tickets (conversation_id, kind, reason, summary, urgency, request_type, plate, "
-                    "contact_name, contact_phone, preferred_contact_time, language, payload, idempotency_key, ref) "
-                    "VALUES (:conversation_id, :kind, :reason, :summary, :urgency, :request_type, :plate, "
-                    ":contact_name, :contact_phone, :preferred_contact_time, :language, :payload, :idempotency_key, "
-                    ":ref)",
-                    values | {"conversation_id": conversation_id, "kind": kind, "idempotency_key": idempotency_key,
-                              "ref": _new_ref()},
-                )
+                with conn.savepoint():  # row 3: a failed INSERT aborts a Postgres transaction without one
+                    return conn.insert_returning_id(
+                        "INSERT INTO handoff_tickets (conversation_id, kind, reason, summary, urgency, request_type, "
+                        "plate, contact_name, contact_phone, preferred_contact_time, language, payload, "
+                        "idempotency_key, ref) VALUES (:conversation_id, :kind, :reason, :summary, :urgency, "
+                        ":request_type, :plate, :contact_name, :contact_phone, :preferred_contact_time, :language, "
+                        ":payload, :idempotency_key, :ref)",
+                        values | {"conversation_id": conversation_id, "kind": kind,
+                                  "idempotency_key": idempotency_key, "ref": _new_ref()},
+                    )
             except IntegrityError as exc:
                 if exc.constraint != "idx_ticket_ref" or attempt == 4:
                     raise
@@ -1641,7 +1643,9 @@ def import_content(categories):
     """categories: [(name, [(title, body), ...]), ...]. One transaction; used for the first-run defaults, which are
     approved and published so a fresh install has knowledge ([CONFIRM] docs/OPEN_ITEMS.md: nobody verified them)."""
     with connect(write=True) as conn:
-        conn.lock(dbcore.K_SEED)  # DESIGN 7 row 25 (the emptiness re-check waits for the owner's decision)
+        conn.lock(dbcore.K_SEED)  # DESIGN 7 row 25: two first starts import once (owner decision 2026-12-12)
+        if conn.execute("SELECT 1 FROM content_categories LIMIT 1").fetchone():
+            return  # another process imported first
         for position, (name, items) in enumerate(categories, start=1):
             category_id = conn.insert_returning_id(
                 "INSERT INTO content_categories (name, position) VALUES (?, ?)", (name, position)
@@ -1774,9 +1778,9 @@ def _holder(conn, conversation_id):
     if not last or last["action"] != "pickup":
         return None
     active = conn.execute("SELECT 1 FROM takeover_events WHERE conversation_id = ? AND actor = ? AND id >= ? "
-                          "AND created_at >= datetime('now', ?)",
+                          "AND created_at >= ?",
                           (conversation_id, last["actor"], last["id"],
-                           f"-{float(config.STAFF_IDLE_MINUTES)} minutes")).fetchone()
+                           _utcnow(minus=timedelta(minutes=float(config.STAFF_IDLE_MINUTES))))).fetchone()
     return last["actor"] if active else None
 
 
@@ -1792,6 +1796,13 @@ def takeover_holder(conversation_id):
         return _holder(conn, conversation_id)
 
 
+def _lock_conversation(conn, conversation_id):
+    """DESIGN 7 rows 1, 2, 10, 11: writes that depend on a chat's tickets or holder serialise on its row (Postgres;
+    SQLite's BEGIN IMMEDIATE already serialises every writer)."""
+    conn.execute(dbcore.pick(conn, sqlite="SELECT id FROM conversations WHERE id = ?",
+                             postgres="SELECT id FROM conversations WHERE id = ? FOR UPDATE"), (conversation_id,))
+
+
 def _event(conn, conversation_id, actor, action):
     conn.execute("INSERT INTO takeover_events (conversation_id, actor, action) VALUES (?, ?, ?)",
                  (conversation_id, actor, action))
@@ -1801,6 +1812,7 @@ def pickup(conversation_id, actor):
     """True if `actor` now holds the chat; False if another staff member holds it."""
     actor = actor.lower()
     with connect(write=True) as conn:
+        _lock_conversation(conn, conversation_id)
         holder = _holder(conn, conversation_id)
         if holder not in (None, actor):
             return False
@@ -1813,6 +1825,7 @@ def staff_reply(conversation_id, actor, text):
     Returns the message id, or None when `actor` does not hold the chat."""
     actor = actor.lower()
     with connect(write=True) as conn:
+        _lock_conversation(conn, conversation_id)
         if _holder(conn, conversation_id) != actor:
             return None
         message_id = conn.insert_returning_id(
@@ -1826,6 +1839,7 @@ def handback(conversation_id, actor):
     """Returns the chat to the AI; only the current holder may. True on success."""
     actor = actor.lower()
     with connect(write=True) as conn:
+        _lock_conversation(conn, conversation_id)
         if _holder(conn, conversation_id) != actor:
             return False
         _event(conn, conversation_id, actor, "handback")
@@ -1843,16 +1857,27 @@ def open_handoffs():
     """A05 inbox: handed-off chats, not deleted or ended, not handed back since their newest ticket.
     Most urgent first, then oldest first."""
     with connect() as conn:
-        rows = conn.execute(
-            "SELECT c.id AS conversation_id, c.handoff_reason AS reason, c.language, "
-            "MIN(t.id) AS ticket, (SELECT f.ref FROM handoff_tickets f WHERE f.conversation_id = c.id "
-            "ORDER BY f.id LIMIT 1) AS ref, "
-            "MIN(t.created_at) AS since, GROUP_CONCAT(t.urgency) AS urgencies "
-            "FROM conversations c JOIN handoff_tickets t ON t.conversation_id = c.id "
-            "WHERE c.handoff_reason IS NOT NULL AND c.deleted_at IS NULL AND c.ended_at IS NULL "
-            "AND NOT EXISTS (SELECT 1 FROM takeover_events e WHERE e.conversation_id = c.id "
-            "AND e.action = 'handback' AND e.created_at >= (SELECT MAX(t2.created_at) FROM handoff_tickets t2 "
-            "WHERE t2.conversation_id = c.id)) GROUP BY c.id").fetchall()
+        rows = conn.execute(dbcore.pick(
+            conn,
+            sqlite="SELECT c.id AS conversation_id, c.handoff_reason AS reason, c.language, "
+                   "MIN(t.id) AS ticket, (SELECT f.ref FROM handoff_tickets f WHERE f.conversation_id = c.id "
+                   "ORDER BY f.id LIMIT 1) AS ref, "
+                   "MIN(t.created_at) AS since, GROUP_CONCAT(t.urgency) AS urgencies "
+                   "FROM conversations c JOIN handoff_tickets t ON t.conversation_id = c.id "
+                   "WHERE c.handoff_reason IS NOT NULL AND c.deleted_at IS NULL AND c.ended_at IS NULL "
+                   "AND NOT EXISTS (SELECT 1 FROM takeover_events e WHERE e.conversation_id = c.id "
+                   "AND e.action = 'handback' AND e.created_at >= (SELECT MAX(t2.created_at) FROM handoff_tickets t2 "
+                   "WHERE t2.conversation_id = c.id)) GROUP BY c.id",
+            # MIN() of a timestamp loses its precision on Postgres: the cast keeps the row factory's string format.
+            postgres="SELECT c.id AS conversation_id, c.handoff_reason AS reason, c.language, "
+                     "MIN(t.id) AS ticket, (SELECT f.ref FROM handoff_tickets f WHERE f.conversation_id = c.id "
+                     "ORDER BY f.id LIMIT 1) AS ref, "
+                     "MIN(t.created_at)::timestamptz(0) AS since, string_agg(t.urgency, ',') AS urgencies "
+                     "FROM conversations c JOIN handoff_tickets t ON t.conversation_id = c.id "
+                     "WHERE c.handoff_reason IS NOT NULL AND c.deleted_at IS NULL AND c.ended_at IS NULL "
+                     "AND NOT EXISTS (SELECT 1 FROM takeover_events e WHERE e.conversation_id = c.id "
+                     "AND e.action = 'handback' AND e.created_at >= (SELECT MAX(t2.created_at) "
+                     "FROM handoff_tickets t2 WHERE t2.conversation_id = c.id)) GROUP BY c.id")).fetchall()
         result = [{k: r[k] for k in ("conversation_id", "reason", "language", "ticket", "ref", "since")}
                   | {"urgency": min(r["urgencies"].split(","), key=lambda u: URGENCY_RANK.get(u, 9)),
                      "holder": _holder(conn, r["conversation_id"])} for r in rows]
@@ -1867,14 +1892,12 @@ def staff_seen(email, idle_minutes):
     email = email.lower()
     cutoff = (datetime.now(timezone.utc) - timedelta(minutes=idle_minutes)).strftime("%Y-%m-%d %H:%M:%S")
     with connect(write=True) as conn:
-        expired = conn.execute(
-            "SELECT 1 FROM staff_activity WHERE email = ? AND last_seen < ?", (email, cutoff)
-        ).fetchone()
-        if expired:
-            conn.execute("DELETE FROM staff_activity WHERE email = ?", (email,))
+        # DESIGN 7 row 16: one statement finds and removes an expired session, so two tabs report it once.
+        if conn.execute("DELETE FROM staff_activity WHERE email = ? AND last_seen < ? RETURNING 1",
+                        (email, cutoff)).fetchone():
             return False
-        conn.execute("INSERT INTO staff_activity (email, last_seen) VALUES (?, datetime('now')) "
-                     "ON CONFLICT(email) DO UPDATE SET last_seen = excluded.last_seen", (email,))
+        conn.execute("INSERT INTO staff_activity (email, last_seen) VALUES (?, ?) "
+                     "ON CONFLICT(email) DO UPDATE SET last_seen = excluded.last_seen", (email, _utcnow()))
     return True
 
 
@@ -1956,12 +1979,17 @@ def take_token(key, capacity, per_second, now=None):
     taken. One IMMEDIATE transaction, so concurrent Streamlit threads cannot both take the last token."""
     now = time.time() if now is None else now
     with connect(write=True) as conn:
-        row = conn.execute("SELECT tokens, updated_at FROM rate_buckets WHERE key = ?", (key,)).fetchone()
-        tokens = capacity if row is None else min(capacity, row["tokens"] + max(0.0, now - row["updated_at"]) * per_second)
+        # DESIGN 7 row 13: a new bucket starts full (elapsed 0, the old `row is None` result), then the row is locked,
+        # so two threads cannot both read the same tokens and lose an update.
+        conn.execute("INSERT INTO rate_buckets (key, tokens, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING",
+                     (key, capacity, now))
+        row = conn.execute(dbcore.pick(conn, sqlite="SELECT tokens, updated_at FROM rate_buckets WHERE key = ?",
+                                       postgres="SELECT tokens, updated_at FROM rate_buckets WHERE key = ? FOR UPDATE"),
+                           (key,)).fetchone()
+        tokens = min(capacity, row["tokens"] + max(0.0, now - row["updated_at"]) * per_second)
         allowed = tokens >= 1
-        conn.execute("INSERT INTO rate_buckets (key, tokens, updated_at) VALUES (?, ?, ?) "
-                     "ON CONFLICT(key) DO UPDATE SET tokens = excluded.tokens, updated_at = excluded.updated_at",
-                     (key, tokens - 1 if allowed else tokens, now))
+        conn.execute("UPDATE rate_buckets SET tokens = ?, updated_at = ? WHERE key = ?",
+                     (tokens - 1 if allowed else tokens, now, key))
     return allowed
 
 
@@ -1980,8 +2008,8 @@ def thinking_billing_stats(start, end):
             "AVG(output_tokens) AS avg_output, AVG(visible_output_est) AS avg_visible_est, "
             "AVG(output_tokens - visible_output_est) AS avg_gap, AVG(thinking_tokens) AS avg_thinking_reported "
             "FROM usage_log WHERE purpose = 'reply' AND status = 'ok' AND visible_output_est IS NOT NULL "
-            "AND created_at >= ? AND created_at < date(?, '+1 day') GROUP BY 1, 2 ORDER BY 1, 2",
-            (start, end)).fetchall()
+            "AND created_at >= ? AND created_at < ? GROUP BY 1, 2 ORDER BY 1, 2 NULLS FIRST",
+            (start, _next_day(end))).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -2100,22 +2128,41 @@ def conversation_facts(start, end):
     """One row of counts per conversation created in [start, end) with at least one customer message
     (customer-deleted chats included; the caller decides). Counts and ids only, no text."""
     with connect() as conn:
-        rows = conn.execute(
-            "SELECT c.id, c.language, c.created_at, c.outcome, c.handoff_reason, c.deleted_at, "
-            "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.role = 'user' "
-            " AND json_type(m.content_json) = 'text') AS user_turns, "
-            "(SELECT MAX(m.created_at) FROM messages m WHERE m.conversation_id = c.id) AS last_message_at, "
-            "(SELECT r.value FROM ratings r WHERE r.conversation_id = c.id) AS rating, "
-            "(SELECT COUNT(*) FROM feedback f WHERE f.conversation_id = c.id) AS reply_ratings, "
-            "(SELECT COUNT(*) FROM feedback f WHERE f.conversation_id = c.id AND f.value = -1) AS reply_down, "
-            "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.fallback = 1) AS fallback_replies, "
-            "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.fallback IS NOT NULL) "
-            " AS checked_replies, "
-            "(SELECT COALESCE(SUM(u.cost_usd), 0) FROM usage_log u WHERE u.conversation_id = c.id) AS cost_usd, "
-            "EXISTS (SELECT 1 FROM handoff_tickets t WHERE t.conversation_id = c.id) AS has_ticket "
-            "FROM conversations c WHERE c.created_at >= ? AND c.created_at < ? ORDER BY c.id",
+        rows = conn.execute(dbcore.pick(
+            conn,
+            sqlite="SELECT c.id, c.language, c.created_at, c.outcome, c.handoff_reason, c.deleted_at, "
+                   "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.role = 'user' "
+                   " AND json_type(m.content_json) = 'text') AS user_turns, "
+                   "(SELECT MAX(m.created_at) FROM messages m WHERE m.conversation_id = c.id) AS last_message_at, "
+                   "(SELECT r.value FROM ratings r WHERE r.conversation_id = c.id) AS rating, "
+                   "(SELECT COUNT(*) FROM feedback f WHERE f.conversation_id = c.id) AS reply_ratings, "
+                   "(SELECT COUNT(*) FROM feedback f WHERE f.conversation_id = c.id AND f.value = -1) AS reply_down, "
+                   "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.fallback = TRUE) "
+                   " AS fallback_replies, "
+                   "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.fallback IS NOT NULL) "
+                   " AS checked_replies, "
+                   "(SELECT COALESCE(SUM(u.cost_usd), 0) FROM usage_log u WHERE u.conversation_id = c.id) AS cost_usd, "
+                   "EXISTS (SELECT 1 FROM handoff_tickets t WHERE t.conversation_id = c.id) AS has_ticket "
+                   "FROM conversations c WHERE c.created_at >= ? AND c.created_at < ? ORDER BY c.id",
+            # A customer turn's content_json is a JSON string; MAX() of a timestamp needs its precision cast back.
+            postgres="SELECT c.id, c.language, c.created_at, c.outcome, c.handoff_reason, c.deleted_at, "
+                     "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.role = 'user' "
+                     " AND json_typeof(m.content_json::json) = 'string') AS user_turns, "
+                     "(SELECT MAX(m.created_at)::timestamptz(0) FROM messages m WHERE m.conversation_id = c.id) "
+                     " AS last_message_at, "
+                     "(SELECT r.value FROM ratings r WHERE r.conversation_id = c.id) AS rating, "
+                     "(SELECT COUNT(*) FROM feedback f WHERE f.conversation_id = c.id) AS reply_ratings, "
+                     "(SELECT COUNT(*) FROM feedback f WHERE f.conversation_id = c.id AND f.value = -1) AS reply_down, "
+                     "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.fallback = TRUE) "
+                     " AS fallback_replies, "
+                     "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.fallback IS NOT NULL) "
+                     " AS checked_replies, "
+                     "(SELECT COALESCE(SUM(u.cost_usd), 0) FROM usage_log u WHERE u.conversation_id = c.id) "
+                     " AS cost_usd, "
+                     "EXISTS (SELECT 1 FROM handoff_tickets t WHERE t.conversation_id = c.id) AS has_ticket "
+                     "FROM conversations c WHERE c.created_at >= ? AND c.created_at < ? ORDER BY c.id"),
             (start, end)).fetchall()
-    return [dict(r) for r in rows if r["user_turns"] > 0]
+    return [dict(r) | {"cost_usd": r["cost_usd"] or 0} for r in rows if r["user_turns"] > 0]
 
 
 def _shift(timestamp, days):
@@ -2199,10 +2246,16 @@ def settings_history(limit=200):
 def usage_breakdown(start, end):
     """usage_log grouped by day, provider, model, purpose, status and routing reason; [start, end) timestamps."""
     with connect() as conn:
-        rows = conn.execute(
-            "SELECT date(created_at) AS day, provider, model, purpose, COALESCE(status, 'ok') AS status, reason, "
-            "escalated_from IS NOT NULL AS fallback, COUNT(*) AS calls, SUM(cost_usd) AS cost_usd "
-            "FROM usage_log WHERE created_at >= ? AND created_at < ? GROUP BY 1, 2, 3, 4, 5, 6, 7 ORDER BY 1",
+        rows = conn.execute(dbcore.pick(
+            conn,
+            sqlite="SELECT date(created_at) AS day, provider, model, purpose, COALESCE(status, 'ok') AS status, "
+                   "reason, escalated_from IS NOT NULL AS fallback, COUNT(*) AS calls, SUM(cost_usd) AS cost_usd "
+                   "FROM usage_log WHERE created_at >= ? AND created_at < ? GROUP BY 1, 2, 3, 4, 5, 6, 7 "
+                   "ORDER BY 1, 2, 3, 4, 5, 6 NULLS FIRST, 7",
+            postgres="SELECT created_at::date AS day, provider, model, purpose, COALESCE(status, 'ok') AS status, "
+                     "reason, escalated_from IS NOT NULL AS fallback, COUNT(*) AS calls, SUM(cost_usd) AS cost_usd "
+                     "FROM usage_log WHERE created_at >= ? AND created_at < ? GROUP BY 1, 2, 3, 4, 5, 6, 7 "
+                     "ORDER BY 1, 2, 3, 4, 5, 6 NULLS FIRST, 7"),
             (start, end)).fetchall()
     return [dict(r) for r in rows]
 
@@ -2211,14 +2264,14 @@ def reply_sources(start, end):
     """source_ids (JSON list or NULL = not checked) of every assistant row created in [start, end)."""
     with connect() as conn:
         rows = conn.execute("SELECT source_ids FROM messages WHERE role = 'assistant' AND source_ids IS NOT NULL "
-                            "AND created_at >= ? AND created_at < ?", (start, end)).fetchall()
+                            "AND created_at >= ? AND created_at < ? ORDER BY id", (start, end)).fetchall()
     return [json.loads(r["source_ids"]) for r in rows]
 
 
 def tool_counts(start, end):
     with connect() as conn:
         rows = conn.execute("SELECT tool, status, COUNT(*) AS calls FROM tool_audit WHERE created_at >= ? "
-                            "AND created_at < ? GROUP BY 1, 2 ORDER BY 3 DESC", (start, end)).fetchall()
+                            "AND created_at < ? GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2", (start, end)).fetchall()
     return [dict(r) for r in rows]
 
 

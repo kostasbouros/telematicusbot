@@ -11,6 +11,7 @@ import config
 import db
 from chatbot import ChatBot
 from fakes import FakeClient, message, session, text
+from tests.support import raw
 from i18n import TEXT
 
 ROOT = Path(__file__).parent.parent
@@ -32,13 +33,14 @@ def _handed_off(lang="en", urgency="high", *replies):
 
 
 def _old_event(cid, actor, action, minutes_ago):
-    with db.connect(write=True) as conn:
-        conn.execute("INSERT INTO takeover_events (conversation_id, actor, action, created_at) "
-                     "VALUES (?, ?, ?, datetime('now', ?))", (cid, actor, action, f"-{minutes_ago} minutes"))
+    with raw.connect() as conn:
+        conn.execute("INSERT INTO takeover_events (conversation_id, actor, action, created_at) VALUES (?, ?, ?, ?)",
+                     (cid, actor, action, raw.ago(minutes=minutes_ago)))
 
 
 # --- migration 25 ---------------------------------------------------------------------------------------------
 
+@pytest.mark.usefixtures("on_sqlite")  # SQLite's migration history: Postgres starts at baseline 28
 def test_migration_25_keeps_old_messages_and_events_are_append_only(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "v24.db"))
     with db.connect() as conn:

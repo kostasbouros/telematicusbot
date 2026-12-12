@@ -8,6 +8,7 @@ import pytest
 import config
 import db
 from fakes import FakeClient, text
+from tests.support import raw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "evals"))
 import calibrate  # noqa: E402
@@ -117,10 +118,10 @@ def test_scores_are_append_only_and_reviews_untouched():
     before = db.current_reviews()
     sc.score_pending(FakeClient(*judged("FAIL: bad")))
     assert db.current_reviews() == before
-    with db.connect(write=True) as conn:
-        with pytest.raises(db.IntegrityError):
+    with raw.connect() as conn:  # a savepoint per probe: a refused statement aborts a Postgres transaction
+        with pytest.raises(db.IntegrityError), conn.savepoint():
             conn.execute("UPDATE conversation_scores SET verdict = 'pass'")
-        with pytest.raises(db.IntegrityError):
+        with pytest.raises(db.IntegrityError), conn.savepoint():
             conn.execute("DELETE FROM conversation_scores")
 
 

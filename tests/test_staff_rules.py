@@ -11,6 +11,7 @@ import config
 import db
 import lesson_policy
 from fakes import live_lesson
+from tests.support import raw
 
 ROOT = Path(__file__).parent.parent
 PAGES = ROOT / "pages"
@@ -32,7 +33,7 @@ def test_staff_pages_run_no_sql():
 
 def test_verified_customer_ids():
     a, b, c = (db.create_conversation(f"c{i}") for i in range(3))
-    with db.connect(write=True) as conn:
+    with raw.connect() as conn:
         conn.execute("UPDATE conversations SET verified_customer_id = ? WHERE id IN (?, ?)", ("cust-1", a, b))
     assert db.verified_customer_ids([a, b, c]) == {"cust-1"}
     assert db.verified_customer_ids([c]) == set() and db.verified_customer_ids([]) == set()
@@ -51,8 +52,8 @@ def test_feedback_page_alone_as_viewer(sign_in):
 
 def test_staff_idle_is_read_only():
     assert db.staff_seen("ana@example.com", 30)
-    with db.connect(write=True) as conn:
-        conn.execute("UPDATE staff_activity SET last_seen = datetime('now', '-40 minutes')")
+    with raw.connect() as conn:
+        conn.execute("UPDATE staff_activity SET last_seen = ?", (raw.ago(minutes=40),))
     assert db.staff_idle("ana@example.com", 30) and db.staff_idle("ana@example.com", 30)  # still idle: nothing recorded
     assert not db.staff_idle("ana@example.com", 60)
 

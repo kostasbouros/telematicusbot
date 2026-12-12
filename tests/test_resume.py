@@ -5,6 +5,7 @@ import config
 import db
 from chatbot import ChatBot, _resume_hash
 from fakes import FakeClient, message, session, text
+from tests.support import raw
 
 
 def _chat(words="my tracker is offline"):
@@ -40,11 +41,10 @@ def test_only_the_hash_is_stored():
 
 def test_expired_chat_starts_a_new_one():
     old = _chat()
-    with db.connect(write=True) as conn:  # backdate, as tests/test_db.py does
-        conn.execute("UPDATE conversations SET created_at = datetime('now', '-3 hours') WHERE id = ?",
-                     (old.conversation_id,))
-        conn.execute("UPDATE messages SET created_at = datetime('now', '-3 hours') WHERE conversation_id = ?",
-                     (old.conversation_id,))
+    with raw.connect() as conn:  # backdate, as tests/test_db.py does
+        conn.execute("UPDATE conversations SET created_at = ? WHERE id = ?", (raw.ago(hours=3), old.conversation_id))
+        conn.execute("UPDATE messages SET created_at = ? WHERE conversation_id = ?",
+                     (raw.ago(hours=3), old.conversation_id))
     ss, restored = _refresh(old.resume_tokens[old.conversation_id])
     assert not restored and ss.conversation_id is None and ss.display == [] and ss.session_conversation_ids == []
 

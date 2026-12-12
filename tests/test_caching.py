@@ -3,6 +3,8 @@ import hashlib
 import json
 import re
 
+import pytest
+
 import chatbot
 import config
 import db
@@ -209,6 +211,7 @@ def test_marker_split_across_stream_chunks_is_stripped():
     assert strip_markers("A **[CONFIRM: x]** b [Sources: r3]") == "A b"
 
 
+@pytest.mark.usefixtures("on_sqlite")  # SQLite's migration history: Postgres starts at baseline 28
 def test_migration_19_adds_only_source_ids():
     with db.connect() as conn:
         columns = {r["name"] for r in conn.execute("PRAGMA table_info(messages)")}

@@ -9,7 +9,7 @@ import config
 import db
 import i18n
 from prompts import ensure_default_content
-from tests.support import pg
+from tests.support import pg, raw
 
 _REAL_NEW_REF = db._new_ref
 
@@ -70,25 +70,24 @@ def pg_template(pg_server):
 
 
 # Until prompt 5 has ported every domain (owner decision 2026-12-11), the postgres run skips, with this one reason,
-# every test that is not a schema test (marked no_eva_db) unless its node id starts with an entry of PORTED and with
-# none of GATED. Each of 5a to 5c adds its domain's tests; 5d removes the gate.
+# every test that is not a schema test (marked no_eva_db) whose node id starts with an entry of GATED. 5a to 5c are
+# ported, so GATED holds only what needs 5d's functions (settings, translations, DSAR, purge, health); 5d removes it.
 NOT_PORTED = "db.* not ported to Postgres yet (prompt 5)"
-PORTED = (
-    # 5a: conversations, messages, usage_log, tool_audit, devices (+ the seeding and chat-path reads they need)
-    "tests/test_port_5a.py", "tests/test_device.py", "tests/test_resume.py", "tests/test_persistence.py",
-    "tests/differential/test_differential.py::test_sqlite_vs_postgres[customer_chat]",
-    "tests/test_dbcore.py::test_dialect_helpers",
-    # 5b: content, lessons, evals, reviews, feedback, scoring
-    "tests/test_port_5b.py", "tests/test_evals.py", "tests/test_grounding.py", "tests/test_images.py",
-    "tests/test_language_note.py",
-    "tests/differential/test_differential.py::test_sqlite_vs_postgres[content_publish]",
-    "tests/differential/test_differential.py::test_sqlite_vs_postgres[lesson_lifecycle]",
-    # Prompt 4 tests that select SQLite themselves, and modules that need only ported functions
-    "tests/test_pg_", "tests/test_schema_parity.py", "tests/test_guardrails.py", "tests/test_routing.py",
-    "tests/test_providers.py", "tests/test_uploads.py", "tests/test_logs.py", "tests/test_no_sql_outside_db.py",
-)
 GATED = (
-    "tests/test_resume.py::test_expired_chat_starts_a_new_one",  # raw backdating needs the owner role (5d)
+    "tests/test_baseline_contract.py",  # its world fixture calls every domain, 5d included
+    "tests/test_app.py",  # app start runs the retention purge
+    "tests/test_settings.py", "tests/test_translations.py", "tests/test_ops.py",
+    "tests/differential/test_differential.py::test_sqlite_vs_postgres[retention_erasure]",
+    "tests/test_db.py::test_cascade_delete_keeps_lessons", "tests/test_db.py::test_ratings_outcomes_and_purge",
+    "tests/test_db.py::test_usage_summaries_and_purge_keeps_cost_history",
+    "tests/test_db.py::test_export_is_readable_and_complete",
+    "tests/test_db.py::test_erasure_removes_every_row_keeps_cost_and_truncates_the_wal",
+    "tests/test_db.py::test_purge_checkpoints_the_wal",
+    "tests/test_dbcore.py::test_trigger_refusal_is_a_db_integrity_error_with_the_history_message",  # set_setting
+    "tests/test_limits.py::test_idle_rate_buckets_are_pruned_with_the_retention_purge",
+    "tests/test_reviews.py::test_erasure_and_purge_keep_reviews_without_the_conversation",
+    "tests/test_security.py::test_editor_finds_exports_and_erases_a_customer",
+    "tests/test_takeover.py::test_customer_sees_the_labelled_staff_reply_and_eva_stays_quiet_while_held",  # app start
 )
 
 
@@ -96,11 +95,13 @@ def _postgres_db(request, monkeypatch):
     """A clone of the Eva template for this test, as eva_app; returns a cleanup callable."""
     if not pg.schema_built():
         pytest.skip(pg.SCHEMA_NOT_BUILT)
-    if not request.node.nodeid.startswith(PORTED) or request.node.nodeid.startswith(GATED):
+    everything = os.environ.get("EVA_PG_ALL") == "1"  # discovery runs while porting; goes with the gate in 5d
+    if not everything and request.node.nodeid.startswith(GATED):
         pytest.skip(NOT_PORTED)
-    server =request.getfixturevalue("pg_server")
+    server = request.getfixturevalue("pg_server")
     name, url = server.clone(request.getfixturevalue("pg_template"))
     monkeypatch.setattr(config, "DATABASE_URL", url, raising=False)
+    monkeypatch.setattr(raw, "OWNER_URL", server.conninfo(name, "eva_migrator"))  # raw test SQL as the owner
 
     def cleanup():
         import dbcore
@@ -216,6 +217,17 @@ def sqlite_ref(tmp_path, monkeypatch):
         mp.setattr(config, "DB_PATH", path)
         db.init_db()
     return path
+
+
+@pytest.fixture
+def on_sqlite(monkeypatch):
+    """For tests of SQLite itself (its migration history, PRAGMAs): they run on a seeded SQLite file in both runs, so
+    a postgres run checks them too instead of skipping them. Postgres has its own: tests/test_pg_*.py."""
+    monkeypatch.setattr(config, "DATABASE_URL", "")
+    monkeypatch.setattr(raw, "OWNER_URL", None)
+    db.init_db()
+    ensure_default_content()
+    i18n.ensure_default_ui_text()
 
 
 @pytest.fixture

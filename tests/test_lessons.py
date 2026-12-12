@@ -11,6 +11,7 @@ import lesson_policy
 import prompts
 from chatbot import ChatBot
 from fakes import FakeClient, live_lesson, message, session, text
+from tests.support import raw
 from prompts import seed_messages, seed_text
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "evals"))
@@ -157,14 +158,14 @@ def test_case_ids_match_the_golden_set():
 
 def test_lessons_cannot_be_deleted_edited_or_revived():
     lesson_id = live_lesson("Archived, never deleted.")
-    with db.connect(write=True) as conn, pytest.raises(db.IntegrityError, match="never deleted"):
+    with raw.connect() as conn, pytest.raises(db.IntegrityError, match="never deleted"):
         conn.execute("DELETE FROM lessons WHERE id = ?", (lesson_id,))
-    with db.connect(write=True) as conn, pytest.raises(db.IntegrityError, match="append-only"):
+    with raw.connect() as conn, pytest.raises(db.IntegrityError, match="append-only"):
         conn.execute("UPDATE lessons SET text = 'changed' WHERE id = ?", (lesson_id,))
-    with db.connect(write=True) as conn, pytest.raises(db.IntegrityError, match="fixed once approved"):
+    with raw.connect() as conn, pytest.raises(db.IntegrityError, match="fixed once approved"):
         conn.execute("UPDATE lessons SET linked_case_id = 'x' WHERE id = ?", (lesson_id,))
     db.retire_lesson(lesson_id, APPROVER)
-    with db.connect(write=True) as conn, pytest.raises(db.IntegrityError, match="stays retired"):
+    with raw.connect() as conn, pytest.raises(db.IntegrityError, match="stays retired"):
         conn.execute("UPDATE lessons SET status = 'active' WHERE id = ?", (lesson_id,))
     with pytest.raises(ValueError):
         db.retire_lesson(lesson_id, APPROVER)
@@ -219,6 +220,7 @@ def test_instruction_like_text_is_flagged_for_acknowledgement():
 
 # --- migration 20 -----------------------------------------------------------------------------------------------------
 
+@pytest.mark.usefixtures("on_sqlite")  # SQLite's migration history: Postgres starts at baseline 28
 def test_migration_20_demotes_unreviewed_lessons_and_old_chats_keep_their_seed(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "v19.db"))
     with db.connect() as conn:

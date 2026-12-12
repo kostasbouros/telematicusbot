@@ -1,7 +1,8 @@
 """CLAUDE.md: SQL lives in db.py (and, from prompt 3, the dbcore/ package) only. PostgreSQL prompt 2.
 
 Fails when a module outside them holds an SQL statement in a string, or imports sqlite3. Tests are exempt (they
-probe the database on purpose), and so is the one-off ETL tool the owner approved (D7, tools/sqlite_to_pg.py).
+probe the database on purpose), and so are the one-off ETL tool (D7, tools/sqlite_to_pg.py) and the prompt 9 perf tools (tools/perf/, owner approved
+2026-12-12: throw-away perf database only, never print a value).
 
 KNOWN_DEBT is the list of offenders. It must match exactly: a new offender fails, and so does a cleared one that
 is still listed, so the list only ever shrinks. Prompt 3 emptied it.
@@ -12,7 +13,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 EXEMPT_DIRS = {".venv", "venv", "tests", "dbcore", "__pycache__", ".git", "node_modules", "data", "backups"}
-EXEMPT_FILES = {"db.py", "tools/sqlite_to_pg.py"}
+EXEMPT_FILES = {"db.py", "tools/sqlite_to_pg.py", "tools/perf/capture.py", "tools/perf/catalog.py", "tools/perf/common.py",
+                "tools/perf/load.py", "tools/perf/seed.py", "tools/perf/stats.py"}
 
 # Statement shapes, uppercase as the codebase writes SQL, so prose ("update the settings") does not match.
 SQL = re.compile(r"\bSELECT\b[\s\S]+?\bFROM\b|\bINSERT\s+(?:OR\s+[A-Z]+\s+)?INTO\b|\bUPDATE\s+\w+\s+SET\b|"

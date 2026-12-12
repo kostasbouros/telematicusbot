@@ -585,8 +585,21 @@ GRANT SELECT (conversation_id, value, created_at) ON ratings TO eva_ro;
 -- rate_buckets is not granted: its keys are hashed IPs and session ids.
 """
 
+PERF_INDEXES = """
+-- Prompt 9 (docs/postgres/PERF.md): each index is backed by an EXPLAIN (ANALYZE, BUFFERS) plan at 1M messages.
+-- On a large live table run these with CREATE INDEX CONCURRENTLY outside a transaction instead (docs/postgres/PERF.md).
+CREATE INDEX idx_usage_message ON usage_log (message_id);              -- message_timeline, list_feedback: 146 / 188 ms -> 4 / 5 ms
+CREATE INDEX idx_messages_created ON messages (created_at);            -- reply_sources (analytics): 213 -> 109 ms
+CREATE INDEX idx_messages_unreviewed_flags ON messages (id DESC)       -- list_grounding_flags (C3 queue): 171 -> 3 ms
+    WHERE grounding_flags IS NOT NULL AND grounding_flags != '[]' AND grounding_reviewed_at IS NULL;
+CREATE INDEX idx_conversations_open_handoff ON conversations (id)      -- open_handoffs (inbox): scan of 100k rows -> the open ones
+    WHERE handoff_reason IS NOT NULL AND deleted_at IS NULL AND ended_at IS NULL;
+CREATE INDEX idx_conversations_created ON conversations (created_at);  -- repeat_contacts, repeat_contacts_by_device date ranges
+"""
+
 PG_MIGRATIONS = [
     (28, "baseline = SQLite migrations 1-28", BASELINE),
+    (29, "perf indexes (prompt 9)", PERF_INDEXES),
 ]
 NEWER = "database is newer than this code: deploy the newer code or restore"
 

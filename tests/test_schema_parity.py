@@ -238,6 +238,10 @@ ALLOWED_DIFFERENCES = [
           name=lambda n: n in ("idx_reviews_supersedes", ("supersedes",))),
     _rule("new-fk-indexes", "DESIGN 2.6: indexes Postgres needs for the FK lookups SQLite scanned",
           kind="index", name=lambda n: n in ("idx_tickets_conversation", "idx_feedback_conversation"), sqlite=None),
+    _rule("perf-indexes", "prompt 9 (docs/postgres/PERF.md): Postgres-only indexes justified by EXPLAIN plans, migration 29",
+          kind="index", sqlite=None,
+          name=lambda n: n in ("idx_usage_message", "idx_messages_created", "idx_messages_unreviewed_flags",
+                               "idx_conversations_open_handoff", "idx_conversations_created")),
 ]
 # Appendix C rows that need no rule, because the model does not compare them.
 NOT_COMPARED = {

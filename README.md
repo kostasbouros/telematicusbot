@@ -415,6 +415,42 @@ copies only: no monthly or yearly long-term copies, which would outlive both the
 the app. Erasures done after the backup date are undone by a restore: before replacing the file, note the
 conversation numbers in `erasure_log` since that date (Usage & audit page) and erase them again afterwards.
 
+### Operations on PostgreSQL (`DATABASE_URL` set)
+The same three commands work on PostgreSQL; with `DATABASE_URL` empty nothing above changes.
+```
+python ops.py backup --dir backups        # pg_dump -Fc as eva_backup -> backups/eva-YYYY-MM-DD.dump (+ .dump.counts.json)
+python ops.py restore-test --dir backups  # restore the newest dump into a throw-away database, amcheck, compare counts
+python ops.py health --dir backups        # adds schema version, connections, replicas, log flags, newest backup age
+```
+- **backup** runs `pg_dump` in a snapshot (the row counts of every table are taken in the same snapshot and kept in
+  the `.counts.json` file beside the dump), then `pg_restore --list` must read it and list data for every table.
+  Old dumps are pruned after `BACKUP_RETENTION_DAYS`, like the SQLite files.
+- **restore-test** creates `eva_restore_<random>` with `DATABASE_ADMIN_URL`, restores the dump (`--no-owner
+  --no-privileges --exit-on-error`), runs `amcheck` on every btree index where the extension is available, compares
+  every table's row count with the `.counts.json` file, and always drops the throw-away database. The JSON includes
+  `elapsed_s`. Run it weekly; it is the proof that a backup can be restored (drill reports: docs/postgres/DRILLS.md).
+- **health** also fails when the database schema differs from the code, connections exceed 80% of `max_connections`,
+  a replica lags more than 60 s, or the newest `.dump` is older than `BACKUP_MAX_AGE_HOURS` (36). The server log flags
+  of docs/postgres/DESIGN.md 8.2 are reported always and fail the check when `ENVIRONMENT=production`. The disk check
+  looks at the backup folder.
+- **Roles and settings** (all secrets come from the environment or the secret store, never from the Settings page):
+  `DATABASE_URL` (eva_app, the only role the app uses), `DATABASE_BACKUP_URL` (eva_backup: `GRANT pg_read_all_data`,
+  nothing else), `DATABASE_ADMIN_URL` (a role with CREATEDB, restore-test only), `DATABASE_MIGRATOR_URL` (migrations).
+  `ENVIRONMENT=production` makes every connection refuse anything but `sslmode=verify-full` with a CA file
+  (`DB_SSLROOTCERT`). `pg_dump` and `pg_restore` (`postgresql-client`, installed in the Docker image) run through
+  `PG_TOOLS_PREFIX` when they live elsewhere, for example `docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD
+  -e PGDATABASE <container>` with `PG_TOOLS_HOST=127.0.0.1:5432`. The connection is passed as `PG*` environment
+  variables, never on a command line.
+- **No customer text in logs or errors:** database errors keep only the SQLSTATE and the constraint or table name;
+  `ops.py` prints tool names and exit codes only. Set the Cloud SQL flags `log_parameter_max_length=0`,
+  `log_parameter_max_length_on_error=0`, `log_statement=none` (health reports them).
+- **Restore:** `pg_restore --no-owner --no-privileges -d <new database> backups/eva-YYYY-MM-DD.dump`, then grant the
+  roles as in docs/postgres/schema.sql, point `DATABASE_URL` at it and run `python ops.py migrate`. As with SQLite,
+  erasures made after the backup date are undone: erase them again from `erasure_log`.
+- **Erasure:** rows are deleted at once and invisible to every query; space is reclaimed by autovacuum within minutes
+  (there is no overwrite-on-delete). Copies in dumps, Cloud SQL backups and point-in-time logs age out after
+  `BACKUP_RETENTION_DAYS` (logs: at most 7 days on the Enterprise edition). docs/DATA_MAP.md has the wording.
+
 A stale provider in `health` means no successful call in that window. On a quiet night that can just mean no traffic.
 
 Recommendations only (not built, need approval): Litestream for a recovery point of minutes instead of a day; a
@@ -504,7 +540,8 @@ Defaults from `config.py`; all can be set in `.env`, and most on Admin > Setting
 | Lessons | `LESSON_MAX_ACTIVE` (5), `LESSON_MAX_TOKENS` (400), `LESSON_REVIEW_DAYS` (90), `LESSON_MAX_CHARS` (500), `LESSON_VERBATIM_WORDS` (8) |
 | Review/KPI | `REVIEW_RANDOM_SAMPLE` (12), `KPI_MIN_N` (10), `ABANDON_AFTER_HOURS` (24), `REPEAT_CONTACT_DAYS` (7), `REPEAT_CONTACT_USE_IP` (false) 🔒 |
 | Privacy/data | `DB_PATH` (data/eva.db) 🔒, `REDACT_STORED` (true) 🔒, `RETENTION_DAYS` (90), `RESUME_MINUTES` (120; a refresh reopens the chat via a random `?chat=` token, only its SHA-256 is stored; deleted or ended chats never; 0 = off), `REMEMBER_DEVICE` (true; customers may tick "Remember my chats on this device": an `eva_device` cookie (`__Host-eva_device` over HTTPS, so another subdomain cannot plant one) lists that device's chats in History, only its SHA-256 is stored; hidden in the widget), `LIVE_CHAT_HOURS` (empty = off; e.g. `1-5 09:00-17:00`, when staff can join a handed-off chat live) |
-| Operations | `BACKUP_RETENTION_DAYS` (30), `HEALTH_MIN_FREE_MB` (500), `HEALTH_STALE_HOURS` (24) |
+| Operations | `BACKUP_RETENTION_DAYS` (30), `HEALTH_MIN_FREE_MB` (500), `HEALTH_STALE_HOURS` (24), `BACKUP_MAX_AGE_HOURS` (36, PostgreSQL) |
+| PostgreSQL | `DATABASE_URL`, `DATABASE_MIGRATOR_URL`, `DATABASE_BACKUP_URL`, `DATABASE_ADMIN_URL` (secrets, 🔒), `ENVIRONMENT` (local; `production` requires TLS verify-full) 🔒, `PG_TOOLS_PREFIX`, `PG_TOOLS_HOST` 🔒, `DB_POOL_MAX` (10), `DB_STATEMENT_TIMEOUT_MS` (15000), `DB_LOCK_TIMEOUT_MS` (3000), `DB_SSLMODE`, `DB_SSLROOTCERT` 🔒 |
 | Staff | `STAFF_AUTH` (oidc) 🔒, `STAFF_ADMINS/EDITORS/VIEWERS/TRANSLATORS/TRANSLATION_ADMINS` 🔒, `STAFF_PASSWORD_HASHES` 🔒, `STAFF_IDLE_MINUTES` (30) |
 | Translations | `GOOGLE_TRANSLATE_API_KEY` (secret; empty hides the Pre-translate button) |
 | Evals | `EVAL_JUDGE_MODEL` (claude-opus-5-5; must differ from `MODEL` and `FAST_MODEL`), `EVAL_DB_PATH` (data/evals.db), `EVAL_MAX_REPLY_CHARS` (1500), all 🔒 |

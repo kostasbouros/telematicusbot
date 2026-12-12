@@ -3,7 +3,7 @@
 Used only when EVA_TEST_BACKEND=postgres. DATABASE_URL_TEST is a superuser URL for a test server (tools/test_all.sh
 starts a local postgres:16 container and sets it). Per test session:
 
-1. the roles eva_migrator, eva_app and eva_ro exist, with random passwords kept in memory only;
+1. the roles eva_migrator, eva_app, eva_ro and eva_backup exist, with random passwords kept in memory only;
 2. one template database is created once (LC_COLLATE/LC_CTYPE 'C', from template0, owned by eva_migrator) and
    migrated by a callable;
 3. each test gets `CREATE DATABASE ... TEMPLATE <template>` (a fast, isolated clone) and connects as eva_app, so
@@ -18,7 +18,7 @@ import itertools
 import os
 import secrets
 
-ROLES = ("eva_migrator", "eva_app", "eva_ro")
+ROLES = ("eva_migrator", "eva_app", "eva_ro", "eva_backup")
 SCHEMA_NOT_BUILT = "postgres schema not built (prompt 4 adds dbcore.pg_migrations)"
 
 
@@ -79,6 +79,7 @@ class Server:
                 exists = conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone()
                 conn.execute((alter if exists else create).format(sql.Identifier(role),
                                                                   sql.Literal(self.passwords[role])))
+            conn.execute("GRANT pg_read_all_data TO eva_backup")  # prompt 7: the backup role reads everything, writes nothing
 
     def create_database(self, name, template="template0"):
         from psycopg import sql

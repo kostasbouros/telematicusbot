@@ -7,6 +7,7 @@ import pytest
 import config
 import db
 import dbcore
+from dbcore import errors
 from dbcore.errors import from_pg
 
 
@@ -36,11 +37,14 @@ def test_from_pg_busy_and_retryable():
     for code in ("40001", "40P01"):
         error = _map(code)
         assert type(error) is db.OperationalError and error.retryable and "locked" in str(error)
-    for code in ("55P03", "57014", "57P01", "08006"):
+    for code in ("55P03", "57014"):
         error = _map(code)
         assert type(error) is db.OperationalError and not error.retryable and str(error).startswith(
             "database is locked")
-    assert str(_map(None, name="OperationalError")) == "database is locked: connection lost"
+    for code in ("57P01", "08006"):  # R12: the write may have landed, so staff are not told "nothing was changed"
+        error = _map(code)
+        assert str(error).startswith(errors.CONNECTION_LOST) and "locked" not in str(error)
+    assert str(_map(None, name="OperationalError")) == errors.CONNECTION_LOST
     assert str(_map("42P01", 'relation "x" does not exist')) == "no such table"
 
 

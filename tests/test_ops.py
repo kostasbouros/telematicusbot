@@ -12,9 +12,9 @@ from tests.support import raw
 import ops
 
 
-# Backups of a Postgres database (pg_dump, restore test) are prompt 7; db.backup_to raises NotImplementedError there.
+# These read the SQLite backup file itself; the PostgreSQL dump, restore drill and health are in tests/test_ops_pg.py.
 BACKUPS_ARE_SQLITE = pytest.mark.skipif(os.environ.get("EVA_TEST_BACKEND", "sqlite") == "postgres",
-                                        reason="Postgres backups come in prompt 7")
+                                        reason="SQLite file backups (PostgreSQL: tests/test_ops_pg.py)")
 
 
 def _out(capsys):
@@ -53,6 +53,7 @@ def test_restore_test_fails_on_a_file_that_is_not_a_database(tmp_path, capsys):
     assert ops.restore_test(folder=str(tmp_path / "missing")) == 1
 
 
+@BACKUPS_ARE_SQLITE  # PostgreSQL health also needs a recent dump: tests/test_ops_pg.py covers it
 def test_health_reports_db_write_and_a_stale_provider_without_model_calls(capsys, monkeypatch):
     now = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
     monkeypatch.setattr(config, "HEALTH_STALE_HOURS", 24.0)
@@ -74,6 +75,7 @@ def test_health_reports_db_write_and_a_stale_provider_without_model_calls(capsys
     assert report["providers"]["anthropic"]["status"] == "stale" and report["healthy"] is False
 
 
+@BACKUPS_ARE_SQLITE
 def test_health_flags_low_disk_and_a_provider_never_seen(capsys, monkeypatch):
     monkeypatch.setattr(config, "HEALTH_MIN_FREE_MB", 10 ** 12)
     assert ops.health() == 1

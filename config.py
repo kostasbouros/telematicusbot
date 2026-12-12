@@ -49,6 +49,12 @@ DB_STATEMENT_TIMEOUT_MS = int(_env("DB_STATEMENT_TIMEOUT_MS", "15000"))
 DB_LOCK_TIMEOUT_MS = int(_env("DB_LOCK_TIMEOUT_MS", "3000"))
 DB_SSLMODE = _env("DB_SSLMODE", "")  # empty = from the URL
 DB_SSLROOTCERT = _env("DB_SSLROOTCERT", "")
+# Prompt 7 (DESIGN 4, 6.2, 8). "production" makes the app refuse a database connection that is not TLS verify-full.
+ENVIRONMENT = _env("ENVIRONMENT", "local").strip().lower()
+DATABASE_BACKUP_URL = _env("DATABASE_BACKUP_URL", "")  # eva_backup (read-only): ops.py backup
+DATABASE_ADMIN_URL = _env("DATABASE_ADMIN_URL", "")  # CREATEDB role: ops.py restore-test's throw-away database only
+PG_TOOLS_PREFIX = _env("PG_TOOLS_PREFIX", "")  # runs pg_dump/pg_restore elsewhere, e.g. "docker exec -i -e PGHOST ... eva-pg"
+PG_TOOLS_HOST = _env("PG_TOOLS_HOST", "")  # host[:port] as seen from where the tools run (empty = the URL's own)
 REDACT_STORED = _bool("REDACT_STORED", True)
 RETENTION_DAYS = int(_env("RETENTION_DAYS", "90"))
 # C06: a refresh reopens the chat (token in ?chat=) if it was active within this many minutes; 0 = off. Decided 2026-12-07.
@@ -59,6 +65,7 @@ LIVE_CHAT_HOURS = _env("LIVE_CHAT_HOURS", "")
 # O5 (ops.py). Decided 2026-12-06, [COUNSEL] to confirm: daily backups kept this many days, no monthly/yearly copies.
 BACKUP_RETENTION_DAYS = int(_env("BACKUP_RETENTION_DAYS", "30"))
 HEALTH_MIN_FREE_MB = int(_env("HEALTH_MIN_FREE_MB", "500"))  # accepted default 2026-12-06
+BACKUP_MAX_AGE_HOURS = float(_env("BACKUP_MAX_AGE_HOURS", "36"))  # ops.py health (PostgreSQL): newest dump older = unhealthy
 HEALTH_STALE_HOURS = float(_env("HEALTH_STALE_HOURS", "24"))  # accepted default 2026-12-06; a provider with no traffic also reads stale
 # S4 staff sign-in: "oidc" (st.login against the company identity provider, configured in the [auth] section of
 # .streamlit/secrets.toml) or "password" (username = staff email + that person's own password, see below).

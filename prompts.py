@@ -75,10 +75,7 @@ def ensure_default_content():
     for category, items in DEFAULT_CONTENT:
         if category not in categories:  # renamed or never created by staff: leave their structure alone
             continue
-        titles = {item["title"] for item in db.list_items(categories[category])}
-        for title, filename in items:
-            if title not in titles:
-                db.create_item(categories[category], title, _default_body(filename), status="approved")
+        db.ensure_default_items(categories[category], [(title, _default_body(filename)) for title, filename in items])
 
 
 def business_hours_line(lang):

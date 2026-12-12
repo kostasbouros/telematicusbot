@@ -39,7 +39,9 @@ def from_sqlite(exc):
     return DBError(type(exc).__name__)
 
 
-_BUSY = {"55P03": "lock timeout", "57014": "statement timeout", "57P01": "connection lost"}
+# R12: a write may have reached the server before the connection dropped; "locked" is not in it on purpose.
+CONNECTION_LOST = "database connection lost: may not have been saved, check, then try again"
+_BUSY = {"55P03": "lock timeout", "57014": "statement timeout", "57P01": "server restarting"}
 
 
 def from_pg(exc):
@@ -51,10 +53,12 @@ def from_pg(exc):
         return IntegrityError(primary, getattr(diag, "constraint_name", None), code, getattr(diag, "table_name", None))
     if code in ("40001", "40P01"):
         return OperationalError(f"database is locked: {code}", code, retryable=True)
-    if code in _BUSY or code.startswith("08"):
-        return OperationalError(f"database is locked: {_BUSY.get(code, 'connection lost')} ({code})", code)
+    if code.startswith("08") or code == "57P01":
+        return OperationalError(f"{CONNECTION_LOST} ({code})", code)
+    if code in _BUSY:
+        return OperationalError(f"database is locked: {_BUSY[code]} ({code})", code)
     if not code and type(exc).__name__ in ("OperationalError", "InterfaceError"):  # no server answer at all
-        return OperationalError("database is locked: connection lost")
+        return OperationalError(CONNECTION_LOST)
     if code == "42P01":
         return OperationalError("no such table", code)
     if code == "25006":

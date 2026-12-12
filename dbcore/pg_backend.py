@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from datetime import timezone
 
 import psycopg
+import psycopg.conninfo
 from psycopg_pool import ConnectionPool, PoolTimeout
 
 import config
@@ -159,6 +160,18 @@ class Conn:
         self.execute("SELECT pg_advisory_xact_lock(?, ?)", (EVA_CLASSID, key))
 
 
+def check_tls(url):
+    """Production (config.ENVIRONMENT) refuses a connection that is not TLS verify-full with a CA file (DESIGN 6.2)."""
+    if config.ENVIRONMENT != "production":
+        return
+    try:
+        parts = psycopg.conninfo.conninfo_to_dict(url)
+    except psycopg.Error:
+        raise OperationalError("database URL is invalid") from None
+    if (config.DB_SSLMODE or parts.get("sslmode")) != "verify-full" or not (config.DB_SSLROOTCERT or parts.get("sslrootcert")):
+        raise OperationalError("database TLS must be verify-full with a CA file in production")
+
+
 def _options():
     return (f"-c TimeZone=UTC -c search_path=eva -c statement_timeout={int(config.DB_STATEMENT_TIMEOUT_MS)} "
             f"-c lock_timeout={int(config.DB_LOCK_TIMEOUT_MS)} -c idle_in_transaction_session_timeout=30000")
@@ -190,6 +203,7 @@ class PgBackend:
     def _get_pool(self):
         with self._lock:
             if self._pool is None:
+                check_tls(self._url)
                 self._pool = ConnectionPool(self._url, min_size=1, max_size=int(config.DB_POOL_MAX), timeout=5,
                                             max_idle=300, max_lifetime=3600, kwargs=connect_kwargs(),
                                             check=ConnectionPool.check_connection, open=True, name="eva")
@@ -246,10 +260,21 @@ class PgBackend:
         return True
 
     def backup_to(self, path):
-        raise NotImplementedError("PostgreSQL backups arrive in prompt 7 (pg_dump)")
+        from dbcore import pg_tools
+        pg_tools.dump(path)
 
     def verify_backup(self, path):
-        raise NotImplementedError("PostgreSQL backups arrive in prompt 7 (pg_restore --list)")
+        from dbcore import pg_tools
+        return pg_tools.verify(path)
+
+    def restore_check(self, path):
+        from dbcore import pg_tools
+        return pg_tools.restore_check(path)
+
+    def health_report(self):
+        from dbcore import pg_tools
+        with self.connect() as conn:
+            return pg_tools.health(conn)
 
     def close(self):
         with self._lock:

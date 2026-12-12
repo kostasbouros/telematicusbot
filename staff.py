@@ -123,6 +123,8 @@ def friendly_error(exc):
     if isinstance(exc, (PermissionError, ValueError)) and not isinstance(exc, db.DBError):
         return str(exc)
     text = str(exc)
+    if isinstance(exc, db.OperationalError) and "may not have been saved" in text:
+        return "The connection to the database was lost. The change may not have been saved: check, then try again."
     if isinstance(exc, db.OperationalError) and "locked" in text:
         return "The database is busy with another save. Wait a few seconds, then try again. Nothing was changed."
     if isinstance(exc, db.IntegrityError) and ("append-only" in text or "never deleted" in text):

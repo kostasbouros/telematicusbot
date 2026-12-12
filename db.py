@@ -883,6 +883,16 @@ def verify_backup(path):
     return dbcore.backend().verify_backup(path)
 
 
+def restore_check(path):
+    """PostgreSQL restore drill (ops.py restore-test): a report dict. SQLite has no equivalent here."""
+    return dbcore.backend().restore_check(path)
+
+
+def health_report():
+    """PostgreSQL numbers for ops.py health: connections, replicas, size, log flags."""
+    return dbcore.backend().health_report()
+
+
 def health_write():
     with connect(write=True) as conn:
         conn.execute("INSERT INTO health_check (id, checked_at) VALUES (1, ?) "

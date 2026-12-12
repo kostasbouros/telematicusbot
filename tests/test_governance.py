@@ -12,6 +12,7 @@ import db
 import prompts
 from chatbot import ChatBot
 from fakes import FakeClient, go_live, message, session, text
+from tests.support import raw
 from prompts import seed_messages
 from prompts import seed_text
 
@@ -212,11 +213,11 @@ def test_approval_needs_review_and_a_signed_in_approver():
     "DELETE FROM content_categories", "DELETE FROM content_items", "DELETE FROM content_revisions",
     "DELETE FROM content_publications", "DELETE FROM content_publication_items",
     "UPDATE content_revisions SET body = 'x'", "UPDATE content_revisions SET actor = 'x'",
-    "UPDATE content_revisions SET created_at = 'x'", "UPDATE content_publications SET reason = 'x'",
+    "UPDATE content_revisions SET created_at = '2000-01-01 00:00:00'", "UPDATE content_publications SET reason = 'x'",
     "UPDATE content_publication_items SET revision_id = 1",
 ])
 def test_content_rows_are_never_deleted_or_rewritten(sql):
-    with pytest.raises(db.IntegrityError), db.connect(write=True) as conn:
+    with pytest.raises(db.IntegrityError), raw.connect() as conn:
         conn.execute(sql)
 
 
@@ -228,6 +229,7 @@ def test_no_code_deletes_content():
 
 # --- migration 18 --------------------------------------------------------------------------------------------
 
+@pytest.mark.usefixtures("on_sqlite")  # SQLite's migration history: Postgres starts at baseline 28
 def test_migration_18_keeps_live_content_and_old_chats_identical(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "v17.db"))
     with db.connect() as conn:

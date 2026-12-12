@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import config
 import db
+from tests.support import raw
 import ops
 
 
@@ -48,7 +49,7 @@ def test_health_reports_db_write_and_a_stale_provider_without_model_calls(capsys
     now = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
     monkeypatch.setattr(config, "HEALTH_STALE_HOURS", 24.0)
     monkeypatch.setattr(config, "HEALTH_MIN_FREE_MB", 0)
-    with db.connect(write=True) as conn:  # test setup: usage rows as ChatBot would have logged them
+    with raw.connect() as conn:  # test setup: usage rows as ChatBot would have logged them
         for created in ("2026-12-04 12:00:00.000", "2026-12-06 11:00:00.000"):
             conn.execute("INSERT INTO usage_log (created_at, provider, model, purpose, cost_usd, status) "
                          "VALUES (?, ?, ?, ?, ?, ?)", (created, "anthropic", "m", "reply", 0, "ok"))

@@ -21,7 +21,7 @@ import json
 
 import config
 import db
-from tests.support import pg, synth
+from tests.support import pg, raw, synth
 from tests.support.normalise import attempt, normalise
 
 # Key -> namespace. A key not listed here is mapped by suffix: 'x_id' / 'x_ids' -> 'x'; plain 'id' -> the step's kind.
@@ -115,6 +115,7 @@ class SqliteTarget:
         """An empty, migrated database without first-run content (like the golden contract's)."""
         self.monkeypatch.setattr(config, "DB_PATH", str(self.directory / f"differential-{next(self._runs)}.db"))
         self.monkeypatch.setattr(config, "DATABASE_URL", "")  # a postgres run's fresh_db set its clone here
+        self.monkeypatch.setattr(raw, "OWNER_URL", None)
         refs = itertools.count(1)
         self.monkeypatch.setattr(db, "_new_ref", lambda: str(next(refs)))
         db.init_db()
@@ -134,14 +135,14 @@ class PostgresTarget:
         dbcore.close_all()
         name, url = self.server.clone(self.template)
         self.monkeypatch.setattr(config, "DATABASE_URL", url, raising=False)
+        self.monkeypatch.setattr(raw, "OWNER_URL", self.server.conninfo(name, "eva_migrator"))
         refs = itertools.count(1)
         self.monkeypatch.setattr(db, "_new_ref", lambda: str(next(refs)))
         db.init_db()
         return name
 
     def backdate(self, table, key, days):
-        # Raw backdating needs the owner role (DESIGN 1.7 owner_conn); prompt 4 adds it with the schema.
-        raise NotImplementedError("postgres backdate arrives with the schema (prompt 4)")
+        synth.backdate(table, key, days)  # as the owner (raw.OWNER_URL, set by fresh())
 
 
 def postgres_target(request, monkeypatch):

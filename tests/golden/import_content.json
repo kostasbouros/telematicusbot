@@ -14,14 +14,6 @@
     "active": 1,
     "active_items": 2,
     "created_at": "<now:ts>",
-    "id": 5,
-    "name": "Extra",
-    "position": 1
-   },
-   {
-    "active": 1,
-    "active_items": 2,
-    "created_at": "<now:ts>",
     "id": 2,
     "name": "Prices",
     "position": 2
@@ -43,17 +35,14 @@
     "position": 9
    }
   ],
-  "duplicate": {
-   "message": null,
-   "raises": "IntegrityError"
-  },
+  "duplicate": null,
   "publications": [
    {
-    "actor": "system",
+    "actor": "reviewer@example.com",
     "created_at": "<now:ts>",
-    "id": 3,
-    "items": 6,
-    "reason": "First-run defaults"
+    "id": 2,
+    "items": 4,
+    "reason": "Battery update"
    }
   ]
  }

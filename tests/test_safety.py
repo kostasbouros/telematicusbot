@@ -293,6 +293,7 @@ def test_parser_ignores_comments_and_blank_terms():
     assert safety_category("STOLEN", rules) == "theft" and safety_category("# theft", rules) is None
 
 
+@pytest.mark.usefixtures("on_sqlite")  # SQLite's migration history: Postgres starts at baseline 28
 def test_migration_8_applied():
     with db.connect() as conn:
         assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) >= 8

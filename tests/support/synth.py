@@ -8,9 +8,9 @@ build_scaled() writes a larger data set with stated proportions; run it from the
 All people, phones, plates and addresses are fake: phones are +30 6900 00xxxx, plates TST-nnnn, IPs from the
 documentation range 203.0.113.0/24, e-mails @example.com.
 
-Dialect hooks: BACKDATE, VERIFY_CUSTOMER and SAME_SECOND below are the only raw SQL here. No public db function can age a row
-or set conversations.verified_customer_id; the existing tests use the same statements. Prompt 2 moves these
-behind the backend.
+Raw SQL: BACKDATE, VERIFY_CUSTOMER and SAME_SECOND below are the only statements here. No public db function can age a
+row or set conversations.verified_customer_id. They run through tests/support/raw.py (the owner role on Postgres) and
+take times computed in Python, so the same text runs on both backends.
 """
 import argparse
 import itertools
@@ -23,12 +23,13 @@ import time
 
 import config
 import db
+from tests.support import raw
 
-# Complete statements per table (no SQL is built from strings). Parameters: (modifier like '-200 days', key).
+# Complete statements per table (no SQL is built from strings). Parameters: (UTC timestamp, key).
 BACKDATE = {
-    "conversations": "UPDATE conversations SET created_at = datetime('now', ?) WHERE id = ?",
-    "messages": "UPDATE messages SET created_at = datetime('now', ?) WHERE conversation_id = ?",
-    "staff_activity": "UPDATE staff_activity SET last_seen = datetime('now', ?) WHERE email = ?",
+    "conversations": "UPDATE conversations SET created_at = ? WHERE id = ?",
+    "messages": "UPDATE messages SET created_at = ? WHERE conversation_id = ?",
+    "staff_activity": "UPDATE staff_activity SET last_seen = ? WHERE email = ?",
 }
 VERIFY_CUSTOMER = "UPDATE conversations SET verified_customer_id = ? WHERE id = ?"
 SAME_SECOND = "UPDATE conversations SET created_at = (SELECT created_at FROM conversations WHERE id = ?) WHERE id = ?"
@@ -44,12 +45,12 @@ EDITOR, REVIEWER, STAFF = "author@example.com", "reviewer@example.com", "agent@e
 
 def backdate(table, key, days):
     """Age rows by `days` (conversations/messages by conversation id, staff_activity by email)."""
-    with db.connect(write=True) as conn:
-        conn.execute(BACKDATE[table], (f"-{int(days)} days", key))
+    with raw.connect() as conn:
+        conn.execute(BACKDATE[table], (raw.ago(days=int(days)), key))
 
 
 def verify_customer(conversation_id, customer_id):
-    with db.connect(write=True) as conn:
+    with raw.connect() as conn:
         conn.execute(VERIFY_CUSTOMER, (customer_id, conversation_id))
 
 
@@ -57,7 +58,7 @@ def same_second(source_id, *conversation_ids):
     """Give conversations the created_at of `source_id`. repeat_contacts counts a chat as a repeat only when the
     other one is strictly older, at one-second resolution: without this, the answer depended on whether building the
     world crossed a second boundary (prompt 2 found the flake)."""
-    with db.connect(write=True) as conn:
+    with raw.connect() as conn:
         for cid in conversation_ids:
             conn.execute(SAME_SECOND, (source_id, cid))
 

@@ -46,6 +46,7 @@ def test_new_conversation_records_when_the_disclosure_was_shown():
     assert db.get_conversation(ss.conversation_id)["disclosure_shown_at"] == "2026-12-06T10:00:00+00:00"
 
 
+@pytest.mark.usefixtures("on_sqlite")  # builds a pre-change database in its own SQLite file
 def test_old_conversation_keeps_byte_identical_seed_after_new_default_items(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "before.db"))
     new_titles = {"AI identity", prompts.BUSINESS_HOURS}

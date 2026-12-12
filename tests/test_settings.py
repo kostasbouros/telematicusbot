@@ -9,6 +9,7 @@ from streamlit.testing.v1 import AppTest
 import app_settings as aps
 import config
 import db
+from tests.support import raw
 
 PAGE = str(Path(__file__).parent.parent / "pages" / "admin.py")
 KEY = "sk-ant-" + "x" * 30 + "ab12"
@@ -96,9 +97,9 @@ def test_secrets_are_masked_in_history_and_reach_the_environment():
 
 def test_settings_history_is_append_only():
     db.set_setting("MAX_TOOL_ROUNDS", "9", "5", "9", "boss@example.com", "x")
-    with pytest.raises(db.IntegrityError, match="append-only"), db.connect() as conn:
+    with pytest.raises(db.IntegrityError, match="append-only"), raw.connect() as conn:
         conn.execute("UPDATE settings_revisions SET reason = 'edited'")
-    with pytest.raises(db.IntegrityError, match="append-only"), db.connect() as conn:
+    with pytest.raises(db.IntegrityError, match="append-only"), raw.connect() as conn:
         conn.execute("DELETE FROM settings_revisions")
 
 

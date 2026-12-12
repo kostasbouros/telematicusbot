@@ -6,14 +6,19 @@ import pytest
 from pathlib import Path
 
 import db
+import dbcore
 from fakes import live_lesson
+from tests.support import raw
 
 
 def _tables():
     with db.connect() as conn:
-        return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        return {r[0] for r in conn.execute(dbcore.pick(
+            conn, sqlite="SELECT name FROM sqlite_master WHERE type = 'table'",
+            postgres="SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()"))}
 
 
+@pytest.mark.usefixtures("on_sqlite")  # SQLite's migration history: Postgres starts at baseline 28
 def test_schema_and_migrations():
     assert {"conversations", "messages", "handoff_tickets", "ratings", "feedback", "lessons"} <= _tables()
     assert not {"customers", "orders"} & _tables()
@@ -26,6 +31,7 @@ def test_schema_and_migrations():
     db.init_db()  # idempotent
 
 
+@pytest.mark.usefixtures("on_sqlite")  # SQLite's migration history: Postgres starts at baseline 28
 def test_init_db_concurrent_first_start(tmp_path, monkeypatch):
     import threading
     monkeypatch.setattr(db.config, "DB_PATH", str(tmp_path / "fresh.db"))
@@ -78,8 +84,8 @@ def test_cascade_delete_keeps_lessons():
     db.save_feedback(message_id, cid, "q", "hi", "m", -1, "wrong")
     lesson_id = live_lesson("Do better.", feedback_id=db.list_feedback("new")[0]["id"])
     assert db.list_lessons()[0]["source_conversation_id"] == cid
-    with db.connect(write=True) as conn:  # retention purge is the only hard delete
-        conn.execute("UPDATE conversations SET created_at = datetime('now', '-100 days') WHERE id = ?", (cid,))
+    with raw.connect() as conn:  # retention purge is the only hard delete
+        conn.execute("UPDATE conversations SET created_at = ? WHERE id = ?", (raw.ago(days=100), cid))
     db.purge_older_than(90)
     with db.connect() as conn:
         for query in ("SELECT COUNT(*) FROM messages", "SELECT COUNT(*) FROM handoff_tickets",
@@ -89,6 +95,7 @@ def test_cascade_delete_keeps_lessons():
     assert db.list_lessons()[0]["source_conversation_id"] is None  # SET NULL: the lesson outlives its source chat
 
 
+@pytest.mark.usefixtures("on_sqlite")  # SQLite's migration history: Postgres starts at baseline 28
 def test_migration_from_version_1(tmp_path, monkeypatch):
     import config
     monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "old.db"))
@@ -101,6 +108,7 @@ def test_migration_from_version_1(tmp_path, monkeypatch):
     assert db.get_conversation(1)["lesson_ids"] == []
 
 
+@pytest.mark.usefixtures("on_sqlite")  # SQLite's migration history: Postgres starts at baseline 28
 def test_migration_3_from_version_2_drops_demo_tables_keeps_tickets(tmp_path, monkeypatch):
     import config
     monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "v2.db"))
@@ -159,8 +167,8 @@ def test_ratings_outcomes_and_purge():
     db.end_conversation(cid, "resolved")
     db.create_conversation("open one")
     assert db.outcome_stats() == {"resolved": 1, "open": 1}
-    with db.connect(write=True) as conn:
-        conn.execute("UPDATE conversations SET created_at = datetime('now', '-100 days') WHERE id = ?", (cid,))
+    with raw.connect() as conn:
+        conn.execute("UPDATE conversations SET created_at = ? WHERE id = ?", (raw.ago(days=100), cid))
     assert db.purge_older_than(90) == 1
     assert db.get_conversation(cid) is None
 
@@ -191,8 +199,8 @@ def test_usage_summaries_and_purge_keeps_cost_history():
     assert sum(r["cost_usd"] for r in db.usage_by_day("2000-01-01", "2999-12-31")) == pytest.approx(0.53)
     assert re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}", db.usage_rows("2000-01-01", "2999-12-31")[0]["created_at"])
 
-    with db.connect(write=True) as conn:
-        conn.execute("UPDATE conversations SET created_at = datetime('now', '-100 days') WHERE id = ?", (a,))
+    with raw.connect() as conn:
+        conn.execute("UPDATE conversations SET created_at = ? WHERE id = ?", (raw.ago(days=100), a))
     db.purge_older_than(90)
     rows = db.usage_rows("2000-01-01", "2999-12-31")
     assert len(rows) == 3 and [r["conversation_id"] for r in rows] == [None, None, b]
@@ -290,11 +298,12 @@ def test_purge_checkpoints_the_wal(monkeypatch):
     monkeypatch.setattr(db, "checkpoint", lambda: calls.append(1))
     assert db.purge_older_than(90) == 0 and calls == []
     cid = db.create_conversation("old")
-    with db.connect(write=True) as conn:
-        conn.execute("UPDATE conversations SET created_at = datetime('now', '-100 days') WHERE id = ?", (cid,))
+    with raw.connect() as conn:
+        conn.execute("UPDATE conversations SET created_at = ? WHERE id = ?", (raw.ago(days=100), cid))
     assert db.purge_older_than(90) == 1 and calls == [1]
 
 
+@pytest.mark.usefixtures("on_sqlite")  # SQLite's migration history: Postgres starts at baseline 28
 def test_migration_12_adds_trace_columns_once_and_leaves_old_usage_rows_unchanged(tmp_path, monkeypatch):
     """O1: ALTER TABLE ADD COLUMN only; user_version goes up by exactly one; running init_db again is a no-op."""
     import config
@@ -322,6 +331,7 @@ def test_migration_12_adds_trace_columns_once_and_leaves_old_usage_rows_unchange
                      ("anthropic", "m", "reply", "weird"))
 
 
+@pytest.mark.usefixtures("on_sqlite")  # SQLite's migration history: Postgres starts at baseline 28
 def test_migration_14_adds_o3_tables_and_columns_without_touching_old_rows(tmp_path, monkeypatch):
     import config
     monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "v13.db"))
@@ -347,6 +357,7 @@ def test_migration_14_adds_o3_tables_and_columns_without_touching_old_rows(tmp_p
         db.record_budget_alert("day:2026-12-06", "weird", 1.0, 10.0)
 
 
+@pytest.mark.usefixtures("on_sqlite")  # SQLite's migration history: Postgres starts at baseline 28
 def test_new_requests_get_a_random_reference_and_old_ones_keep_their_number(tmp_path, monkeypatch, real_refs):
     """Audit F13: REQ numbers were the row id (REQ-1, REQ-2...): guessable and a count of requests. New tickets get a
     random 6-character reference without look-alike characters; tickets from before migration 28 keep their number,

@@ -10,6 +10,7 @@ import db
 import kpi
 from chatbot import ChatBot
 from fakes import FakeClient, message, session, text
+from tests.support import raw
 
 PAGE = str(Path(__file__).parent.parent / "pages" / "review.py")
 WEEK = kpi.previous_week(kpi.week_of(datetime.now(timezone.utc)))  # the page's default week
@@ -28,7 +29,7 @@ def _conv(lang, at, fallback=(0,), outcome=None, handoff=None, ticket=None, rati
                                         {"role": "assistant", "content": [{"type": "text", "text": "a"}]}],
                                   fallback=flag)
     created = (BASE + timedelta(hours=at)).strftime(FMT)
-    with db.connect(write=True) as conn:  # test-only: put the chat in the fixture week
+    with raw.connect() as conn:  # test-only: put the chat in the fixture week
         conn.execute("UPDATE conversations SET created_at = ? WHERE id = ?", (created, cid))
         conn.execute("UPDATE messages SET created_at = ? WHERE conversation_id = ?", (created, cid))
     if outcome:
@@ -190,7 +191,7 @@ def test_a_chat_still_in_progress_is_not_abandoned(fixture):
 def test_a_failure_needs_a_disposition_in_code_and_in_the_table(fixture):
     with pytest.raises(ValueError, match="disposition"):
         _review(fixture[1], "hallucination", severity="high")
-    with pytest.raises(db.IntegrityError), db.connect(write=True) as conn:
+    with pytest.raises(db.IntegrityError), raw.connect() as conn:
         conn.execute("INSERT INTO reviews (conversation_id, week, sample_reason, reviewer, tag, severity) "
                      "VALUES (?, ?, 'random', 'x', 'hallucination', 'high')", (fixture[1], WEEK))
     _review(fixture[1], "rating_noise")  # not a failure: no disposition needed
@@ -205,7 +206,7 @@ def test_reviews_are_append_only_and_corrections_are_versioned(fixture):
     assert [r["tag"] for r in db.current_reviews([c[9]])] == ["good"]
     for sql in ("UPDATE reviews SET tag = 'good' WHERE id = ?", "UPDATE reviews SET disposition = 'none' WHERE id = ?",
                 "DELETE FROM reviews WHERE id = ?"):
-        with pytest.raises(db.IntegrityError, match="append-only"), db.connect(write=True) as conn:
+        with pytest.raises(db.IntegrityError, match="append-only"), raw.connect() as conn:
             conn.execute(sql, (history[0]["id"],))
     with pytest.raises(ValueError, match="already corrected"):
         _review(c[9], "tone", severity="low", disposition="none", supersedes=history[0]["id"])
@@ -216,8 +217,8 @@ def test_reviews_are_append_only_and_corrections_are_versioned(fixture):
 def test_erasure_and_purge_keep_reviews_without_the_conversation(fixture):
     c = fixture
     db.erase_conversations([c[8]])
-    with db.connect(write=True) as conn:
-        conn.execute("UPDATE conversations SET created_at = datetime('now', '-400 days') WHERE id = ?", (c[7],))
+    with raw.connect() as conn:
+        conn.execute("UPDATE conversations SET created_at = ? WHERE id = ?", (raw.ago(days=400), c[7]))
     db.purge_older_than(90)
     rows = {r["tag"]: r["conversation_id"] for r in db.current_reviews()}
     assert rows["missed_handoff"] is None and rows["unnecessary_handoff"] is None

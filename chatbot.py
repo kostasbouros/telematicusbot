@@ -20,7 +20,7 @@ from contextlib import contextmanager
 import anthropic
 
 import config
-import db
+import store as db  # db itself, or the data API when DATA_ACCESS=api (docs/api/DESIGN.md 9.1)
 import escalation
 import limits
 import logs
@@ -254,6 +254,13 @@ class ChatBot:
         if not getattr(self.ss, "session_key", None):  # O3: this browser session's rate-limit bucket
             self.ss.session_key = uuid.uuid4().hex
         self._executed = {}  # O3 loop guard: (tool, arguments hash) -> times run in this turn
+        self._bind_proofs()
+
+    def _bind_proofs(self, extra=()):
+        """With DATA_ACCESS=api the chat may open only the chats this browser session can prove it holds: the hashes of its
+        resume tokens and its device token go with every call that names a chat (DESIGN 3.3). Nothing changes with db."""
+        tokens = list(self.ss.resume_tokens.values()) + ([self.ss.device_token] if self.ss.device_token else [])
+        db.client.bind_proofs([_resume_hash(t) for t in tokens] + list(extra))
 
     # --- conversation state -------------------------------------------------------------
 
@@ -345,6 +352,7 @@ class ChatBot:
                 getattr(self.ss, "publication_id", None), getattr(self.ss, "seed_renderer_version", 1),
                 getattr(self.ss, "knowledge_tokens", None), _resume_hash(token))
             self.ss.resume_tokens[self.ss.conversation_id] = token
+            self._bind_proofs()
             log.info("knowledge block", extra={"knowledge_tokens": getattr(self.ss, "knowledge_tokens", None)})
             self.ss.session_conversation_ids.append(self.ss.conversation_id)
             self.ss.started_ids.append(self.ss.conversation_id)
@@ -359,6 +367,7 @@ class ChatBot:
         cid = db.resumable_conversation(_resume_hash(token), config.RESUME_MINUTES)
         if cid is None:
             return False
+        self._bind_proofs([_resume_hash(token)])  # this link is the proof for the chat it opens
         # A refresh is a new session with the default language, not a choice: the chat keeps its own (F7 is for
         # opening a chat from History, where the customer's current setting wins).
         language = db.get_conversation(cid)["language"]
@@ -366,6 +375,7 @@ class ChatBot:
             self.ss.lang = language
         self.load_conversation(cid)
         self.ss.resume_tokens[cid] = token
+        self._bind_proofs()
         if cid not in self.ss.session_conversation_ids:
             self.ss.session_conversation_ids.append(cid)
         return True
@@ -375,6 +385,7 @@ class ChatBot:
         hash. A chat reopened by a ?chat= link is not: that link lasts RESUME_MINUTES and must not become device access
         for whoever holds it. Returns the token (app.py writes the cookie; only the hash is stored)."""
         self.ss.device_token = secrets.token_urlsafe(32)
+        self._bind_proofs()
         db.remember_device(self.ss.started_ids, _resume_hash(self.ss.device_token))
         return self.ss.device_token
 
@@ -386,6 +397,7 @@ class ChatBot:
         if not isinstance(token, str) or not _DEVICE_SHAPE.fullmatch(token):
             return False
         self.ss.device_token = token
+        self._bind_proofs()
         self.ss.device_ids = [cid for cid in db.device_conversations(_resume_hash(token))
                               if cid not in self.ss.session_conversation_ids]
         self.ss.session_conversation_ids.extend(self.ss.device_ids)
@@ -399,6 +411,7 @@ class ChatBot:
         self.ss.session_conversation_ids[:] = [cid for cid in self.ss.session_conversation_ids
                                                if cid not in self.ss.device_ids or cid == keep]
         self.ss.device_token, self.ss.device_ids = None, []
+        self._bind_proofs()
 
     def _prepare(self, user_input):
         """What the model (and the database) gets: capped, no typed <language_note> tag (F6) and, with REDACT_STORED,

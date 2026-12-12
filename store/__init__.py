@@ -12,9 +12,13 @@ import functools
 import config
 import db
 from db import DBError, IntegrityError, OperationalError  # noqa: F401  re-exported: the same classes
-from store import client, settings  # noqa: F401
+from store import client, conversations, settings  # noqa: F401
 
-ROUTED = {"settings_version": settings.settings_version}
+ROUTED = {"settings_version": settings.settings_version} | {
+    name: getattr(conversations, name) for name in (
+        "create_conversation", "get_conversation", "set_conversation_language", "set_handoff_reason", "end_conversation",
+        "delete_conversation", "load_messages", "append_messages", "create_ticket", "ticket_by_key", "list_tickets",
+        "request_number")}
 
 
 def _facade(name):

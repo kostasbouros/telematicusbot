@@ -289,6 +289,11 @@ def c_list_erasures(w, tmp):
 
 # tickets, ratings, feedback
 @case
+def c_ticket_conversation_id(w, tmp):
+    return {"t1": db.ticket_conversation_id(w["t1"]), "missing": db.ticket_conversation_id(999_999)}
+
+
+@case
 def c_request_number(w, tmp):
     return {"t1": db.request_number(w["t1"]), "missing": db.request_number(999)}
 

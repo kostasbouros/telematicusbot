@@ -21,6 +21,10 @@ BACKEND = os.environ.get("EVA_TEST_BACKEND", "sqlite")
 def pytest_configure(config):  # the hook's argument must be called config; the module is not used here
     config.addinivalue_line("markers", "no_eva_db: the test manages its own databases (on postgres, fresh_db only "
                                        "pins config and does not clone the Eva template)")
+    config.addinivalue_line("markers", "direct_data: the test reads the database directly by design (an offline tool such as "
+                                       "evals/lesson_ab.py, D9); EVA_TEST_DATA_ACCESS=api leaves it on direct")
+    config.addinivalue_line("markers", "proofs_enforced: under EVA_TEST_DATA_ACCESS=api the test keeps the chat proof rule (D11) "
+                                       "instead of the existence-only check the other tests run with")
     if BACKEND not in ("sqlite", "postgres"):
         raise pytest.UsageError(f"EVA_TEST_BACKEND must be sqlite or postgres, not {BACKEND!r}")
     if BACKEND == "postgres" and not os.environ.get("DATABASE_URL_TEST"):
@@ -110,6 +114,34 @@ def fresh_db(request, tmp_path, monkeypatch):
     finally:
         if cleanup:
             cleanup()
+
+
+@pytest.fixture(autouse=True)
+def data_access_api(request, fresh_db, monkeypatch):
+    """EVA_TEST_DATA_ACCESS=api (API prompt 4): the whole suite again with the chat's routed db calls going over HTTP
+    (test client -> eva_api -> db). Unset or "direct": nothing happens, exactly the old behaviour."""
+    if (os.environ.get("EVA_TEST_DATA_ACCESS", "direct") != "api" or request.node.get_closest_marker("no_eva_db")
+            or request.node.get_closest_marker("direct_data")):
+        yield
+        return
+    from tests.differential.harness import ApiSession
+    session = ApiSession(monkeypatch)
+    if not request.node.get_closest_marker("proofs_enforced"):
+        # Most chat tests open a chat by id from a brand-new session. In production that is a 404 (D11: the browser must hold the
+        # chat's resume or device token), so here the proof check is reduced to "the chat exists". The rule itself is tested,
+        # unbypassed, in tests/test_api_chat.py and tests/test_store.py.
+        from eva_api import chat, dbcall
+        from eva_api.problems import ProblemError
+
+        def exists_only(request, conversation_id):
+            if dbcall.call(db.get_conversation, conversation_id) is None:
+                raise ProblemError("not_found")
+        monkeypatch.setattr(chat, "authorise", exists_only)
+    session.start()
+    try:
+        yield
+    finally:
+        session.stop()
 
 
 def _pin_config(monkeypatch):

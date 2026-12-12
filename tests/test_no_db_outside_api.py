@@ -15,12 +15,11 @@ SKIP_DIRS = {".venv", "venv", "__pycache__", ".git", "node_modules", "data", "re
 
 # Today's offenders (API prompt 3). Shrink only.
 KNOWN_DEBT = {
-    "analytics.py", "app.py", "app_settings.py", "chatbot.py", "escalation.py", "i18n.py", "kpi.py", "lesson_policy.py",
-    "limits.py", "prompts.py", "staff.py", "staff_settings.py",
+    "analytics.py", "app_settings.py", "i18n.py", "kpi.py", "lesson_policy.py", "prompts.py", "staff.py", "staff_settings.py",
     "pages/admin.py", "pages/audit.py", "pages/feedback.py", "pages/inbox.py", "pages/lessons.py", "pages/review.py",
     "pages/translations.py",
 }
-KNOWN_DEBT_AT_PROMPT_3 = 19  # the ceiling: the set may not grow beyond what it was when it was created
+KNOWN_DEBT_AT_PROMPT_3 = 19  # API prompt 4 moved app.py, chatbot.py, limits.py and escalation.py to store  # the ceiling: the set may not grow beyond what it was when it was created
 
 
 def _imports_db(path):

@@ -12,11 +12,21 @@ import pytest
 
 import store
 from tests import test_baseline_contract as contract
-from tests.differential.harness import ApiSession
+from tests.differential.harness import ApiSession, project
 from tests.support.normalise import normalise
 from tests.test_baseline_contract import CASES, GOLDEN, world  # noqa: F401  (world is the contract's fixture)
 
 ROUTED_CASES = sorted(set(CASES) & set(store.ROUTED))
+
+
+class _Db:
+    """What the contract cases see as `db`: store, with the chat's proofs for the routed functions."""
+
+    def __init__(self, session):
+        self._session = session
+
+    def __getattr__(self, name):
+        return self._session.function(name) if name in store.ROUTED else getattr(store, name)
 
 
 @pytest.fixture
@@ -24,7 +34,7 @@ def over_http(monkeypatch, world):  # noqa: F811
     """The API on the case's own database, and the contract's `db` name pointing at store."""
     session = ApiSession(monkeypatch)
     session.start()
-    monkeypatch.setattr(contract, "db", store)
+    monkeypatch.setattr(contract, "db", _Db(session))
     yield session
     session.stop()
 
@@ -35,7 +45,9 @@ def test_contract_through_api(name, over_http, world, tmp_path):  # noqa: F811
         pytest.skip("the golden file is the SQLite backup; PostgreSQL dumps are in tests/test_ops_pg.py")
     result = normalise(CASES[name](world, str(tmp_path)), tmp=str(tmp_path))
     text = json.dumps({"function": name, "result": result}, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
-    assert text == (GOLDEN / f"{name}.json").read_text(encoding="utf-8")
+    golden = (GOLDEN / f"{name}.json").read_text(encoding="utf-8")
+    # The chat scope withholds some conversation and ticket fields by design (DESIGN 3.4): compare what it does return.
+    assert project(json.loads(text)) == project(json.loads(golden))
 
 
 def test_every_routed_function_has_a_contract_case():

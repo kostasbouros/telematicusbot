@@ -16,7 +16,7 @@ from eva_api import openapi, problems, settings
 from eva_api.auth import access
 from eva_api.middleware import ApiMiddleware
 from eva_api.problems import ProblemError
-from eva_api.routes import health
+from eva_api.routes import conversations, health
 from eva_api.routes import settings as settings_routes
 
 log = logging.getLogger("eva_api")
@@ -89,6 +89,7 @@ def create_app():
     app.add_exception_handler(RequestValidationError, _on_validation)
     app.add_exception_handler(StarletteHTTPException, _on_http)
     app.include_router(health.router)
+    app.include_router(conversations.router)
     app.include_router(settings_routes.router)
 
     @app.get("/openapi.json", include_in_schema=False)

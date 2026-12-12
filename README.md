@@ -510,6 +510,20 @@ curl -H "Authorization: Bearer $EVA_API_ADMIN_TOKEN" -H "X-Eva-Actor: ana@exampl
   # App env (the API's own env is above). EVA_API_URL must be https unless it is loopback; EVA_API_TOKEN is the chat token.
   DATA_ACCESS=api EVA_API_URL=http://127.0.0.1:8000 EVA_API_TOKEN=<the token minted above> python -c "import store; print(store.settings_version())"
   ```
+- **Chat routes** (API prompt 4, slice 1; chat token only; the chat names its chats with `X-Eva-Proofs`, the SHA-256 of its resume or device token, up to 50, and anything else is `404`):
+  `POST /v1/conversations` (201, Location), `GET|PATCH|DELETE /v1/conversations/{id}` (PATCH takes exactly one of `language`, `handoff_reason`, `outcome`),
+  `GET|POST /v1/conversations/{id}/messages` (append-only: PUT, PATCH and DELETE are 405), `GET|POST /v1/conversations/{id}/tickets`,
+  `GET /v1/tickets/{id}/request-number`. Every creating POST needs `Idempotency-Key` (8-128 of `A-Za-z0-9_-`): a repeat returns the first answer with
+  `Idempotent-Replayed: true`, the same key with another body is 422, a request still running is 409. `store/` makes the key itself.
+  ```bash
+  H="Authorization: Bearer $EVA_API_TOKEN"; P="X-Eva-Proofs: $(printf %s "$CHAT_TOKEN" | sha256sum | cut -d' ' -f1)"
+  curl -X POST -H "$H" -H "Idempotency-Key: $(uuidgen | tr -d -)" -H 'Content-Type: application/json' -d '{"title":"hello","resume_hash":"<sha256>"}' http://127.0.0.1:8000/v1/conversations
+  curl -H "$H" -H "$P" http://127.0.0.1:8000/v1/conversations/1/messages
+  ```
+- **Settings are database-managed.** The API's rate limits, poll interval and token hashes (`EVA_API_*`) and `store/`'s timeouts (`STORE_*_TIMEOUT_S`)
+  are Admin > Settings > Data API values; the API re-reads them every `EVA_API_SETTINGS_POLL_SECONDS` (5 s default), no restart. Only how a process reaches its
+  data stays in the environment: `DATABASE_URL` / `DB_PATH` for the API, `DATA_ACCESS`, `EVA_API_URL`, `EVA_API_TOKEN` for the app.
+- Run the whole test suite over HTTP: `EVA_TEST_DATA_ACCESS=api pytest -q` (the routed chat calls go test client -> eva_api -> db).
 - Errors are `application/problem+json` with a stable `code` and the `request_id` (also the `X-Request-Id` header, which you may send).
 - Admin routes take `X-Eva-Actor`; the role comes from the API's own `STAFF_*` lists. The chat token may not send an actor.
 - `/docs` is never served. The contract is `docs/api/openapi.yaml` (design) and `docs/api/openapi.json` (the running service):

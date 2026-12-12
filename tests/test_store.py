@@ -130,7 +130,7 @@ def test_data_access_and_url_and_token_are_locked_settings():
     for name in ("DATA_ACCESS", "EVA_API_URL", "EVA_API_TOKEN"):
         assert app_settings.SETTINGS[name].lock, name
     assert app_settings.SETTINGS["EVA_API_TOKEN"].kind == "secret"
-    assert config.DATA_ACCESS == "direct"  # the default: nothing changes until someone switches it
+    assert app_settings.SETTINGS["DATA_ACCESS"].default == "direct"  # the default: nothing changes until someone switches it
 
 
 # --- request ids ---------------------------------------------------------------------------------------------------
@@ -216,7 +216,7 @@ def _silent_server():
 
 
 def test_a_real_read_timeout_is_a_lost_connection(monkeypatch):
-    monkeypatch.setattr(sc, "READ_TIMEOUT", 0.2)
+    monkeypatch.setattr(config, "STORE_READ_TIMEOUT_S", 0.2)  # a database-managed setting now
     with _silent_server() as server:
         http = httpx.Client(base_url=f"http://127.0.0.1:{server.getsockname()[1]}")
         api = sc.Client(http=http, token=TOKEN, sleep=lambda _s: None)
@@ -485,3 +485,27 @@ def test_a_retryable_error_from_the_real_api_is_retried_once_on_a_get(forced, mo
     with pytest.raises(db.OperationalError):
         forced.request("POST", "/t/locked", body={})
     assert seen == ["/t/locked"]
+
+
+def test_timeouts_and_api_limits_are_database_managed_settings(monkeypatch):
+    """The only file-based configuration is how a process reaches its data; everything else is an Admin > Settings value."""
+    import app_settings
+    names = ("STORE_CONNECT_TIMEOUT_S", "STORE_READ_TIMEOUT_S", "STORE_LONG_READ_TIMEOUT_S", "EVA_API_SETTINGS_POLL_SECONDS",
+             "EVA_API_RATE_CHAT_READ", "EVA_API_RATE_CHAT_WRITE", "EVA_API_RATE_ADMIN_READ", "EVA_API_RATE_ADMIN_WRITE",
+             "EVA_API_RATE_DESTRUCTIVE", "EVA_API_CHAT_TOKEN_SHA256", "EVA_API_CHAT_TOKEN_SHA256_NEXT",
+             "EVA_API_ADMIN_TOKEN_SHA256", "EVA_API_ADMIN_TOKEN_SHA256_NEXT")
+    assert all(n in app_settings.EDITABLE for n in names)
+    assert all(app_settings.SETTINGS[n].kind == "secret" for n in names if n.endswith(("SHA256", "SHA256_NEXT")))
+    # a stored value reaches the client and the API's limiter without a restart
+    db.set_setting("STORE_READ_TIMEOUT_S", "4", "10", "4", "boss@example.com", "test")
+    db.set_setting("EVA_API_RATE_CHAT_READ", "7,3", "1200,200", "7,3", "boss@example.com", "test")
+    try:
+        assert app_settings.refresh(on_secrets_changed=lambda: None) is True
+        assert config.STORE_READ_TIMEOUT_S == 4.0
+        from eva_api import settings as api_settings
+        assert api_settings.rate_limit("chat-read") == (7.0, 3.0)
+        fake = Fake(ok())
+        fake.client().request("GET", "/p")
+        assert fake.requests[0].extensions["timeout"]["read"] == 4.0
+    finally:
+        ApiSession._restore_settings_state()

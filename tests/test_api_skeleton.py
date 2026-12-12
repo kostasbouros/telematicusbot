@@ -5,6 +5,7 @@ import importlib
 import json
 import logging
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -366,6 +367,15 @@ def test_committed_openapi_json_matches_the_service():
     assert committed == create_app().openapi(), "regenerate: python -m eva_api.export_openapi > docs/api/openapi.json"
 
 
+def _design_scopes(design, operation_id):
+    """The scopes the design yaml gives one operation, in its order (one bearerAuth entry per scope)."""
+    block = design.split(f'operationId: "{operation_id}"', 1)[1]
+    block = re.split(r'\n  "/|\n    (?:get|post|put|patch|delete):', block, maxsplit=1)[0]
+    scopes = re.findall(r'- bearerAuth:\s*\n\s*- "([a-z:\-]+)"', block)
+    assert scopes, operation_id
+    return scopes
+
+
 def test_every_implemented_operation_is_in_the_design_contract():
     design = (Path(__file__).parent.parent / "docs" / "api" / "openapi.yaml").read_text(encoding="utf-8")
     spec = create_app().openapi()
@@ -374,12 +384,14 @@ def test_every_implemented_operation_is_in_the_design_contract():
             assert f'operationId: "{operation["operationId"]}"' in design, (path, method)
             assert f'\n  {json.dumps(path)}:' in design or f"\n  {path}:" in design, path
             if path.startswith("/v1"):
-                assert operation["security"] == [{"bearerAuth": ["chat"]}, {"bearerAuth": ["admin:read"]}]
+                granted = [entry["bearerAuth"][0] for entry in operation["security"]]
+                assert granted and set(granted) <= set(_design_scopes(design, operation["operationId"])), (path, method, granted)  # a route may grant fewer scopes than the design until its staff projection is built, never more
 
 
 def test_errors_are_documented_as_problem_json_and_no_default_422_shape_remains():
     spec = create_app().openapi()
-    assert set(spec["components"]["schemas"]) == {"Problem"}
+    assert "Problem" in spec["components"]["schemas"]
+    assert not {"HTTPValidationError", "ValidationError"} & set(spec["components"]["schemas"])  # FastAPI's default 422 shape
     assert spec["components"]["securitySchemes"]["bearerAuth"]["scheme"] == "bearer"
     for operations in spec["paths"].values():
         for operation in operations.values():

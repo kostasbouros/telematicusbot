@@ -194,6 +194,23 @@ SETTINGS = {s.name: s for s in [
        "Google Cloud Translation API key for the Pre-translate button (a project with the Cloud Translation API "
        "enabled; 500,000 characters a month free). Empty = the button is hidden.",
        warn="The English screen texts are sent to Google. Customer and model text never is."),
+    # --- Data API (API prompt 4: everything but how a process reaches its data is kept in the database)
+    _s("STORE_CONNECT_TIMEOUT_S", "Data API", "float", "2", "How long the app waits to reach the data API before it counts as down.", 0.2, 30),
+    _s("STORE_READ_TIMEOUT_S", "Data API", "float", "10", "How long the app waits for one data API answer.", 1, 120),
+    _s("STORE_LONG_READ_TIMEOUT_S", "Data API", "float", "30", "Same, for exports and erasures.", 5, 300),
+    _s("EVA_API_SETTINGS_POLL_SECONDS", "Data API", "float", "5", "How often the data API re-reads these settings from the database.", 1, 300),
+    _s("EVA_API_RATE_CHAT_READ", "Data API", "text", "1200,200", "Data API limit per chat token for reads: requests per minute,burst.",
+       warn="Too low and customers see 'busy' errors; the limit is per API worker."),
+    _s("EVA_API_RATE_CHAT_WRITE", "Data API", "text", "600,100", "Data API limit per chat token for writes: requests per minute,burst."),
+    _s("EVA_API_RATE_ADMIN_READ", "Data API", "text", "600,100", "Data API limit per admin token for reads: requests per minute,burst."),
+    _s("EVA_API_RATE_ADMIN_WRITE", "Data API", "text", "120,30", "Data API limit per admin token for writes: requests per minute,burst."),
+    _s("EVA_API_RATE_DESTRUCTIVE", "Data API", "text", "10,5", "Data API limit for erasures, exports and publications: requests per minute,burst."),
+    _s("EVA_API_CHAT_TOKEN_SHA256", "Data API", "secret", "", "SHA-256 of the chat token the data API accepts (python -m eva_api.mint_token).",
+       warn="Changing it logs the chat out of the API until its EVA_API_TOKEN matches."),
+    _s("EVA_API_CHAT_TOKEN_SHA256_NEXT", "Data API", "secret", "", "A second chat token hash accepted during a rotation. Empty after it."),
+    _s("EVA_API_ADMIN_TOKEN_SHA256", "Data API", "secret", "", "SHA-256 of the admin token the data API accepts.",
+       warn="Changing it logs the staff pages out of the API until their token matches."),
+    _s("EVA_API_ADMIN_TOKEN_SHA256_NEXT", "Data API", "secret", "", "A second admin token hash accepted during a rotation. Empty after it."),
     # --- Locked: shown, never changed here
     _s("STAFF_ADMINS", "Locked", "list", "", "Emails that may change settings here.", lock=RIGHTS),
     _s("STAFF_EDITORS", "Locked", "list", "", "Emails that may change content and lessons.", lock=RIGHTS),

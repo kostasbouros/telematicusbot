@@ -21,11 +21,11 @@ import db
 from store import codec, errors
 
 log = logging.getLogger("store")
-CONNECT_TIMEOUT, READ_TIMEOUT, LONG_READ_TIMEOUT = 2.0, 10.0, 30.0
 JITTER = (0.1, 0.3)
 IN_PROGRESS_WAIT = 1.0
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 _request_id = contextvars.ContextVar("store_request_id", default=None)
+_proofs = contextvars.ContextVar("store_proofs", default=())
 _ABSENT = object()
 
 
@@ -37,6 +37,16 @@ def bind_request_id(value):
 
 def reset_request_id(token):
     _request_id.reset(token)
+
+
+def bind_proofs(hashes):
+    """The conversation proofs this browser session holds (the resume hashes of its chats and its device hash). They go in
+    X-Eva-Proofs on every call that names a conversation; the API opens only the chats they prove (DESIGN 3.3). At most 50."""
+    return _proofs.set(tuple(h for h in hashes if isinstance(h, str) and h)[:50])
+
+
+def reset_proofs(token):
+    _proofs.reset(token)
 
 
 def _check_url(url):
@@ -61,7 +71,8 @@ class Client:
                                 limits=httpx.Limits(max_connections=20, max_keepalive_connections=10))
         self.http = http
 
-    def request(self, method, path, *, params=None, body=None, key=None, long=False, never_retry=False, absent=None):
+    def request(self, method, path, *, params=None, body=None, key=None, long=False, never_retry=False, absent=None,
+                proofs=False):
         """The decoded JSON body (None for a 204). `key` is the Idempotency-Key of a creating POST. `absent` maps problem
         codes the wrapper answers itself (db returns None/False there) to the value to return, e.g. {"not_found": None}."""
         retry_ok = not never_retry and (method in ("GET", "HEAD") or key is not None)
@@ -69,10 +80,13 @@ class Client:
                    "X-Request-Id": _request_id.get() or uuid.uuid4().hex}
         if key is not None:
             headers["Idempotency-Key"] = key
+        if proofs and _proofs.get():
+            headers["X-Eva-Proofs"] = ",".join(_proofs.get())
         content = None if body is None else codec.dumps(body)
         if content is not None:
             headers["Content-Type"] = "application/json"
-        timeout = httpx.Timeout(LONG_READ_TIMEOUT if long else READ_TIMEOUT, connect=CONNECT_TIMEOUT)
+        timeout = httpx.Timeout(config.STORE_LONG_READ_TIMEOUT_S if long else config.STORE_READ_TIMEOUT_S,
+                                connect=config.STORE_CONNECT_TIMEOUT_S)  # database-managed settings
         retries, waits = 1 if retry_ok else 0, 1 if key is not None else 0
         while True:
             outcome = self._once(method, path, params, content, headers, timeout, retry_ok, absent or {})

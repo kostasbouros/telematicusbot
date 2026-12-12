@@ -1,4 +1,6 @@
-"""EVA_API_* environment, read at call time (so tests and a restart-free token rotation see the current value).
+"""EVA_API_* values, read at call time. They are database-managed settings (app_settings.SETTINGS, group Data API): the
+API's own refresh puts the overrides into the environment, so a change reaches this process within the poll interval,
+no restart. A value set in .env is only the default.
 Tokens are configured as SHA-256 hashes only: the API never holds a raw token."""
 import os
 

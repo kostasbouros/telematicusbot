@@ -50,6 +50,7 @@ What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI
 | Ollama (self-hosted model) | Same as above | Only if `OLLAMA_HOST` is set | Runs on our own machine **[CONFIRM]: where it is hosted** |
 | LibreTranslate (in-project translation server) | The English customer-screen texts only (staff-written, no customer data), when a translation admin clicks Pre-translate | `LIBRETRANSLATE_URL`, by default `http://127.0.0.1:5000` on the same machine | None if kept local. If the address is changed to another host, that host receives the texts **[CONFIRM]** |
 | Staff identity provider (OIDC) | Staff sign-in only, no customer data | Staff pages | **[CONFIRM]: which provider** |
+| Eva data API (our own process, API prompts 4+) | The chat's database calls once `DATA_ACCESS=api`: the same redacted text and ticket details the app already stores, over HTTP on a private network. Customer IP and browser are written to it but never returned to the chat; staff-only fields stay in the database. Idempotency records hold hashes, ids and counts only. | Only when `DATA_ACCESS=api` | Our own infrastructure: no new recipient, but the API host holds the database credentials the app no longer needs |
 | Hosting provider for the app and its database | Everything in the database | Always | **[CONFIRM]: provider, region, backups.** On PostgreSQL: Cloud SQL region and edition, once prompt 10 decides them |
 
 ## Retention

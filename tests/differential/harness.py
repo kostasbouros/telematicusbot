@@ -14,7 +14,10 @@ Normalisation (on top of tests/support/normalise.py, which the golden contract u
 - **floats** are rounded (normalise);
 - **ordering is explicit**: a result whose order the API does not define is sorted by the harness when the step
   says `unordered=True`; every other list must come back in the same order.
-- an exception is recorded as its class, plus its message when the message is ours (normalise.attempt).
+- an exception is recorded as its class, plus its message when the message is ours (normalise.attempt);
+- **chat projections** (DESIGN 3.4): the chat scope withholds client_ip, user_agent, resume_hash, device_hash and
+  verified_customer_id from a conversation row, and everything but CHAT_TICKET from a ticket row. Both sides are projected
+  before comparing (project()), so those fields are not compared here; tests/test_api_chat.py checks them directly.
 
 Third backend (API prompt 3): ApiTarget wraps a SqliteTarget or PostgresTarget. The database is the same one; the difference
 is the path: a db.* function that store.ROUTED routes goes test client -> eva_api -> db, and comes back through store/'s codec
@@ -41,6 +44,24 @@ NAMESPACES = {
     "publication": "publication",
 }
 NOT_IDS = {"turn_id", "linked_case_id", "idempotency_key", "args_hash", "error_class"}
+
+
+HIDDEN_CONVERSATION = ("client_ip", "user_agent", "resume_hash", "device_hash", "verified_customer_id")
+CHAT_TICKET = ("id", "ref", "kind", "created_at", "plate", "contact_phone", "contact_name", "preferred_contact_time")
+
+
+def project(value):
+    """The chat scope's view of a result, applied to both sides of a comparison (DESIGN 3.4). Written out here on purpose:
+    the test must not import the list the API uses."""
+    if isinstance(value, list):
+        return [project(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    if "content_revision_ids" in value and "seed_renderer_version" in value:
+        value = {k: (None if k in HIDDEN_CONVERSATION else v) for k, v in value.items()}
+    elif "ref" in value and "idempotency_key" in value:
+        value = {k: (v if k in CHAT_TICKET else None) for k, v in value.items()}
+    return {k: project(v) for k, v in value.items()}
 
 
 def _namespace(key, kind):
@@ -94,7 +115,7 @@ class Recorder:
     def call(self, label, fn, *args, kind="row", unordered=False, **kwargs):
         fn = getattr(self.target, "resolve", lambda f: f)(fn)
         raw = attempt(fn, *args, **kwargs)
-        value = self.ids.map(normalise(raw), kind)
+        value = self.ids.map(project(normalise(raw)), kind)
         if kind != "row":  # a bare id, or a list of them, returned by the step is of its kind
             value = self._bare_ids(value, kind)
         if unordered and isinstance(value, list):
@@ -173,6 +194,7 @@ def run(scenario, target):
     return recorder.trace
 
 
+NO_CONVERSATION = {"create_conversation", "settings_version"}  # routed, but name no existing conversation
 CHAT_TOKEN = "chat-token-for-differential-" + "c" * 20
 ADMIN_TOKEN = "admin-token-for-differential-" + "d" * 20
 
@@ -185,6 +207,7 @@ class ApiSession:
         self.monkeypatch = monkeypatch
         self.requests = []
         self._stack = None
+        self._lent = None
 
     def start(self, customise=None):
         from fastapi.testclient import TestClient
@@ -206,6 +229,7 @@ class ApiSession:
         http.event_hooks["request"].append(lambda request: self.requests.append((request.method, request.url.path)))
         previous = store.client.install(store.client.Client(http=http, token=CHAT_TOKEN, sleep=lambda _s: None))
         self._stack.callback(store.client.install, previous)
+        self.http = http
         self.monkeypatch.setattr(config, "DATA_ACCESS", "api")
         return http
 
@@ -215,6 +239,52 @@ class ApiSession:
             self._stack = None
         self.monkeypatch.setattr(config, "DATA_ACCESS", "direct")
         self._restore_settings_state()
+
+    def function(self, name):
+        """store.<name> as the chat would call it: with the proofs of the conversation it names (see _proof)."""
+        import store
+        routed = getattr(store, name)
+        if name not in store.ROUTED or name in NO_CONVERSATION:
+            return routed
+
+        def call(*args, **kwargs):
+            token = store.client.bind_proofs(self._proof(name, args))
+            try:
+                return routed(*args, **kwargs)
+            finally:
+                store.client.reset_proofs(token)
+                self._release()
+        call.__name__ = name
+        return call
+
+    def _proof(self, name, args):
+        """The scenario's chats were made by db directly, mostly with no resume hash: give the one this call names a throw-away
+        proof (undone after the call), so the chat scope can open it. A chat that does not exist gets none."""
+        from tests.support import raw
+        self._lent = None
+        if not args or args[0] is None:
+            return []
+        with raw.connect() as conn:
+            if name == "request_number":
+                row = conn.execute("SELECT conversation_id FROM handoff_tickets WHERE id = ?", (args[0],)).fetchone()
+                conversation_id = row["conversation_id"] if row else None
+            else:
+                conversation_id = args[0]
+            row = conn.execute("SELECT resume_hash, device_hash FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
+            if row is None:
+                return []
+            if row["resume_hash"] or row["device_hash"]:
+                return [row["resume_hash"] or row["device_hash"]]
+            self._lent = conversation_id
+            conn.execute("UPDATE conversations SET resume_hash = ? WHERE id = ?", (f"proof-{conversation_id}", conversation_id))
+        return [f"proof-{self._lent}"]
+
+    def _release(self):
+        from tests.support import raw
+        if self._lent is not None:
+            with raw.connect() as conn:
+                conn.execute("UPDATE conversations SET resume_hash = NULL WHERE id = ?", (self._lent,))
+            self._lent = None
 
     @staticmethod
     def _restore_settings_state():
@@ -252,12 +322,10 @@ class ApiTarget:
     def backdate(self, table, key, days):
         self.base.backdate(table, key, days)
 
-    @staticmethod
-    def resolve(fn):
-        """db.<name> -> store.<name>: store decides, per function, between HTTP and its fall-through to db."""
-        import store
+    def resolve(self, fn):
+        """db.<name> -> store.<name> (with the chat's proofs): store decides, per function, between HTTP and its fall-through."""
         if getattr(fn, "__module__", None) == "db" and getattr(db, fn.__name__, None) is fn:
-            return getattr(store, fn.__name__)
+            return self.session.function(fn.__name__)
         return fn
 
 

@@ -11,7 +11,7 @@ import streamlit.components.v1 as components
 
 import app_settings
 import config
-import db
+import store as db  # db itself, or the data API when DATA_ACCESS=api
 import limits
 import logs
 import routing

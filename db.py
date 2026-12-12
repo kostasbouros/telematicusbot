@@ -1084,6 +1084,13 @@ def request_number(ticket_id):
     return f"REQ-{row['ref']}" if row else None
 
 
+def ticket_conversation_id(ticket_id):
+    """The conversation a ticket belongs to, or None. Used by the data API to authorise request_number from the ticket alone."""
+    with connect() as conn:
+        row = conn.execute("SELECT conversation_id FROM handoff_tickets WHERE id = ?", (ticket_id,)).fetchone()
+    return row["conversation_id"] if row else None
+
+
 TICKETS_FULL = "This chat already has the most requests allowed."
 
 

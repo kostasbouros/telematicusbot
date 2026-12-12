@@ -148,7 +148,8 @@ def test_db_write_parser_sees_the_known_shapes():
     assert ("rate_buckets", "tokens", "UPDATE") in found  # from ON CONFLICT DO UPDATE SET
     assert ("conversations", None, "DELETE") in found
     assert ("usage_log", "cost_usd", "INSERT") in found
-    assert [t for t, _ in replaces] == ["eval_cache"]
+    assert ("eval_cache", "result", "UPDATE") in found  # 5b: put_eval_result is an ON CONFLICT upsert now
+    assert replaces == []  # no INSERT OR REPLACE left in db.py
 
 
 @pytest.mark.no_eva_db

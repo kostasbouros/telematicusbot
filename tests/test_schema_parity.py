@@ -13,6 +13,7 @@ import sqlite3
 import pytest
 
 import config
+import db
 from tests.support import pg
 
 # --- the model ---------------------------------------------------------------------------------------------------
@@ -419,9 +420,7 @@ def test_text_order(owner_conn):
     assert "|".join(got) == "Apple|Zeta|_x|aB|a_b|apple|Ώρες|Ζήτα|Ωρες|ά|α|ζήτα|ώρες"  # measured 2026-12-11
 
 
-def category_key(name):
-    """C1's Python side (db.py adds it in prompt 5): the same fold as content_categories_name_key."""
-    return name.lower().replace("ς", "σ")
+category_key = db._category_key  # C1's Python side (prompt 5b): must fold as content_categories_name_key does
 
 
 @pytest.mark.no_eva_db

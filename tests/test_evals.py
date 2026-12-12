@@ -288,6 +288,18 @@ def test_work_database_has_the_greek_fixed_texts(monkeypatch):
     assert texts("el")["safety_reply"] == TEXT["el"]["safety_reply"]
 
 
+def test_eval_databases_are_sqlite_even_when_postgres_is_configured(monkeypatch, tmp_path):
+    """DESIGN 1.5 (R8): with DATABASE_URL set, eval chats must still go to their own SQLite file, never the app's."""
+    import dbcore
+    monkeypatch.setattr(config, "DB_PATH", config.DB_PATH)  # both are restored after the test
+    monkeypatch.setattr(config, "DATABASE_URL", "postgresql://eva@db.invalid/eva")
+    with run_evals._db(str(tmp_path / "store.db")):
+        assert dbcore.backend().name == "sqlite" and config.DB_PATH.endswith("store.db")
+    assert config.DATABASE_URL == "postgresql://eva@db.invalid/eva"  # restored for the caller
+    run_evals._workdb()
+    assert dbcore.backend().name == "sqlite" and config.DB_PATH.endswith("evals-work.db")
+
+
 def test_a_change_to_the_fixed_texts_does_not_reuse_cached_results(tmp_path):
     root = Path(evalset.__file__).resolve().parent.parent
     for name in ("chatbot.py", "guardrails.py", "prompts.py", "providers.py", "routing.py", "tools.py", "config.py",

@@ -9,7 +9,10 @@
    "message": "A category with that name already exists.",
    "raises": "ValueError"
   },
-  "greek_case": 7,
+  "greek_case": {
+   "message": "A category with that name already exists.",
+   "raises": "ValueError"
+  },
   "list": [
    {
     "active": 1,
@@ -58,14 +61,6 @@
     "id": 5,
     "name": "Νέα κατηγορία",
     "position": 10
-   },
-   {
-    "active": 1,
-    "active_items": 0,
-    "created_at": "<now:ts>",
-    "id": 7,
-    "name": "ΏΡΕΣ ΛΕΙΤΟΥΡΓΊΑΣ",
-    "position": 11
    }
   ],
   "new": 5,

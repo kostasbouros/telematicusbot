@@ -78,14 +78,17 @@ PORTED = (
     "tests/test_port_5a.py", "tests/test_device.py", "tests/test_resume.py", "tests/test_persistence.py",
     "tests/differential/test_differential.py::test_sqlite_vs_postgres[customer_chat]",
     "tests/test_dbcore.py::test_dialect_helpers",
+    # 5b: content, lessons, evals, reviews, feedback, scoring
+    "tests/test_port_5b.py", "tests/test_evals.py", "tests/test_grounding.py", "tests/test_images.py",
+    "tests/test_language_note.py",
+    "tests/differential/test_differential.py::test_sqlite_vs_postgres[content_publish]",
+    "tests/differential/test_differential.py::test_sqlite_vs_postgres[lesson_lifecycle]",
     # Prompt 4 tests that select SQLite themselves, and modules that need only ported functions
     "tests/test_pg_", "tests/test_schema_parity.py", "tests/test_guardrails.py", "tests/test_routing.py",
     "tests/test_providers.py", "tests/test_uploads.py", "tests/test_logs.py", "tests/test_no_sql_outside_db.py",
 )
 GATED = (
     "tests/test_resume.py::test_expired_chat_starts_a_new_one",  # raw backdating needs the owner role (5d)
-    "tests/test_persistence.py::test_feedback_becomes_lesson",  # feedback and lessons: 5b
-    "tests/test_persistence.py::test_lessons_frozen_per_conversation",  # lessons: 5b
 )
 
 

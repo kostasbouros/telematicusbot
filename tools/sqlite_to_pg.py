@@ -53,7 +53,7 @@ DATE_ONLY_OK = {("content_revisions", "review_due"), ("content_revisions", "expi
 # What the baseline migration seeds in ui_languages (SQLite migration 25 does the same).
 SEEDED_LANGUAGES = {"el": ("Ελληνικά", "Greek", True, "migration"), "en": ("English", "English", True, "migration")}
 HASH_BLOCK = 10_000          # rows per block digest: a mismatch is reported down to one block
-EST_MB_PER_SECOND = 8.0      # load throughput used by --dry-run; measured in docs/postgres/DRILLS.md (drill 2)
+EST_MB_PER_SECOND = 40.0     # load throughput used by --dry-run; measured in docs/postgres/DRILLS.md (drill 2: ~3.4 GB in ~85 s)
 INT_RANGE = {"int2": (-2 ** 15, 2 ** 15 - 1), "int4": (-2 ** 31, 2 ** 31 - 1), "int8": (-2 ** 63, 2 ** 63 - 1)}
 TYPE_KINDS = {21: "int2", 23: "int4", 20: "int8", 25: "text", 16: "bool", 701: "float", 1184: "ts"}
 GOLDEN_RANGE = ("2000-01-01", "2100-01-01")
@@ -637,7 +637,10 @@ def check_golden(src, target_url, problems, log):
     with tempfile.TemporaryDirectory(prefix="eva-etl-") as folder:
         results = run_golden(snapshot(src, folder), target_url)
     differ = [name for name, sides in results.items() if sides["sqlite"] != sides["postgres"]]
-    problems.extend(f"golden query differs: {name}" for name in differ)
+    for name in differ:
+        sides = results[name]
+        raised = {side: v for side, v in sides.items() if v.startswith("{'raises'")}
+        problems.append(f"golden query differs: {name}" + "".join(f" ({side} {v})" for side, v in raised.items()))
     log(f"verify golden queries={len(results)} different={len(differ)} {time.time() - started:.1f}s")
 
 

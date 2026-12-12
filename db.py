@@ -850,7 +850,7 @@ def outcome_stats():
 def purge_older_than(days):
     with connect(write=True) as conn:
         purged = conn.execute(
-            "DELETE FROM conversations WHERE created_at < datetime('now', ?)", (f"-{int(days)} days",)
+            "DELETE FROM conversations WHERE created_at < ?", (_utcnow(minus=timedelta(days=int(days))),)
         ).rowcount
         # O3: rate-limit buckets idle for a day are full again anyway; dropping them keeps no hashed IP longer.
         conn.execute("DELETE FROM rate_buckets WHERE updated_at < ?", (time.time() - RATE_BUCKET_IDLE_S,))
@@ -885,16 +885,18 @@ def verify_backup(path):
 
 def health_write():
     with connect(write=True) as conn:
-        conn.execute("INSERT INTO health_check (id, checked_at) VALUES (1, strftime('%Y-%m-%d %H:%M:%f', 'now')) "
-                     "ON CONFLICT(id) DO UPDATE SET checked_at = excluded.checked_at")
+        conn.execute("INSERT INTO health_check (id, checked_at) VALUES (1, ?) "
+                     "ON CONFLICT(id) DO UPDATE SET checked_at = excluded.checked_at", (_utcnow_ms(),))
     return True
 
 
 def last_success_by_provider():
     """{provider: created_at of its latest successful API attempt}, from usage_log (no model call)."""
     with connect() as conn:
-        rows = conn.execute("SELECT provider, MAX(created_at) AS last FROM usage_log WHERE status = 'ok' "
-                            "GROUP BY provider").fetchall()
+        rows = conn.execute(dbcore.pick(  # MAX() of a timestamp loses its precision on Postgres: cast it back
+            conn, sqlite="SELECT provider, MAX(created_at) AS last FROM usage_log WHERE status = 'ok' GROUP BY provider",
+            postgres="SELECT provider, MAX(created_at)::timestamptz(3) AS last FROM usage_log WHERE status = 'ok' "
+                     "GROUP BY provider")).fetchall()
     return {r["provider"]: r["last"] for r in rows}
 
 
@@ -971,8 +973,10 @@ def export_conversations(ids):
     (redacted); the real phone, plate and name are on the tickets."""
     out = []
     with connect() as conn:
-        for c in conn.execute("SELECT * FROM conversations WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id",
-                              (json.dumps(list(ids)),)).fetchall():
+        for c in conn.execute(dbcore.pick(
+                conn, sqlite="SELECT * FROM conversations WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id",
+                postgres="SELECT * FROM conversations WHERE id = ANY(?) ORDER BY id"),
+                (dbcore.in_list(conn, ids),)).fetchall():
             cid = c["id"]
             messages = conn.execute("SELECT role, content_json, hidden, created_at FROM messages "
                                     "WHERE conversation_id = ? ORDER BY id", (cid,)).fetchall()
@@ -987,12 +991,17 @@ def export_conversations(ids):
     return out
 
 
-_ERASE_COUNTS = [  # rows that go with the conversations (CASCADE), counted for the erasure_log
-    ("conversations", "SELECT COUNT(*) FROM conversations WHERE id IN (SELECT value FROM json_each(?))"),
-    ("messages", "SELECT COUNT(*) FROM messages WHERE conversation_id IN (SELECT value FROM json_each(?))"),
-    ("handoff_tickets", "SELECT COUNT(*) FROM handoff_tickets WHERE conversation_id IN (SELECT value FROM json_each(?))"),
-    ("ratings", "SELECT COUNT(*) FROM ratings WHERE conversation_id IN (SELECT value FROM json_each(?))"),
-    ("feedback", "SELECT COUNT(*) FROM feedback WHERE conversation_id IN (SELECT value FROM json_each(?))"),
+_ERASE_COUNTS = [  # rows that go with the conversations (CASCADE), counted for the erasure_log: (table, sqlite, pg)
+    ("conversations", "SELECT COUNT(*) FROM conversations WHERE id IN (SELECT value FROM json_each(?))",
+     "SELECT COUNT(*) FROM conversations WHERE id = ANY(?)"),
+    ("messages", "SELECT COUNT(*) FROM messages WHERE conversation_id IN (SELECT value FROM json_each(?))",
+     "SELECT COUNT(*) FROM messages WHERE conversation_id = ANY(?)"),
+    ("handoff_tickets", "SELECT COUNT(*) FROM handoff_tickets WHERE conversation_id IN (SELECT value FROM json_each(?))",
+     "SELECT COUNT(*) FROM handoff_tickets WHERE conversation_id = ANY(?)"),
+    ("ratings", "SELECT COUNT(*) FROM ratings WHERE conversation_id IN (SELECT value FROM json_each(?))",
+     "SELECT COUNT(*) FROM ratings WHERE conversation_id = ANY(?)"),
+    ("feedback", "SELECT COUNT(*) FROM feedback WHERE conversation_id IN (SELECT value FROM json_each(?))",
+     "SELECT COUNT(*) FROM feedback WHERE conversation_id = ANY(?)"),
 ]
 
 
@@ -1001,10 +1010,18 @@ def erase_conversations(ids, actor=None):
     feedback), overwrite the freed pages (secure_delete) and truncate the WAL. usage_log and tool_audit rows stay
     with conversation_id cleared: they hold counts, cost and hashes, no text. One erasure_log row records it.
     Returns the row counts. Lessons written from feedback are staff text and stay (docs/OPEN_ITEMS.md)."""
-    ids_json = json.dumps(sorted({int(i) for i in ids}))
+    ids = sorted({int(i) for i in ids})
+    ids_json = json.dumps(ids)
     with connect(write=True) as conn:
-        counts = {table: conn.execute(sql, (ids_json,)).fetchone()[0] for table, sql in _ERASE_COUNTS}
-        conn.execute("DELETE FROM conversations WHERE id IN (SELECT value FROM json_each(?))", (ids_json,))
+        param = dbcore.in_list(conn, ids)
+        # DESIGN 7 row 23: lock the chats first, so a customer's write cannot land between the counts and the delete.
+        conn.execute(dbcore.pick(conn, sqlite="SELECT id FROM conversations WHERE id IN (SELECT value FROM json_each(?))",
+                                 postgres="SELECT id FROM conversations WHERE id = ANY(?) ORDER BY id FOR UPDATE"),
+                     (param,))
+        counts = {table: conn.execute(dbcore.pick(conn, sqlite=lite, postgres=pg), (param,)).fetchone()[0]
+                  for table, lite, pg in _ERASE_COUNTS}
+        conn.execute(dbcore.pick(conn, sqlite="DELETE FROM conversations WHERE id IN (SELECT value FROM json_each(?))",
+                                 postgres="DELETE FROM conversations WHERE id = ANY(?)"), (param,))
         conn.execute("INSERT INTO erasure_log (actor, conversation_ids, row_counts) VALUES (?, ?, ?)",
                      (actor, ids_json, json.dumps(counts)))
     checkpoint()
@@ -1458,6 +1475,11 @@ _MOVES = {"submit": (("draft",), "in_review"), "send_back": (("in_review",), "dr
 def _utcnow(minus=timedelta()):
     """Now (or `minus` before now) in UTC, as SQLite's datetime('now') writes it: computed here on both backends."""
     return (datetime.now(timezone.utc) - minus).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _utcnow_ms():
+    """Now in UTC with milliseconds, as SQLite's strftime('%Y-%m-%d %H:%M:%f', 'now') writes it."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
 
 
 def _midnight(value):
@@ -2226,11 +2248,13 @@ def settings_version():
 def set_setting(name, value, old_display, new_display, actor, reason):
     """value None removes the override. One history row per change, in the same transaction."""
     with connect(write=True) as conn:
+        conn.lock(dbcore.K_SETTINGS)  # DESIGN 7 row 15: history ids commit in order, so settings_version sees each one
         if value is None:
             conn.execute("DELETE FROM settings_values WHERE name = ?", (name,))
         else:
-            conn.execute("INSERT INTO settings_values (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET "
-                         "value = excluded.value, updated_at = strftime('%Y-%m-%d %H:%M:%S', 'now')", (name, value))
+            conn.execute("INSERT INTO settings_values (name, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(name) "
+                         "DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                         (name, value, _utcnow()))
         conn.execute("INSERT INTO settings_revisions (name, old_display, new_display, actor, reason) "
                      "VALUES (?, ?, ?, ?, ?)", (name, old_display, new_display, actor, reason))
 
@@ -2291,21 +2315,22 @@ def ui_languages(enabled_only=False):
 def add_ui_language(code, label, name_en, actor):
     """A new language starts disabled: customers see it once an admin enables it."""
     with connect(write=True) as conn:
-        if conn.execute("SELECT 1 FROM ui_languages WHERE code = ?", (code,)).fetchone():
+        # DESIGN 7 row 20: the insert itself decides, so two editors adding one code cannot both get past a check.
+        if conn.execute("INSERT INTO ui_languages (code, label, name_en, created_by) VALUES (?, ?, ?, ?) "
+                        "ON CONFLICT(code) DO NOTHING", (code, label, name_en, actor)).rowcount == 0:
             raise ValueError(f"The language “{code}” already exists.")
-        conn.execute("INSERT INTO ui_languages (code, label, name_en, created_by) VALUES (?, ?, ?, ?)",
-                     (code, label, name_en, actor))
 
 
 def set_ui_language_enabled(code, enabled):
     with connect(write=True) as conn:
-        conn.execute("UPDATE ui_languages SET enabled = ? WHERE code = ?", (int(bool(enabled)), code))
+        conn.execute("UPDATE ui_languages SET enabled = ? WHERE code = ?", (bool(enabled), code))
 
 
 def ensure_ui_strings(defaults, actor="seed"):
     """defaults: {key: {lang: text}} with 'en' always present. Registers keys not in the database yet, each with
     approved revisions (English first, the others as translations of it). Existing keys are never touched."""
     with connect(write=True) as conn:
+        conn.lock(dbcore.K_SEED)  # DESIGN 7 row 20: two processes starting together register each key once
         known = {r[0] for r in conn.execute("SELECT key FROM ui_strings")}
         langs = {r[0] for r in conn.execute("SELECT code FROM ui_languages")}
         for key, texts in defaults.items():
@@ -2372,5 +2397,5 @@ def ui_translation(revision_id):
 def set_ui_translation_status(revision_id, status, actor):
     """Status change only (the triggers keep the text fixed and an approved row final)."""
     with connect(write=True) as conn:
-        conn.execute("UPDATE ui_translations SET status = ?, reviewed_by = ?, reviewed_at = datetime('now') WHERE id = ?",
-                     (status, actor, revision_id))
+        conn.execute("UPDATE ui_translations SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?",
+                     (status, actor, _utcnow(), revision_id))

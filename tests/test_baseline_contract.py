@@ -26,7 +26,8 @@ import pytest
 
 import config
 import db
-from tests.support import synth
+import dbcore
+from tests.support import raw, synth
 from tests.support.normalise import attempt, normalise
 
 GOLDEN = Path(__file__).parent / "golden"
@@ -42,8 +43,10 @@ _TEMPLATE = {}
 
 
 @pytest.fixture
-def world(fresh_db, tmp_path, tmp_path_factory, monkeypatch):
+def world(request, fresh_db, tmp_path, tmp_path_factory, monkeypatch):
     """The conftest pins stay (fresh_db); the database is swapped for a copy of the synthetic world."""
+    if os.environ.get("EVA_TEST_BACKEND", "sqlite") == "postgres":
+        return _pg_world(request, monkeypatch)
     if not _TEMPLATE:
         build = tmp_path_factory.mktemp("contract-build")
         monkeypatch.setattr(config, "DB_PATH", str(build / "build.db"))
@@ -56,6 +59,32 @@ def world(fresh_db, tmp_path, tmp_path_factory, monkeypatch):
     target = tmp_path / "contract.db"
     shutil.copyfile(_TEMPLATE["path"], target)
     monkeypatch.setattr(config, "DB_PATH", str(target))
+    refs = itertools.count(1)
+    monkeypatch.setattr(db, "_new_ref", lambda: f"T{next(refs)}")
+    return dict(_TEMPLATE["ids"])
+
+
+def _pg_world(request, monkeypatch):
+    """Postgres: the world is built once in its own database, from the migrated Eva template, and each case gets a
+    clone of it (CREATE DATABASE ... TEMPLATE), as the SQLite path copies a file."""
+    server = request.getfixturevalue("pg_server")
+    if not _TEMPLATE:
+        name, url = server.clone(request.getfixturevalue("pg_template"))
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(config, "DATABASE_URL", url)
+            mp.setattr(raw, "OWNER_URL", server.conninfo(name, "eva_migrator"))
+            refs = itertools.count(1)
+            mp.setattr(db, "_new_ref", lambda: f"W{next(refs)}")
+            try:
+                db.init_db()
+                ids = synth.small_world()
+            finally:
+                dbcore.close_all()  # a template database must have no connections
+        _TEMPLATE.update(pg=name, ids=ids)
+    name, url = server.clone(_TEMPLATE["pg"])
+    request.addfinalizer(lambda: (dbcore.close_all(), server.drop(name)))
+    monkeypatch.setattr(config, "DATABASE_URL", url)
+    monkeypatch.setattr(raw, "OWNER_URL", server.conninfo(name, "eva_migrator"))
     refs = itertools.count(1)
     monkeypatch.setattr(db, "_new_ref", lambda: f"T{next(refs)}")
     return dict(_TEMPLATE["ids"])
@@ -924,6 +953,8 @@ def test_every_public_db_function_is_characterised():
 
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_contract(name, world, tmp_path):
+    if name in ("backup_to", "verify_backup") and os.environ.get("EVA_TEST_BACKEND", "sqlite") == "postgres":
+        pytest.skip("Postgres backups come in prompt 7")
     result = normalise(CASES[name](world, str(tmp_path)), tmp=str(tmp_path))
     text = json.dumps({"function": name, "result": result}, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
     path = GOLDEN / f"{name}.json"

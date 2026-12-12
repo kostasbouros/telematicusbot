@@ -13,6 +13,7 @@ import i18n
 import machine_translate
 from i18n import TEXT
 from prompts import identity
+from tests.support import raw
 
 ROOT = Path(__file__).resolve().parent.parent
 ADMIN, TRANSLATOR = "lead@example.com", "tr@example.com"
@@ -71,12 +72,12 @@ def test_roles(roles):
 def test_history_is_append_only_and_approved_is_final(roles):
     rid = i18n.save("new", "el", "Νέο", ADMIN)
     i18n.set_status(rid, "approved", ADMIN)
-    with db.connect() as conn:
+    with raw.connect() as conn:  # a savepoint per probe: a refused statement aborts a Postgres transaction
         for sql in ("UPDATE ui_translations SET status = 'pending' WHERE id = ?",
                     "UPDATE ui_translations SET text = 'x' WHERE id = ?", "DELETE FROM ui_translations WHERE id = ?"):
-            with pytest.raises(db.IntegrityError):
+            with pytest.raises(db.IntegrityError), conn.savepoint():
                 conn.execute(sql, (rid,))
-        with pytest.raises(db.IntegrityError):
+        with pytest.raises(db.IntegrityError), conn.savepoint():
             conn.execute("DELETE FROM ui_languages WHERE code = 'el'")
     with pytest.raises(ValueError):
         i18n.set_status(rid, "pending", ADMIN)

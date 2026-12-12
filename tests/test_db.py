@@ -280,7 +280,9 @@ def test_erasure_removes_every_row_keeps_cost_and_truncates_the_wal(tmp_path):
     with db.connect() as conn:
         for table in ("messages", "handoff_tickets", "ratings", "feedback"):
             assert conn.execute(f"SELECT COUNT(*) FROM {table} WHERE conversation_id = ?", (cid,)).fetchone()[0] == 0
-        tables = [r[0] for r in conn.execute("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL")]
+        tables = [r[0] for r in conn.execute(dbcore.pick(  # Postgres: every table and index name of the schema
+            conn, sqlite="SELECT sql FROM sqlite_master WHERE sql IS NOT NULL",
+            postgres="SELECT relname FROM pg_class WHERE relnamespace = current_schema()::regnamespace"))]
     assert not any("fts" in t.lower() or "vec" in t.lower() for t in tables)  # no search index to purge as well
     assert db.get_conversation(cid) is None and db.get_conversation(keep)
     assert sum(r["cost_usd"] for r in db.usage_by_model("2000-01-01", "2999-12-31")) == cost_before

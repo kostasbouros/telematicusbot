@@ -15,9 +15,18 @@ Normalisation (on top of tests/support/normalise.py, which the golden contract u
 - **ordering is explicit**: a result whose order the API does not define is sorted by the harness when the step
   says `unordered=True`; every other list must come back in the same order.
 - an exception is recorded as its class, plus its message when the message is ours (normalise.attempt).
+
+Third backend (API prompt 3): ApiTarget wraps a SqliteTarget or PostgresTarget. The database is the same one; the difference
+is the path: a db.* function that store.ROUTED routes goes test client -> eva_api -> db, and comes back through store/'s codec
+and error mapping. A function with no route yet still calls db (store's fall-through), so `api` equals `direct` byte for
+byte, and `target.requests` lists what really travelled over HTTP.
 """
+import contextlib
+import hashlib
+import importlib
 import itertools
 import json
+import os
 
 import config
 import db
@@ -83,6 +92,7 @@ class Recorder:
         self.trace = []
 
     def call(self, label, fn, *args, kind="row", unordered=False, **kwargs):
+        fn = getattr(self.target, "resolve", lambda f: f)(fn)
         raw = attempt(fn, *args, **kwargs)
         value = self.ids.map(normalise(raw), kind)
         if kind != "row":  # a bare id, or a list of them, returned by the step is of its kind
@@ -156,8 +166,99 @@ def postgres_target(request, monkeypatch):
 def run(scenario, target):
     target.fresh()
     recorder = Recorder(target)
-    scenario(recorder)
+    try:
+        scenario(recorder)
+    finally:
+        getattr(target, "close", lambda: None)()
     return recorder.trace
+
+
+CHAT_TOKEN = "chat-token-for-differential-" + "c" * 20
+ADMIN_TOKEN = "admin-token-for-differential-" + "d" * 20
+
+
+class ApiSession:
+    """The eva_api app in this process (test client), store/ pointed at it with DATA_ACCESS=api. start() / stop().
+    The API shares config and the database with the test, exactly like the two-process deployment shares one .env."""
+
+    def __init__(self, monkeypatch):
+        self.monkeypatch = monkeypatch
+        self.requests = []
+        self._stack = None
+
+    def start(self, customise=None):
+        from fastapi.testclient import TestClient
+
+        import store
+        from eva_api import ratelimit
+        from eva_api.app import create_app
+        sha = lambda text: hashlib.sha256(text.encode()).hexdigest()  # noqa: E731
+        self.monkeypatch.setenv("EVA_API_CHAT_TOKEN_SHA256", sha(CHAT_TOKEN))
+        self.monkeypatch.setenv("EVA_API_ADMIN_TOKEN_SHA256", sha(ADMIN_TOKEN))
+        for name in ("EVA_API_CHAT_TOKEN_SHA256_NEXT", "EVA_API_ADMIN_TOKEN_SHA256_NEXT"):
+            self.monkeypatch.delenv(name, raising=False)
+        ratelimit.reset()
+        self._stack = contextlib.ExitStack()
+        app = create_app()
+        if customise:
+            customise(app)  # tests add routes that force a failure
+        http = self._stack.enter_context(TestClient(app, raise_server_exceptions=False))
+        http.event_hooks["request"].append(lambda request: self.requests.append((request.method, request.url.path)))
+        previous = store.client.install(store.client.Client(http=http, token=CHAT_TOKEN, sleep=lambda _s: None))
+        self._stack.callback(store.client.install, previous)
+        self.monkeypatch.setattr(config, "DATA_ACCESS", "api")
+        return http
+
+    def stop(self):
+        if self._stack is not None:
+            self._stack.close()
+            self._stack = None
+        self.monkeypatch.setattr(config, "DATA_ACCESS", "direct")
+        self._restore_settings_state()
+
+    @staticmethod
+    def _restore_settings_state():
+        """The API start-up runs app_settings.refresh(): put its module state and the environment back as the test found them."""
+        import app_settings as aps
+        for name, value in aps._ORIGINAL.items():
+            os.environ.pop(name, None) if value is None else os.environ.__setitem__(name, value)
+        if aps._ORIGINAL:
+            importlib.reload(config)
+        aps._ORIGINAL.clear()
+        aps._STATE.update(key=None, active=False)
+
+
+class ApiTarget:
+    """`base` (sqlite or postgres) with the routed functions sent over HTTP. Same database, same scenarios."""
+
+    def __init__(self, base):
+        self.base, self.monkeypatch = base, base.monkeypatch
+        self.name = f"{base.name}+api"
+        self.session = ApiSession(base.monkeypatch)
+
+    @property
+    def requests(self):
+        return self.session.requests
+
+    def fresh(self):
+        self.close()
+        result = self.base.fresh()
+        self.session.start()
+        return result
+
+    def close(self):
+        self.session.stop()
+
+    def backdate(self, table, key, days):
+        self.base.backdate(table, key, days)
+
+    @staticmethod
+    def resolve(fn):
+        """db.<name> -> store.<name>: store decides, per function, between HTTP and its fall-through to db."""
+        import store
+        if getattr(fn, "__module__", None) == "db" and getattr(db, fn.__name__, None) is fn:
+            return getattr(store, fn.__name__)
+        return fn
 
 
 def compare(left, right, names=("left", "right")):

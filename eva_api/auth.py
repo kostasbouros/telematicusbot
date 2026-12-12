@@ -1,0 +1,105 @@
+"""Bearer tokens (scopes), actor and role (docs/api/DESIGN.md section 3). `access(...)` is the one dependency every
+/v1 route uses: authenticate -> API rate limit -> scope -> actor and role.
+
+A role comes from the API's own allowlists (STAFF_*), never from a header: X-Eva-Role is only a claim that may not be
+above the allowlist role. The chat token may not send an actor at all."""
+import hashlib
+import hmac
+import re
+from dataclasses import dataclass
+
+import config
+from fastapi import Request
+from eva_api import ratelimit, settings
+from eva_api.problems import ProblemError
+
+ADMIN_SCOPES = frozenset({"admin:read", "admin:write"})
+_ACTOR = re.compile(r"^[^@\s]{1,100}@[^@\s]{1,150}$")
+# route minimum -> roles that satisfy it. translator is its own lane; editor and admin include everything below them.
+ACCEPTS = {"viewer": {"viewer", "editor", "admin"}, "editor": {"editor", "admin"}, "admin": {"admin"},
+           "translator": {"translator", "editor", "admin"}}
+CLAIMS = {"admin": {"admin", "editor", "viewer", "translator"}, "editor": {"editor", "viewer"},
+          "viewer": {"viewer"}, "translator": {"translator"}}
+
+
+@dataclass(frozen=True)
+class Principal:
+    kind: str          # "chat" | "admin"
+    scopes: frozenset
+    token_id: str      # first 12 hex of the token's SHA-256: safe to log, useless to an attacker
+    actor: str = None
+    role: str = None
+
+
+def derived_role(email):
+    """The role the allowlists give this email (the same rules as staff._role, plus admin)."""
+    if email in config.STAFF_ADMINS:
+        return "admin"
+    if email in config.STAFF_EDITORS:
+        return "editor"
+    if email in config.STAFF_VIEWERS:
+        return "viewer"
+    return "translator" if email in config.STAFF_TRANSLATORS | config.STAFF_TRANSLATION_ADMINS else None
+
+
+def _authenticate(request):
+    header = request.headers.get("authorization", "")
+    scheme, _, token = header.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip() or len(token) > 512:
+        raise ProblemError("unauthorized", headers={"WWW-Authenticate": "Bearer"})
+    digest = hashlib.sha256(token.strip().encode()).hexdigest()
+    found = None
+    for kind, scopes in (("chat", frozenset({"chat"})), ("admin", ADMIN_SCOPES)):
+        for configured in settings.token_hashes(kind.upper()):
+            if hmac.compare_digest(digest, configured):  # every candidate is compared: no early exit on the first hit
+                found = found or (kind, scopes)
+    if found is None:
+        raise ProblemError("unauthorized", headers={"WWW-Authenticate": "Bearer"})
+    return found[0], found[1], digest[:12]
+
+
+def _rate_class(kind, method, destructive):
+    if destructive:
+        return "destructive"
+    return f"{kind}-{'read' if method in ('GET', 'HEAD') else 'write'}"
+
+
+def _staff(request, kind, role):
+    """(actor, role) for a request, enforcing the actor rules of DESIGN 3.2."""
+    actor_header, role_claim = request.headers.get("x-eva-actor"), request.headers.get("x-eva-role")
+    if kind == "chat":
+        if actor_header is not None or role_claim is not None:
+            raise ProblemError("actor_not_allowed")
+        return None, None
+    actor = (actor_header or "").strip().lower() or None
+    if actor is None:
+        if role:
+            raise ProblemError("actor_required")
+        return None, None
+    if not _ACTOR.match(actor):
+        raise ProblemError("malformed_request", "X-Eva-Actor is not an email address")
+    have = derived_role(actor)
+    if role_claim is not None and (have is None or role_claim.strip().lower() not in CLAIMS[have]):
+        raise ProblemError("role_mismatch")
+    effective = (role_claim or "").strip().lower() or have
+    if role and (effective is None or effective not in ACCEPTS[role]):
+        raise ProblemError("forbidden_role")
+    return actor, effective
+
+
+def access(scopes, role=None, destructive=False):
+    """FastAPI dependency: the caller needs one of `scopes`; admin routes may need a minimum `role`."""
+    wanted = frozenset(scopes)
+
+    def dependency(request: Request) -> Principal:
+        kind, have, token_id = _authenticate(request)
+        wait = ratelimit.take(token_id, _rate_class(kind, request.method, destructive))
+        if wait is not None:
+            raise ProblemError("rate_limited", retry_after=wait, headers={"Retry-After": str(wait)})
+        if not have & wanted:
+            raise ProblemError("forbidden_scope")
+        actor, effective = _staff(request, kind, role)
+        principal = Principal(kind, have, token_id, actor, effective)
+        request.state.principal = principal
+        return principal
+    return dependency

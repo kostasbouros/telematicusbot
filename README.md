@@ -478,6 +478,45 @@ Recommendations only (not built, need approval): Litestream for a recovery point
 reverse proxy with WebSocket upgrade and long read timeouts in front of Streamlit; an FTS5 keyword-answer tier when
 no model is available.
 
+## Data API (eva_api and store/, API prompts 2-3)
+
+A separate process that will become the only holder of the database (docs/api/DESIGN.md). Today it serves `/healthz`, `/readyz`
+and `GET /v1/settings/version`. The chat and the portal still use `db.py` directly: `store/` (below) is ready for them, and
+each later prompt moves one domain over.
+
+```bash
+# 1. Make two service tokens. Put each token in the caller's environment, each hash in the API's.
+python -m eva_api.mint_token          # token: <shown once>   sha256: <put this in the API env>
+# API env: EVA_API_CHAT_TOKEN_SHA256, EVA_API_ADMIN_TOKEN_SHA256 (optional *_NEXT for rotation),
+#          the database variables (DB_PATH or DATABASE_URL) and STAFF_EDITORS / STAFF_VIEWERS / STAFF_TRANSLATORS / STAFF_ADMINS.
+
+# 2. Start it (SQLite: exactly one worker; PostgreSQL: --workers 2 is fine)
+python -m uvicorn eva_api.app:create_app --factory --host 127.0.0.1 --port 8000
+
+# 3. Try it
+curl http://127.0.0.1:8000/healthz                                   # {"status":"ok"}
+curl http://127.0.0.1:8000/readyz                                    # {"status":"ready"} or 503 {"status":"not_ready"}
+curl -H "Authorization: Bearer $EVA_API_TOKEN" http://127.0.0.1:8000/v1/settings/version   # {"version":0}
+curl -H "Authorization: Bearer $EVA_API_ADMIN_TOKEN" -H "X-Eva-Actor: ana@example.com" http://127.0.0.1:8000/openapi.json
+```
+
+- **`store/`** is the client the app will call instead of `db` (`import store as db`). `DATA_ACCESS=direct` (default) is `db` itself;
+  `DATA_ACCESS=api` sends the routed functions over HTTP (today only `settings_version`) with the same signature, return value and
+  exceptions, and still calls `db` for the rest (listed in `KNOWN_DEBT` in `tests/test_api_coverage.py`). Timeouts: connect 2 s, read 10 s.
+  A GET and a write with an Idempotency-Key are retried once; any other write never is. A lost connection is
+  `db.OperationalError` with the usual "may not have been saved" text, so the existing failure path applies.
+  `tests/test_no_db_outside_api.py` lists the modules that still import `db` (`KNOWN_DEBT`; it may only shrink).
+  ```bash
+  # App env (the API's own env is above). EVA_API_URL must be https unless it is loopback; EVA_API_TOKEN is the chat token.
+  DATA_ACCESS=api EVA_API_URL=http://127.0.0.1:8000 EVA_API_TOKEN=<the token minted above> python -c "import store; print(store.settings_version())"
+  ```
+- Errors are `application/problem+json` with a stable `code` and the `request_id` (also the `X-Request-Id` header, which you may send).
+- Admin routes take `X-Eva-Actor`; the role comes from the API's own `STAFF_*` lists. The chat token may not send an actor.
+- `/docs` is never served. The contract is `docs/api/openapi.yaml` (design) and `docs/api/openapi.json` (the running service):
+  `python -m eva_api.export_openapi > docs/api/openapi.json`; a test fails if the committed file differs.
+- Logs are one JSON line per request (route template, status, duration, scope, role, counts): never URLs, headers or bodies.
+- API limits (per token): `EVA_API_RATE_CHAT_READ="per_minute,burst"`, `..._CHAT_WRITE`, `..._ADMIN_READ`, `..._ADMIN_WRITE`, `..._DESTRUCTIVE`.
+
 ## Test
 ```
 pytest -q                       # Anthropic client is always mocked; each test gets its own SQLite file

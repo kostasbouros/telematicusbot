@@ -55,6 +55,11 @@ DATABASE_BACKUP_URL = _env("DATABASE_BACKUP_URL", "")  # eva_backup (read-only):
 DATABASE_ADMIN_URL = _env("DATABASE_ADMIN_URL", "")  # CREATEDB role: ops.py restore-test's throw-away database only
 PG_TOOLS_PREFIX = _env("PG_TOOLS_PREFIX", "")  # runs pg_dump/pg_restore elsewhere, e.g. "docker exec -i -e PGHOST ... eva-pg"
 PG_TOOLS_HOST = _env("PG_TOOLS_HOST", "")  # host[:port] as seen from where the tools run (empty = the URL's own)
+# API prompt 3 (docs/api/DESIGN.md 9.1): how the app reaches the data. direct = db.py in this process (today);
+# api = HTTP to eva_api through store/ (only the routed functions; the rest still call db). EVA_API_TOKEN is the chat token.
+DATA_ACCESS = _env("DATA_ACCESS", "direct").lower()
+EVA_API_URL = _env("EVA_API_URL", "")
+EVA_API_TOKEN = _env("EVA_API_TOKEN", "")  # secret: never logged, never in an error text
 REDACT_STORED = _bool("REDACT_STORED", True)
 RETENTION_DAYS = int(_env("RETENTION_DAYS", "90"))
 # C06: a refresh reopens the chat (token in ?chat=) if it was active within this many minutes; 0 = off. Decided 2026-12-07.

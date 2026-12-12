@@ -160,5 +160,32 @@ def retention_erasure(s):
     s.call("message to the erased chat", db.append_messages, kept, [_user("still there?")])
 
 
+def settings_polling(s):
+    """Admin settings and the version every process polls (the one function routed over HTTP so far, API prompt 3):
+    the version moves with each set and each removal, a refused write changes no row, history is newest first."""
+    s.call("version at start", db.settings_version)
+    s.call("overrides at start", db.settings_overrides)
+    s.call("set one", db.set_setting, "MAX_TOKENS", "1500", "2048", "1500", EDITOR, "shorter replies")
+    s.call("version after one", db.settings_version)
+    s.call("set a second", db.set_setting, "RETENTION_DAYS", "60", "90", "60", REVIEWER, "policy")
+    s.call("version after two", db.settings_version)
+    s.call("set the first again", db.set_setting, "MAX_TOKENS", "1800", "1500", "1800", EDITOR, "a bit longer")
+    s.call("version after three", db.settings_version)
+    s.call("overrides", db.settings_overrides)
+    s.call("remove the second", db.set_setting, "RETENTION_DAYS", None, "60", None, REVIEWER, "back to .env")
+    s.call("version after removal", db.settings_version)
+    s.call("remove one that is not set", db.set_setting, "EFFORT", None, None, None, EDITOR, "nothing there")
+    s.call("version after a no-op removal", db.settings_version)
+    s.call("overrides after removal", db.settings_overrides)
+    s.call("history", db.settings_history, 10, kind="revision")
+    s.call("history, one row", db.settings_history, 1, kind="revision")
+    s.call("version at the end", db.settings_version)
+    # Last on purpose: PostgreSQL burns a sequence value on a failed insert, so the raw version (the last history id) read
+    # after a refused write differs between the backends. The rows themselves are untouched on both.
+    s.call("write without an actor is refused", db.set_setting, "MAX_TOKENS", "9", "1800", "9", None, "no one")
+    s.call("overrides unchanged by the refusal", db.settings_overrides)
+    s.call("history unchanged by the refusal", db.settings_history, 10, kind="revision")
+
+
 SCENARIOS = {f.__name__: f for f in (customer_chat, content_publish, lesson_lifecycle, handoff_takeover,
-                                     retention_erasure)}
+                                     retention_erasure, settings_polling)}

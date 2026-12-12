@@ -232,6 +232,12 @@ SETTINGS = {s.name: s for s in [
     _s("DB_LOCK_TIMEOUT_MS", "Locked", "int", "3000", "Longest wait for a row or advisory lock.", lock=RESTART),
     _s("DB_SSLMODE", "Locked", "text", "", "Empty = from the URL. Production: verify-full.", lock=RESTART),
     _s("DB_SSLROOTCERT", "Locked", "text", "", "Path of the server CA file (Cloud SQL server CA).", lock=RESTART),
+    _s("DATA_ACCESS", "Locked", "choice", "direct",
+       "direct = this process reads the database itself; api = through the Eva data API (store/). Routed functions only for now.",
+       choices=("direct", "api"), lock=RESTART),
+    _s("EVA_API_URL", "Locked", "text", "", "Base URL of the Eva data API (DATA_ACCESS=api). https unless it is loopback.",
+       lock=RESTART),
+    _s("EVA_API_TOKEN", "Locked", "secret", "", "Bearer token (chat scope) for the Eva data API.", lock=RESTART),
     _s("MAX_CONCURRENT_MODEL_CALLS", "Locked", "int", "6", "Model calls running at once in this process.", lock=RESTART),
     _s("EVAL_JUDGE_MODEL", "Locked", "text", "claude-opus-5-5", "Model that grades the golden set.", lock=RESTART),
     _s("EVAL_DB_PATH", "Locked", "text", "data/evals.db", "Database for eval runs.", lock=RESTART),
@@ -471,8 +477,10 @@ def _clear_clients():
     providers._gemini.cache_clear()
 
 
-def refresh():
+def refresh(on_secrets_changed=None):
     """Apply the database overrides to this process when they changed. True when config was reloaded.
+    on_secrets_changed: called instead of _clear_clients when a secret setting changed (the API passes a no-op: it
+    holds no model clients and must not import chatbot).
     shortcut: per process and not atomic for a reader mid-turn; fine for one Streamlit process, move to a config
     object if the app ever runs several processes."""
     try:
@@ -501,6 +509,6 @@ def refresh():
         for n, v in kept.items():  # locked values (DB_PATH, allowlists, ...) never change while running
             setattr(config, n, v)
         if any(os.environ.get(n) != secrets_before[n] for n in SECRETS):
-            _clear_clients()
+            (on_secrets_changed or _clear_clients)()
         _STATE.update(key=seen, active=bool(overrides))
     return True

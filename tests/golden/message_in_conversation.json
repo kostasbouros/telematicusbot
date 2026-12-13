@@ -1,0 +1,8 @@
+{
+ "function": "message_in_conversation",
+ "result": {
+  "missing": false,
+  "other_chat": false,
+  "own": true
+ }
+}

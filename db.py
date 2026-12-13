@@ -1091,6 +1091,14 @@ def ticket_conversation_id(ticket_id):
     return row["conversation_id"] if row else None
 
 
+def message_in_conversation(message_id, conversation_id):
+    """True when this message belongs to this conversation. Used by the data API so feedback can only name a reply of a chat
+    the session holds (the ids come from the browser)."""
+    with connect() as conn:
+        return conn.execute("SELECT 1 FROM messages WHERE id = ? AND conversation_id = ?",
+                            (message_id, conversation_id)).fetchone() is not None
+
+
 TICKETS_FULL = "This chat already has the most requests allowed."
 
 

@@ -246,3 +246,11 @@ def test_no_chat_data_route_has_an_unsafe_verb_that_edits_history(api):
 def test_the_chat_token_still_has_no_admin_route(api):
     assert api.http.get("/v1/budget-alerts", headers=headers(proofs=())).status_code in (404, 405)  # the staff list is not built yet
     assert raw is not None
+
+
+def test_feedback_cannot_name_a_reply_of_another_chat(api):
+    mine, other = chat(), chat(OTHER)
+    theirs = db.append_messages(other, [{"role": "assistant", "content": "r"}])
+    body = {"conversation_id": mine, "question": "q", "reply": "r", "model": "m", "value": 1, "comment": ""}
+    assert api.http.put(f"/v1/messages/{theirs}/feedback", json=body, headers=headers()).status_code == 404
+    assert db.list_feedback() == []

@@ -289,6 +289,12 @@ def c_list_erasures(w, tmp):
 
 # tickets, ratings, feedback
 @case
+def c_message_in_conversation(w, tmp):
+    return {"own": db.message_in_conversation(w["m1"], w["c1"]), "other_chat": db.message_in_conversation(w["m1"], w["c2"]),
+            "missing": db.message_in_conversation(999_999, w["c1"])}
+
+
+@case
 def c_ticket_conversation_id(w, tmp):
     return {"t1": db.ticket_conversation_id(w["t1"]), "missing": db.ticket_conversation_id(999_999)}
 

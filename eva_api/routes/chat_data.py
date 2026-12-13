@@ -167,6 +167,8 @@ def save_rating(conversation_id: ChatId, body: Rating, request: Request, _=Depen
         "One rating per reply (upsert; back to the review queue)", status_code=204)
 def save_feedback(message_id: ChatId, body: MessageFeedback, request: Request, _=Depends(CHAT)):
     chat.authorise(request, body.conversation_id)
+    if not dbcall.call(db.message_in_conversation, message_id, body.conversation_id):
+        raise ProblemError("not_found")  # a reply of another chat: the same answer as a chat that is not there
     dbcall.call(db.save_feedback, message_id, body.conversation_id, body.question, body.reply, body.model, body.value, body.comment)
     return Response(status_code=204)
 

@@ -489,6 +489,22 @@ def test_lifespan_runs_init_db_once_and_applies_settings_without_model_clients(m
     assert callable(calls[1][1]) and calls[1][1]() is None  # the API passes a no-op, so chatbot is never imported
 
 
+def test_lifespan_purges_idempotency_records(monkeypatch):
+    import i18n
+    import prompts
+
+    calls = []
+    monkeypatch.setattr(db, "init_db", lambda: None)
+    monkeypatch.setattr(aps, "refresh", lambda on_secrets_changed=None: None)
+    monkeypatch.setattr(prompts, "ensure_default_content", lambda: None)
+    monkeypatch.setattr(i18n, "ensure_default_ui_text", lambda: None)
+    monkeypatch.setattr(db, "purge_older_than", lambda days: calls.append(("retention", days)))
+    monkeypatch.setattr(db, "idempotency_purge", lambda: calls.append("idempotency"))
+    with TestClient(create_app()):
+        pass
+    assert calls == [("retention", config.RETENTION_DAYS), "idempotency"]
+
+
 def test_refresh_calls_the_hook_instead_of_clearing_clients_when_a_secret_changes(monkeypatch):
     for name in aps.SECRETS:
         monkeypatch.setenv(name, "")

@@ -30,7 +30,7 @@ What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI
 | Knowledge revision ids a reply named (K4, `[sources: r12]`) | `messages.source_ids` | No text (ids only) | Staff | No (the marker is in the stored reply, which is history) | Retention purge; erasure routine |
 | Tool-call audit (tool name, status, a hash of the redacted arguments) | `tool_audit` | No text | Staff | No | Kept for good; the link to the conversation is cleared |
 | Erasure log (who erased which conversation numbers, row counts) | `erasure_log` | No text | Staff | No | Kept for good |
-| API idempotency records | `api_idempotency` | Opaque request key and request hash; saved response contains ids and counts only, never the request body | System | No | `db.idempotency_purge()` is available; no scheduled cleanup is currently wired |
+| API idempotency records | `api_idempotency` | Opaque request key and request hash; saved response contains ids and counts only, never the request body | System | No | Expired records are purged at API startup and daily |
 | Rate-limit buckets (O3): a SHA-256 of the client IP, or a random session id, and a token count | `rate_buckets` | Hashed (pseudonymous) | System | **Never** | Pruned after a day idle during retention cleanup: app startup (direct mode), or API startup and daily (API mode) |
 | Budget alerts (period, level, spend, cap) | `budget_alerts` | No text | Staff | No | Kept for good |
 | Staff sign-in activity (staff email, last seen) | `staff_activity` | Real (staff) | System | No | Kept while active; deleted at the first visit after the idle timeout |

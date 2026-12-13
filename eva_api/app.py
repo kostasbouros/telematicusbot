@@ -34,12 +34,13 @@ def _startup():
 
 def _first_run_and_retention():
     """What the app does itself with DATA_ACCESS=direct and the API does once it owns the data: the first-run defaults
-    (knowledge/*.md and UI text; both only fill what is missing) and the scheduled retention purge.
+    (knowledge/*.md and UI text; both only fill what is missing) and the scheduled retention purges.
     Manual purges require an audited, idempotent admin request. A startup failure is logged by class name and never stops the API."""
     import config
     import i18n
     import prompts
-    for step in (prompts.ensure_default_content, i18n.ensure_default_ui_text, lambda: db.purge_older_than(config.RETENTION_DAYS)):
+    for step in (prompts.ensure_default_content, i18n.ensure_default_ui_text,
+                 lambda: db.purge_older_than(config.RETENTION_DAYS), db.idempotency_purge):
         try:
             step()
         except Exception as exc:  # noqa: BLE001

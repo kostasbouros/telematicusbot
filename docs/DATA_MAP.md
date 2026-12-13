@@ -30,7 +30,8 @@ What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI
 | Knowledge revision ids a reply named (K4, `[sources: r12]`) | `messages.source_ids` | No text (ids only) | Staff | No (the marker is in the stored reply, which is history) | Retention purge; erasure routine |
 | Tool-call audit (tool name, status, a hash of the redacted arguments) | `tool_audit` | No text | Staff | No | Kept for good; the link to the conversation is cleared |
 | Erasure log (who erased which conversation numbers, row counts) | `erasure_log` | No text | Staff | No | Kept for good |
-| Rate-limit buckets (O3): a SHA-256 of the client IP, or a random session id, and a token count | `rate_buckets` | Hashed (pseudonymous) | System | **Never** | Pruned after a day idle, at app start |
+| API idempotency records | `api_idempotency` | Opaque request key and request hash; saved response contains ids and counts only, never the request body | System | No | `db.idempotency_purge()` is available; no scheduled cleanup is currently wired |
+| Rate-limit buckets (O3): a SHA-256 of the client IP, or a random session id, and a token count | `rate_buckets` | Hashed (pseudonymous) | System | **Never** | Pruned after a day idle during retention cleanup: app startup (direct mode), or API startup and daily (API mode) |
 | Budget alerts (period, level, spend, cap) | `budget_alerts` | No text | Staff | No | Kept for good |
 | Staff sign-in activity (staff email, last seen) | `staff_activity` | Real (staff) | System | No | Kept while active; deleted at the first visit after the idle timeout |
 | Staff email on content edits | `content_revisions.actor` | Real (staff) | Staff | No | Kept (content is never deleted) |
@@ -48,16 +49,16 @@ What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI
 | Anthropic (Claude API) | Redacted chat text, Eva's instructions and knowledge; for judge scoring (A07), the redacted transcript of each closed chat, sent to `EVAL_JUDGE_MODEL` | Always (main provider) | Retained data not used for training without permission. 30-day retention, longer for flagged content. No EU inference region listed **[COUNSEL]: DPA and transfer mechanism** |
 | Google (Gemini API) | Same as above | Only if `GEMINI_PAID_TIER_CONFIRMED` is true (off by default) | Paid-service terms only. Free-tier terms allow human review and product use **[COUNSEL]: DPA** |
 | Ollama (self-hosted model) | Same as above | Only if `OLLAMA_HOST` is set | Runs on our own machine **[CONFIRM]: where it is hosted** |
-| LibreTranslate (in-project translation server) | The English customer-screen texts only (staff-written, no customer data), when a translation admin clicks Pre-translate | `LIBRETRANSLATE_URL`, by default `http://127.0.0.1:5000` on the same machine | None if kept local. If the address is changed to another host, that host receives the texts **[CONFIRM]** |
+| Google Cloud Translation v2 | English customer-screen texts only (staff-written, no customer data), when a translation admin clicks Pre-translate | `GOOGLE_TRANSLATE_API_KEY` is environment-only; the app makes the request over HTTPS using stdlib `urllib` | Google receives the selected staff-written strings. **[COUNSEL]: confirm applicable terms and processing region** |
 | Staff identity provider (OIDC) | Staff sign-in only, no customer data | Staff pages | **[CONFIRM]: which provider** |
-| Eva data API (our own process, API prompts 4+) | The chat's database calls once `DATA_ACCESS=api`: the same redacted text and ticket details the app already stores, over HTTP on a private network. Customer IP and browser are written to it but never returned to the chat; staff-only fields stay in the database. Idempotency records hold hashes, ids and counts only. | Only when `DATA_ACCESS=api` | Our own infrastructure: no new recipient, but the API host holds the database credentials the app no longer needs |
+| Eva data API (our own process, API prompts 2-6) | When `DATA_ACCESS=api`, the app's chat and staff-portal database calls travel over HTTP to the API host. The API stores redacted chat text, ticket details and other records already described above. | Only when `DATA_ACCESS=api` | Our own infrastructure: no new recipient; the API host holds the database credentials. Viewer/translator projections redact protected ticket contact, IP, User-Agent and payload fields in the API response; editors may receive fields allowed by their role, and the UI still applies `staff.contact()` / `staff.sees_contact()`. |
 | Hosting provider for the app and its database | Everything in the database | Always | **[CONFIRM]: provider, region, backups.** On PostgreSQL: Cloud SQL region and edition, once prompt 10 decides them |
 
 ## Retention
 
 | Data | Today | Decision |
 |---|---|---|
-| Conversations and everything tied to them | Deleted after `RETENTION_DAYS` (default 90) by `db.purge_older_than`, run at app start | **[COUNSEL]: retention period per class** |
+| Conversations and everything tied to them | Deleted after `RETENTION_DAYS` (default 90) by `db.purge_older_than`. In direct mode it runs at app start; in API mode it runs at API startup and daily. Staff-triggered API purges are idempotency-keyed and audited. | **[COUNSEL]: retention period per class** |
 | Usage log, tool audit, erasure log | Kept indefinitely, no text | **[COUNSEL]** |
 | Lessons, knowledge content | Kept indefinitely (needed to rebuild old chats exactly) | **[COUNSEL]** |
 | Backups | `python ops.py backup` (nightly, cron) writes `backups/eva-YYYY-MM-DD.db` and deletes dated files older than `BACKUP_RETENTION_DAYS` (default 30). An erased or purged chat therefore survives in backups for at most that many days, then ages out. The off-host copy follows the same retention (README "Operations") | Decided 2026-12-06: 30 days, daily only, off-host encrypted in the EU with the same expiry. **[COUNSEL]: confirm; [CONFIRM]: the off-host provider** |

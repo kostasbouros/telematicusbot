@@ -5194,7 +5194,8 @@ paths:
       tags:
         - "ops"
       summary: "health_report"
-      description: "Postgres numbers; on SQLite the db function result as is. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      description: "Deferred design target; not implemented by the current service. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-implementation-status: "deferred"
       x-db-functions:
         - "health_report"
       x-min-role: "admin"

@@ -1,8 +1,9 @@
 # Eva data API: design (API prompt 1)
 
 Status: **implementation in progress** (prompts 2-6 are wired; cutover is not complete). Companion files: `docs/api/INVENTORY.md` (facts),
-`docs/api/openapi.yaml` (the contract, generated from the route table below, 112 operations (110 `/v1` plus `/healthz`, `/readyz`), validated: no duplicate
-operationId, every `$ref` resolves). Every section gives the choice, the reason and the rejected alternative.
+`docs/api/openapi.yaml` (the design contract, 112 operations: 110 `/v1` entries including one deferred route, plus
+`/healthz` and `/readyz`; the live `openapi.json` has 111 implemented operations: 109 `/v1` plus the two probes).
+Every section gives the choice, the reason and the rejected alternative.
 
 ## 0. Decisions in force
 
@@ -12,7 +13,7 @@ proceed with my recommendations on three open points, so they are decisions here
 
 | # | decision | consequence |
 |---|---|---|
-| D10 | **Provider API keys are environment-only.** `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, and `GOOGLE_TRANSLATE_API_KEY` are not database-managed. | **Changes a CLAUDE.md rule** ("Secrets in .env ... or set by an admin on Admin > Settings"). Prompt 5 makes these settings `lock=RESTART` in `app_settings.SETTINGS` and updates CLAUDE.md. `GET /v1/settings/overrides` never returns secrets to the chat scope. |
+| D10 | **Provider API keys are environment-only.** `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, and `GOOGLE_TRANSLATE_API_KEY` are not database-managed. | Replaces the former UI-managed key policy. Prompt 5 locks these settings to restart-time environment configuration. `GET /v1/settings/overrides` never returns secrets to the chat scope. |
 | D11 | **A chat can only reach conversations it can prove it holds.** Chat-scope requests carry `X-Eva-Proofs` (the resume hashes of this browser session's chats and the device hash). | One **additive** `db` function, `conversation_access(conversation_id, proofs)`, is added in prompt 4 with its golden case. Existing `db.*` signatures do not change. Section 3.3. |
 | D12 | **Chat-scope reads return projections**, not `SELECT *` rows. | Section 3.4. Withheld keys are present with `null`, so `store` keeps `db`'s key set. |
 
@@ -25,7 +26,10 @@ Conventions: plural kebab-case nouns; actions that are not CRUD are nouns too (`
 `/v1` prefix; JSON only; sync handlers (the `db` layer blocks), so FastAPI runs them in its thread pool.
 A secret (resume hash, device hash, contact, rate-limit key that holds an email) never goes in a path or query: it goes in a header or a POST body.
 "proof" = needs `X-Eva-Proofs` (3.3). "viewer-redacted" = contact, IP and User-Agent fields are `null` for role viewer (3.2).
-Every one of the 131 `db` functions is either on a route or in the INTERNAL table; `tests/test_api_coverage.py` (prompt 2) enforces it.
+Every public `db` function is routed, listed in the INTERNAL table, or recorded as `KNOWN_DEBT` in
+`tests/test_api_coverage.py` (currently only `health_report`). The test enforces that accounting.
+`health_report` is an intended design-brief endpoint, not implemented in the service; the design YAML keeps it as a
+deferred operation, while the live OpenAPI JSON excludes it.
 
 Rejected: one route per db function (`/v1/db/list_tickets`): it would be RPC over HTTP and leak function names. Rejected: GraphQL: one
 transaction per call and fixed row shapes do not need it.
@@ -137,7 +141,7 @@ transaction per call and fixed row shapes do not need it.
 | 103 | `PATCH /v1/ui-translations/{id}` | admin:write | translator | `set_ui_translation_status` | 204 |  | Approved is final (trigger): 409. |
 | 104 | `PUT /v1/staff-sessions/current` | admin:read | viewer | `staff_seen` | 200 |  | Actor from header. Records activity; when idle, forgets the user and returns active:false. |
 | 105 | `GET /v1/staff-sessions/current` | admin:read | viewer | `staff_idle` | 200 |  |  |
-| 106 | `GET /v1/ops/health` | admin:read | admin | `health_report` | 200 |  | Postgres numbers; on SQLite the db function result as is. |
+| 106 | `GET /v1/ops/health` | admin:read | admin | `health_report` | 200 |  | Deferred: design target only; absent from the service and live OpenAPI JSON. |
 | 107 | `GET /v1/eval-runs` | admin:read | viewer | `list_eval_runs` | 200 |  | Cursor pagination, maximum 200 per page and 1,000 rows deep. |
 | 108 | `GET /v1/eval-results/{key}` | admin:read | viewer | `get_eval_result` | 200 |  | Returns null when the cache key is absent. |
 | 109 | `GET /v1/erasures` | admin:write | editor | `list_erasures` | 200 |  | Capped at 200; contains erasure metadata only. |
@@ -324,7 +328,7 @@ Tests (prompt 2) force `IntegrityError`, `OperationalError` and a body with a pa
 - **Table** (migration 30, both backends; additive): `api_idempotency (scope TEXT, idem_key TEXT, request_hash TEXT, status_code INTEGER NULL, response_json TEXT NULL, created_at TEXT)`, primary key `(scope, idem_key)`. `scope` = token scope + route template, so a key cannot collide across routes.
   `request_hash` = SHA-256 of the canonical JSON body (sorted keys, no whitespace) plus the path parameters. `response_json` holds only ids and counts (every keyed route returns ids/counts/booleans): **no message text, no PII is ever stored**; the request body is never stored.
 - **Flow:** `idempotency_begin` inserts the row (status NULL) or returns the existing one. New: run the `db` function, then `idempotency_finish` stores status and response. Existing and finished with the same hash: return the stored response with `Idempotent-Replayed: true`. Same key, different hash: `422 idempotency_key_mismatch`. Existing and unfinished: `409 idempotency_in_progress` (an unfinished row older than 5 minutes is treated as abandoned and replaced).
-- **Retention:** 24 hours, pruned by `idempotency_purge` in the API's daily job (same job as the retention purge). Keys are 8 to 128 characters of `[A-Za-z0-9_-]`.
+- **Retention target:** 24 hours, pruned by `idempotency_purge` in the API's daily job (same job as the retention purge). **Implementation gap:** the current daily task does not call `idempotency_purge`; completed records therefore have no automatic expiry yet. Keys are 8 to 128 characters of `[A-Za-z0-9_-]`.
 - **Known gap:** the `db` write and `idempotency_finish` are two transactions. A crash between them leaves the key unfinished while the write exists. After 5 minutes a retry would write again. This is rare, bounded, and the same class of gap as today (a crash after the write); it is risk 1 in section 10. Closing it fully means putting the record inside each write transaction, i.e. changing `db.*` bodies, which the rules forbid.
 - **DDL, SQLite** (append to `db.MIGRATIONS` as number 30; never edit an old one):
   ```sql
@@ -418,7 +422,7 @@ Connect 2 s, read 10 s (30 s for `exports` and `erasures`), pooled keep-alive, o
 - **Request id:** `X-Request-Id` is accepted if it matches `^[A-Za-z0-9_-]{8,64}$`, else a new UUID4 hex is made; it is echoed on every response and in every problem body, and `store` sends the Streamlit session's own id so the two logs join.
 - **Log line per request** (one JSON line, stdlib `logging`): `ts, request_id, method, route_template, status, duration_ms, scope, role, actor_hash (first 12 hex of SHA-256 of the email), db_calls, retry (bool), replayed (bool)`. **Never** the URL with query, headers, bodies, tokens, proofs, hashes, emails, keys. The route template (`/v1/conversations/{id}`) is logged, not the path. Start-up and error logs name exception classes only (`dbcore` already strips engine text).
 - **Metrics names** (stdlib counters, rendered as text at `GET /v1/ops/metrics`, admin scope; no third-party library): `eva_api_requests_total{route,status,scope}`, `eva_api_request_seconds{route}` (p50/p95/p99 window), `eva_api_db_calls_total{function}`, `eva_api_db_seconds{function}`, `eva_api_rate_limited_total{class}`, `eva_api_idempotent_replays_total`, `eva_api_db_errors_total{kind}`. Labels are route templates and function names only.
-- **Health:** `GET /healthz` is unauthenticated, always `200 {"status":"ok"}` while the process answers. `GET /readyz` is unauthenticated, `200 {"status":"ready"}` when the database answers `schema_version()` and the schema is not older than the code, else `503 {"status":"not_ready"}`; neither prints a version, host, path or error. `GET /v1/ops/health` (admin) returns `health_report()`.
+- **Health:** `GET /healthz` is unauthenticated, always `200 {"status":"ok"}` while the process answers. `GET /readyz` is unauthenticated, `200 {"status":"ready"}` when the database answers `schema_version()` and the schema is not older than the code, else `503 {"status":"not_ready"}`; neither prints a version, host, path or error. The admin `GET /v1/ops/health` from the design brief is deferred: `health_report()` remains the only API coverage debt and is not exposed by the service or live OpenAPI JSON.
 - **`/docs`, `/redoc`:** never served (implemented in prompt 2: the contract is the file). `/openapi.json` needs the admin token. CORS is off (no browser calls the API).
 
 ## 8. Deployment (D8)
@@ -432,7 +436,7 @@ Connect 2 s, read 10 s (30 s for `exports` and `erasures`), pooled keep-alive, o
 | provider keys | none | `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, ... (D10: env-only) |
 | in-process state | settings cache (own `app_settings.refresh()`), DB pool, rate-limit buckets, idempotency job | breakers, model slots, `app_settings` cache (reads `settings/overrides`) |
 
-- **Config fingerprint:** at start the API computes SHA-256 over the *locked* settings that `db.py` reads (not their values in any log), and exposes it at `GET /v1/ops/health` as `config_fingerprint`; the app computes the same and, at cutover (prompt 8), refuses to start on a mismatch. This addresses "db reads `config.*` at call time" (INVENTORY 3.3).
+- **Config fingerprint (planned):** a future health-report route could expose a SHA-256 over the *locked* settings that `db.py` reads, never their values. Neither the route nor the fingerprint comparison at app startup is implemented; the service currently has `/healthz` and `/readyz` only.
 - **API-side settings refresh:** the lifespan calls `app_settings.refresh()` at start and a background task re-polls `settings_version()` every 5 seconds (not per request), so an admin change of `LESSON_MAX_ACTIVE` or `STAFF_IDLE_MINUTES` reaches the process that enforces it. `_clear_clients()` (imports `chatbot`, `providers`) is not run in the API: prompt 2 gives `refresh()` a hook argument so the API passes none.
 - **Start-up order:** database up -> API starts: `init_db()` (migrations; Postgres under advisory lock `K_MIGRATE`) -> `ensure_default_content()` / `ensure_ui_strings()` (advisory lock `K_SEED`) -> `app_settings.refresh()` -> retention purge once, then daily -> `/readyz` turns 200 -> app starts. If the API is down the chat shows its normal outage message (the path it already has for a database outage).
 - **SQLite rule:** exactly one API process, `--workers 1` (the single-writer rule and the "one instance" note in the Dockerfile stay true, now for the API). **Postgres:** `workers = 2` by default; each worker has its own pool of `DB_POOL_MAX` (10), so connections are `workers x DB_POOL_MAX` (20) and must stay below `max_connections` minus a reserve. The thread pool is capped to `DB_POOL_MAX` per worker (`anyio` limiter) so a burst queues in the API instead of starving the pool.
@@ -469,23 +473,24 @@ Connect 2 s, read 10 s (30 s for `exports` and `erasures`), pooled keep-alive, o
 
 ### 9.4 Definition of done for cutover (prompt 8)
 
-`grep -rE "^(import|from) (db|dbcore)\b" app.py chatbot.py pages staff.py ...` returns nothing; `KNOWN_DEBT` empty; both backends green; `tests/test_api_coverage.py` green with the INTERNAL list as in this document; the Streamlit process boots with no database variable and refuses to boot with one; `docs/api/PERF.md` shows per-turn latency inside the budget you agree before prompt 4; the committed `docs/api/openapi.json` equals the running service; a fresh install, an upgrade from the current SQLite file, a switch to Postgres on the API only, and a rollback have been rehearsed.
+`grep -rE "^(import|from) (db|dbcore)\b" app.py chatbot.py pages staff.py ...` returns nothing; `KNOWN_DEBT` empty; both backends green; `tests/test_api_coverage.py` green with the INTERNAL list as in this document; the Streamlit process boots with no database variable and refuses to boot with one; per-turn latency stays within the 150 ms p95 budget in `docs/api/PERF.md` under the production topology; the committed `docs/api/openapi.json` equals the running service; a fresh install, an upgrade from the current SQLite file, a switch to Postgres on the API only, and a rollback have been rehearsed.
 
 ## 10. Risks and open questions, ranked
 
 1. **Idempotency crash window** (section 5): a crash between the write and `idempotency_finish` can allow a duplicate after 5 minutes. Bounded; closing it needs `db` changes. Decision for you: accept, or allow additive `db` variants that record the key inside the write transaction for the eight keyed routes.
 2. **One Streamlit process holds both tokens** (3.1): a compromised app process reaches admin. Recommended after cutover: run the staff portal as its own process with only the admin token (needs the portal entry point separated from `app.py`'s multipage layout).
-3. **HTTP latency per turn.** About 31 calls (11-13 after the TTL cache) each add a round trip to roughly 4 ms of database time; unmeasured until prompt 4. You need to set the per-turn budget before prompt 4.
-4. **Config divergence** between app and API (locked settings, allowlists): handled by the fingerprint check, but a wrong `.env` on the API silently changes the two-person rule until cutover is checked.
+3. **HTTP latency per turn.** The in-process SQLite measurement adds 78.6 ms p95 per turn; the same-region estimate including network is about 95 ms p95, within the 150 ms budget. PostgreSQL, separate processes and concurrent customers remain unmeasured (see `docs/api/PERF.md`).
+4. **Config divergence** between app and API (locked settings, allowlists): the planned fingerprint check is not implemented; a wrong `.env` on the API can silently change the two-person rule.
 5. **Old chats without a resume hash** are unreachable from the chat scope unless device-linked (3.3.5). Confirm that is acceptable.
-6. **D10 changes an existing rule** (UI-managed provider keys). Prompt 5 requires explicit go-ahead before CLAUDE.md and the settings registry change.
+6. **Provider key storage policy:** D10 replaces the former UI-managed policy with environment-only keys; putting provider keys back in database settings would violate the current security decision.
 7. **Cursor lists are bounded at 1000 rows deep** and windows at 93 days because `db` has no `before_id`/paging arguments; a future need for deeper paging means a `db` change.
 8. **`ValueError` -> 409 depends on message text** for `tickets_full`, lesson and approval codes. If a `db` message is reworded the code falls back to `business_rule_refused`; a test pins each text.
 9. **Body size:** 8 MiB message bodies (images, thinking blocks) occupy a worker thread; the API limits concurrent large bodies by the thread cap.
 10. **Server-side viewer redaction duplicates `staff.contact`**: two places to keep in step; a test compares the field lists.
 11. **Routes left out of v1:** `list_tool_calls` has no runtime portal caller and remains INTERNAL. `list_erasures` is available only to editors; eval-run reads are admin:read.
+12. **Idempotency cleanup is not wired:** the API's current daily task does not call `idempotency_purge`, so completed records have no automatic 24-hour purge.
 
-Open questions for you: (a) accept or change risk 1; (b) split the portal process (risk 2) in this project or later; (c) the per-turn latency budget before prompt 4; (d) 10-second TTL for UI text, ok? (e) retention purge moves from `app.py` start-up to an API job: ok?
+Open questions: accept or change risk 1 and decide whether to split the portal process (risk 2). The 150 ms p95 per-turn budget is documented in `docs/api/PERF.md`. The API owns automatic retention at startup and daily; this moved from the Streamlit process in API mode.
 
 ## 11. Changes made while building prompt 4 (slice 1), 2026-12-12
 
@@ -518,4 +523,5 @@ Open questions for you: (a) accept or change risk 1; (b) split the portal proces
 - Audit and analytics time windows reject invalid/reversed ranges and spans over 93 calendar days. Unbounded windowed collections and queue lists use cursors, page sizes are at most 200, and cursor traversal is capped at 1,000 rows.
 - Erasure and retention-purge POSTs require `Idempotency-Key`. Erasure writes the existing durable `erasure_log`; retention purges are audited in the API's structured access log with the action, hashed actor, status and count (not a new database ledger). Both responses contain counts only.
 - Staff-session routes carry the database function's `idle_minutes` argument as a bounded `idle-minutes` query parameter; the staff UI supplies the configured value.
-- No dependencies or database migrations were added. `KNOWN_DEBT` contains only `health_report`, which is outside prompt 6; `list_tool_calls` remains INTERNAL.
+- The API's daily task runs the conversation and rate-bucket retention purge, but does not yet invoke `idempotency_purge`; see risk 12.
+- No dependencies or database migrations were added. `KNOWN_DEBT` contains only `health_report`; `list_tool_calls` remains INTERNAL.

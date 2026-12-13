@@ -2,11 +2,13 @@
 
 A customer-support chatbot built on the architecture in Anthropic's "Customer support agent" guide, plus
 streaming. Claude by default, with optional Gemini and local Ollama models, routed per message by cost.
-Python 3.11+, Streamlit, the Anthropic SDK (plus `google-genai` and `ollama`), and SQLite (stdlib) for persistence.
+Python 3.11+, Streamlit, the Anthropic SDK (plus `google-genai` and `ollama`), SQLite by default, and optional PostgreSQL
+or the separate Eva data API for deployments that keep database access off the Streamlit host.
 
 ## Setup
 1. Get API access in the Claude Console: `ant auth login` (browser sign-in), or create an API key and
-   put it in `.env` as `ANTHROPIC_API_KEY`. A Claude subscription does not pay for the app's API calls.
+   put it in `.env` as `ANTHROPIC_API_KEY`. Provider keys are environment-only; the Settings page shows them as locked.
+   A Claude subscription does not pay for the app's API calls.
 2. Create the environment:
    ```
    py -m venv .venv            # Windows; python3 -m venv .venv elsewhere
@@ -14,9 +16,9 @@ Python 3.11+, Streamlit, the Anthropic SDK (plus `google-genai` and `ollama`), a
    pip install -r requirements.txt
    copy .env.example .env      # cp on macOS/Linux; then paste your key yourself
    ```
-   Dependencies (`requirements.txt`, minimums): streamlit, anthropic, python-dotenv, google-genai, ollama, pypdf,
-   python-docx, Authlib (OIDC staff sign-in), pillow (customer image checks, C08), and pytest. `.env.example` lists most settings but not all; the
-   admin **Settings** tab and the configuration reference below cover every one.
+   Dependencies (`requirements.txt`, minimums) include Streamlit, Anthropic, Google GenAI, Ollama, FastAPI,
+   httpx/Uvicorn/Pydantic for the data API, psycopg for PostgreSQL, Authlib, Pillow, PDF/Word readers, and pytest.
+   `.env.example` lists most settings but not all; the admin **Settings** tab and the configuration reference below cover every one.
 
 ## Run
 ```
@@ -266,7 +268,7 @@ seeded as approved). A key added to `i18n.TEXT["en"]` registers itself on the ne
 - **New language:** add its code (`de`), its own name (`Deutsch`) and its English name (`German`). It starts off.
   Switching it on adds it to the customer's language picker, and **Eva replies in it** ("Always reply in German
   only…"). First add the language's words to the *Safety keywords* content item: no evals cover it.
-- **Pre-translate (Google Cloud Translation):** set `GOOGLE_TRANSLATE_API_KEY` (in `.env` or Admin > Settings) to a
+- **Pre-translate (Google Cloud Translation):** set the environment-only `GOOGLE_TRANSLATE_API_KEY` to a
   key from a Google Cloud project with the Cloud Translation API enabled (Basic/v2; the first 500,000 characters a
   month are free). Without a key the button is hidden. A translation admin can machine-translate the missing or
   outdated lines in the current filter. The results are saved as *under review*, never approved, and lines that lost a
@@ -297,9 +299,9 @@ Locked (shown with a lock and the reason, never changeable here): `STAFF_ADMINS`
 `REDACT_STORED`, `REPEAT_CONTACT_USE_IP` (safeguards), and `DB_PATH`, `MAX_CONCURRENT_MODEL_CALLS`, `EVAL_*`
 (read once at startup).
 
-API keys (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`) set here are stored **in the database** (current value only,
-overwritten in place), so database backups contain them: protect backups like `.env`. The live apply is per
-process; run a single Streamlit process, or restart the others after a change.
+Provider API keys (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_TRANSLATE_API_KEY`) are environment-only and
+locked in Settings; change them in the process environment and restart that process. Database-managed settings
+and their history remain in the database; never paste provider keys into the Settings page.
 
 The Content tab has inner tabs: Content, Categories, Expiry queue, Unverified and Never verified.
 
@@ -478,70 +480,71 @@ Recommendations only (not built, need approval): Litestream for a recovery point
 reverse proxy with WebSocket upgrade and long read timeouts in front of Streamlit; an FTS5 keyword-answer tier when
 no model is available.
 
-## Data API (eva_api and store/, API prompts 2-3)
+## Data API (`eva_api/` and `store/`, API prompts 2-6)
 
-A separate process that will become the only holder of the database (docs/api/DESIGN.md). Today it serves `/healthz`, `/readyz`
-and `GET /v1/settings/version`. The chat and the portal still use `db.py` directly: `store/` (below) is ready for them, and
-each later prompt moves one domain over.
+The optional FastAPI service owns database access when `DATA_ACCESS=api`. `store/` keeps the public `db.*` function
+signatures for the app and staff portal; routed calls go over HTTP to `eva_api/`, which calls `db.py`/`dbcore/`.
+The default remains `DATA_ACCESS=direct`. The API implements the chat, content, lesson, translation, settings and
+staff-portal routes; `health_report` is the only coverage-debt function, so the planned admin
+`GET /v1/ops/health` is not exposed yet. `list_tool_calls` remains internal.
 
+### Local two-process run
+
+Create separate chat and admin service tokens with `python -m eva_api.mint_token` (run it twice). The raw token is
+shown once: place it in the app process secret store as `EVA_API_TOKEN` or `EVA_API_ADMIN_TOKEN`; configure its
+SHA-256 in the API's `EVA_API_CHAT_TOKEN_SHA256` or `EVA_API_ADMIN_TOKEN_SHA256` setting. Do not copy raw tokens
+into source, logs, shell history, or tickets. The API also needs the database connection (`DB_PATH` or
+`DATABASE_URL`) and its own locked `STAFF_*` configuration.
+
+Start the API first:
 ```bash
-# 1. Make two service tokens. Put each token in the caller's environment, each hash in the API's.
-python -m eva_api.mint_token          # token: <shown once>   sha256: <put this in the API env>
-# API env: EVA_API_CHAT_TOKEN_SHA256, EVA_API_ADMIN_TOKEN_SHA256 (optional *_NEXT for rotation),
-#          the database variables (DB_PATH or DATABASE_URL) and STAFF_EDITORS / STAFF_VIEWERS / STAFF_TRANSLATORS / STAFF_ADMINS.
-
-# 2. Start it (SQLite: exactly one worker; PostgreSQL: --workers 2 is fine)
-python -m uvicorn eva_api.app:create_app --factory --host 127.0.0.1 --port 8000
-
-# 3. Try it
-curl http://127.0.0.1:8000/healthz                                   # {"status":"ok"}
-curl http://127.0.0.1:8000/readyz                                    # {"status":"ready"} or 503 {"status":"not_ready"}
-curl -H "Authorization: Bearer $EVA_API_TOKEN" http://127.0.0.1:8000/v1/settings/version   # {"version":0}
-curl -H "Authorization: Bearer $EVA_API_ADMIN_TOKEN" -H "X-Eva-Actor: ana@example.com" http://127.0.0.1:8000/openapi.json
+# API process: keep the database variables and token hashes on this host.
+python -m uvicorn eva_api.app:create_app --factory --host 127.0.0.1 --port 8000 --workers 1
 ```
 
-- **`store/`** is the client the app will call instead of `db` (`import store as db`). `DATA_ACCESS=direct` (default) is `db` itself;
-  `DATA_ACCESS=api` sends the routed functions over HTTP (today only `settings_version`) with the same signature, return value and
-  exceptions, and still calls `db` for the rest (listed in `KNOWN_DEBT` in `tests/test_api_coverage.py`). Timeouts: connect 2 s, read 10 s.
-  A GET and a write with an Idempotency-Key are retried once; any other write never is. A lost connection is
-  `db.OperationalError` with the usual "may not have been saved" text, so the existing failure path applies.
-  `tests/test_no_db_outside_api.py` lists the modules that still import `db` (`KNOWN_DEBT`; it may only shrink).
-  ```bash
-  # App env (the API's own env is above). EVA_API_URL must be https unless it is loopback; EVA_API_TOKEN is the chat token.
-  DATA_ACCESS=api EVA_API_URL=http://127.0.0.1:8000 EVA_API_TOKEN=<the token minted above> python -c "import store; print(store.settings_version())"
-  ```
-- **Chat routes** (API prompt 4, slice 1; chat token only; the chat names its chats with `X-Eva-Proofs`, the SHA-256 of its resume or device token, up to 50, and anything else is `404`):
-  `POST /v1/conversations` (201, Location), `GET|PATCH|DELETE /v1/conversations/{id}` (PATCH takes exactly one of `language`, `handoff_reason`, `outcome`),
-  `GET|POST /v1/conversations/{id}/messages` (append-only: PUT, PATCH and DELETE are 405), `GET|POST /v1/conversations/{id}/tickets`,
-  `GET /v1/tickets/{id}/request-number`. Every creating POST needs `Idempotency-Key` (8-128 of `A-Za-z0-9_-`): a repeat returns the first answer with
-  `Idempotent-Replayed: true`, the same key with another body is 422, a request still running is 409. `store/` makes the key itself.
-  ```bash
-  H="Authorization: Bearer $EVA_API_TOKEN"; P="X-Eva-Proofs: $(printf %s "$CHAT_TOKEN" | sha256sum | cut -d' ' -f1)"
-  curl -X POST -H "$H" -H "Idempotency-Key: $(uuidgen | tr -d -)" -H 'Content-Type: application/json' -d '{"title":"hello","resume_hash":"<sha256>"}' http://127.0.0.1:8000/v1/conversations
-  curl -H "$H" -H "$P" http://127.0.0.1:8000/v1/conversations/1/messages
-  ```
-- **Chat routes, slice 2** (same token and proofs): `GET /v1/conversations?ids=1,2` (the sidebar: only chats the proofs open), `POST /v1/resume-lookups` (a POST so the hash is
-  never in a URL), `GET|PUT|DELETE /v1/device-conversations` (the device hash goes in the `X-Eva-Device-Hash` header, never a URL), `GET /v1/conversations/{id}/spend|latest-staff-message|takeover`
-  (takeover answers `"staff"` or null: never who), `POST /v1/conversations/{id}/tool-calls`, `PUT /v1/conversations/{id}/rating`, `PUT /v1/messages/{id}/feedback`,
-  `POST /v1/usage-records` (at most 50 rows, append-only), `GET /v1/spend?start=&end=`, `POST /v1/rate-limit-checks` (spends a token: never retried; staff `login:` buckets refused),
-  `POST /v1/budget-alerts`, and the reads a new chat freezes: `GET /v1/content/current|snapshot|revisions?ids=`, `GET /v1/lessons`, `GET /v1/lesson-texts?ids=`.
-  ```bash
-  curl -X POST -H "$H" -H 'Content-Type: application/json' -d '{"resume_hash":"<sha256>","active_within_minutes":60}' http://127.0.0.1:8000/v1/resume-lookups
-  curl -H "$H" -H "X-Eva-Device-Hash: <sha256>" http://127.0.0.1:8000/v1/device-conversations
-  curl -H "$H" -H "$P" http://127.0.0.1:8000/v1/conversations/1/takeover
-  ```
-  With `DATA_ACCESS=api` the app no longer runs `init_db`, the first-run defaults or the retention purge: the API does, at start-up (and the purge daily).
-  Per-turn cost over HTTP: `python tools/perf/api_overhead.py` (results in `docs/api/PERF.md`).
-- **Settings are database-managed.** The API's rate limits, poll interval and token hashes (`EVA_API_*`) and `store/`'s timeouts (`STORE_*_TIMEOUT_S`)
-  are Admin > Settings > Data API values; the API re-reads them every `EVA_API_SETTINGS_POLL_SECONDS` (5 s default), no restart. Only how a process reaches its
-  data stays in the environment: `DATABASE_URL` / `DB_PATH` for the API, `DATA_ACCESS`, `EVA_API_URL`, `EVA_API_TOKEN` for the app.
-- Run the whole test suite over HTTP: `EVA_TEST_DATA_ACCESS=api pytest -q` (the routed chat calls go test client -> eva_api -> db).
-- Errors are `application/problem+json` with a stable `code` and the `request_id` (also the `X-Request-Id` header, which you may send).
-- Admin routes take `X-Eva-Actor`; the role comes from the API's own `STAFF_*` lists. The chat token may not send an actor.
-- `/docs` is never served. The contract is `docs/api/openapi.yaml` (design) and `docs/api/openapi.json` (the running service):
-  `python -m eva_api.export_openapi > docs/api/openapi.json`; a test fails if the committed file differs.
-- Logs are one JSON line per request (route template, status, duration, scope, role, counts): never URLs, headers or bodies.
-- API limits (per token): `EVA_API_RATE_CHAT_READ="per_minute,burst"`, `..._CHAT_WRITE`, `..._ADMIN_READ`, `..._ADMIN_WRITE`, `..._DESTRUCTIVE`.
+In the app host's untracked `.env` or secret manager, set:
+```dotenv
+DATA_ACCESS=api
+EVA_API_URL=http://127.0.0.1:8000
+EVA_API_TOKEN=<chat-token>
+EVA_API_ADMIN_TOKEN=<admin-token>
+```
+Then start Streamlit:
+```bash
+streamlit run app.py
+```
+
+SQLite requires one API worker. PostgreSQL can use multiple workers within the pool/connection limits documented in
+[docs/api/DESIGN.md](docs/api/DESIGN.md#8-deployment-d8). In API mode the Streamlit process does not initialize the
+database, seed defaults or run retention purges; the API does those at startup and performs the purge daily. Keep
+database credentials on the API host. `ops.py` backup, migration and restore commands run where the DB credentials
+and PostgreSQL client tools are available. Known operational gap: the API's daily task does not yet invoke
+`idempotency_purge`, so completed idempotency records do not expire automatically (see
+[docs/api/DESIGN.md](docs/api/DESIGN.md#10-risks-and-open-questions-ranked), risk 12).
+
+### Routes and security
+
+- **Chat:** conversations, append-only messages, tickets, ratings, feedback, device links, usage, rate limits, spend,
+  takeover state, and the published content/lesson reads needed to rebuild a chat. Chat requests prove access with
+  `X-Eva-Proofs`; hashes are never put in URLs. Creating writes that require idempotency use `Idempotency-Key`.
+- **Staff portal:** takeover pickup/reply/handback; feedback and grounding queues; reviews and scores; audit and
+  analytics; eval-run reads; budget-alert reads; exports, erasures and retention purges; staff activity and rate-bucket
+  resets. Audit/analytics date ranges are validated and capped at 93 calendar days. Cursor lists allow at most 200
+  rows per page and 1,000 rows of traversal.
+- **Privacy:** the API applies viewer/translator redaction before returning fields; the UI still uses
+  `staff.contact()` / `staff.sees_contact()` for its existing placeholder. Erasure and retention-purge requests require
+  `Idempotency-Key`; erasure keeps the existing `erasure_log`, and purge audit events contain metadata only. Export
+  and erasure are editor-only. Rate-bucket reset accepts `login:` keys only.
+- **Auth and logs:** the API checks the actor against its own staff allowlists; `X-Eva-Role` is only a claim. Errors
+  use `application/problem+json`. One structured log line records the route template, status, duration, scope, role,
+  hashed actor and counts; URLs, headers, bodies, tokens, emails and row values are excluded.
+
+Health/readiness probes are `GET /healthz` and `GET /readyz`. `/docs` and `/redoc` are disabled. The live contract is
+[`docs/api/openapi.json`](docs/api/openapi.json), exported with
+`python -m eva_api.export_openapi > docs/api/openapi.json`; `docs/api/openapi.yaml` describes the design. Run
+`EVA_TEST_DATA_ACCESS=api pytest -q` to replay the contract through HTTP, or `bash tools/test_all.sh` for both database
+backends. The standard test runner includes conditional skips for backend-specific cases and the optional 1M-message
+rehearsal.
 
 ## Test
 ```
@@ -610,12 +613,13 @@ add a new `_render_vN` to `prompts._RENDERERS` and bump `SEED_RENDERER_VERSION`.
 chats are rebuilt with the version they started on, so they stay byte-identical.
 
 ## Configuration reference
-Defaults from `config.py`; all can be set in `.env`, and most on Admin > Settings. 🔒 = locked (env only).
+Defaults come from `config.py`. Most app settings can be initialized in `.env` and changed in Admin > Settings;
+🔒 = locked and environment-only.
 
 | Group | Settings (default) |
 |---|---|
 | Models | `MODEL` (claude-sonnet-5-5), `FAST_MODEL` (claude-haiku-5-5), `MAX_TOKENS` (2048), `MAX_TOKENS_TIER1/2` (1024/2048), `EFFORT` (empty), `EFFORT_TIER1/2` (low/medium), `SCREEN_INPUTS` (true), `EXPECTED_OUTPUT_TOKENS` (500) |
-| Keys | `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` (secrets; can be stored via Settings) |
+| Keys | `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` (environment-only secrets; locked in Settings) |
 | Gemini | `GEMINI_PAID_TIER_CONFIRMED` (false), `GEMINI_MODEL`, `GEMINI_PRICE_IN/OUT` (0.30/2.50), `GEMINI_TIER` (2), optional `GEMINI_LONG_ABOVE`, `GEMINI_PRICE_IN_LONG`, `GEMINI_PRICE_OUT_LONG` (all three or none) |
 | Ollama | `OLLAMA_HOST` (off), `OLLAMA_MODEL` (qwen3:8b), `OLLAMA_NUM_CTX` (32768), `OLLAMA_TIER` (1) |
 | Conversation | `MAX_TOOL_ROUNDS` (5), `LOOP_GUARD_REPEATS` (1), `MAX_HISTORY` (100), `MAX_INPUT_CHARS` (2000), `COMPETITORS` (empty), `MAX_TICKETS_PER_CONVERSATION` (3), `IMAGE_UPLOADS` (false), `IMAGE_TYPES` (png,jpeg), `IMAGE_MAX_BYTES` (2000000) |
@@ -629,7 +633,8 @@ Defaults from `config.py`; all can be set in `.env`, and most on Admin > Setting
 | Operations | `BACKUP_RETENTION_DAYS` (30), `HEALTH_MIN_FREE_MB` (500), `HEALTH_STALE_HOURS` (24), `BACKUP_MAX_AGE_HOURS` (36, PostgreSQL) |
 | PostgreSQL | `DATABASE_URL`, `DATABASE_MIGRATOR_URL`, `DATABASE_BACKUP_URL`, `DATABASE_ADMIN_URL` (secrets, 🔒), `ENVIRONMENT` (local; `production` requires TLS verify-full) 🔒, `PG_TOOLS_PREFIX`, `PG_TOOLS_HOST` 🔒, `DB_POOL_MAX` (10), `DB_STATEMENT_TIMEOUT_MS` (15000), `DB_LOCK_TIMEOUT_MS` (3000), `DB_SSLMODE`, `DB_SSLROOTCERT` 🔒 |
 | Staff | `STAFF_AUTH` (oidc) 🔒, `STAFF_ADMINS/EDITORS/VIEWERS/TRANSLATORS/TRANSLATION_ADMINS` 🔒, `STAFF_PASSWORD_HASHES` 🔒, `STAFF_IDLE_MINUTES` (30) |
-| Translations | `GOOGLE_TRANSLATE_API_KEY` (secret; empty hides the Pre-translate button) |
+| Data API | `DATA_ACCESS` (direct) 🔒, `EVA_API_URL`, `EVA_API_TOKEN`, `EVA_API_ADMIN_TOKEN` 🔒; API token hashes, rate limits and client timeouts are managed in Admin > Settings when API mode is active |
+| Translations | `GOOGLE_TRANSLATE_API_KEY` (environment-only secret; empty hides the Pre-translate button) |
 | Evals | `EVAL_JUDGE_MODEL` (claude-opus-5-5; must differ from `MODEL` and `FAST_MODEL`), `EVAL_DB_PATH` (data/evals.db), `EVAL_MAX_REPLY_CHARS` (1500), all 🔒 |
 
 Streamlit config (`.streamlit/config.toml`): sidebar navigation off (pages link to each other), static serving on

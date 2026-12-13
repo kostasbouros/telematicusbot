@@ -520,6 +520,18 @@ curl -H "Authorization: Bearer $EVA_API_ADMIN_TOKEN" -H "X-Eva-Actor: ana@exampl
   curl -X POST -H "$H" -H "Idempotency-Key: $(uuidgen | tr -d -)" -H 'Content-Type: application/json' -d '{"title":"hello","resume_hash":"<sha256>"}' http://127.0.0.1:8000/v1/conversations
   curl -H "$H" -H "$P" http://127.0.0.1:8000/v1/conversations/1/messages
   ```
+- **Chat routes, slice 2** (same token and proofs): `GET /v1/conversations?ids=1,2` (the sidebar: only chats the proofs open), `POST /v1/resume-lookups` (a POST so the hash is
+  never in a URL), `GET|PUT|DELETE /v1/device-conversations` (the device hash goes in the `X-Eva-Device-Hash` header, never a URL), `GET /v1/conversations/{id}/spend|latest-staff-message|takeover`
+  (takeover answers `"staff"` or null: never who), `POST /v1/conversations/{id}/tool-calls`, `PUT /v1/conversations/{id}/rating`, `PUT /v1/messages/{id}/feedback`,
+  `POST /v1/usage-records` (at most 50 rows, append-only), `GET /v1/spend?start=&end=`, `POST /v1/rate-limit-checks` (spends a token: never retried; staff `login:` buckets refused),
+  `POST /v1/budget-alerts`, and the reads a new chat freezes: `GET /v1/content/current|snapshot|revisions?ids=`, `GET /v1/lessons`, `GET /v1/lesson-texts?ids=`.
+  ```bash
+  curl -X POST -H "$H" -H 'Content-Type: application/json' -d '{"resume_hash":"<sha256>","active_within_minutes":60}' http://127.0.0.1:8000/v1/resume-lookups
+  curl -H "$H" -H "X-Eva-Device-Hash: <sha256>" http://127.0.0.1:8000/v1/device-conversations
+  curl -H "$H" -H "$P" http://127.0.0.1:8000/v1/conversations/1/takeover
+  ```
+  With `DATA_ACCESS=api` the app no longer runs `init_db`, the first-run defaults or the retention purge: the API does, at start-up (and the purge daily).
+  Per-turn cost over HTTP: `python tools/perf/api_overhead.py` (results in `docs/api/PERF.md`).
 - **Settings are database-managed.** The API's rate limits, poll interval and token hashes (`EVA_API_*`) and `store/`'s timeouts (`STORE_*_TIMEOUT_S`)
   are Admin > Settings > Data API values; the API re-reads them every `EVA_API_SETTINGS_POLL_SECONDS` (5 s default), no restart. Only how a process reaches its
   data stays in the environment: `DATABASE_URL` / `DB_PATH` for the API, `DATA_ACCESS`, `EVA_API_URL`, `EVA_API_TOKEN` for the app.

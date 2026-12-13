@@ -102,10 +102,11 @@ WIDGET_CSS = """
 @st.cache_resource
 def _init_db():
     logs.setup()
-    db.init_db()
-    ensure_default_content()
-    i18n.ensure_default_ui_text()
-    db.purge_older_than(config.RETENTION_DAYS)
+    if config.DATA_ACCESS == "direct":  # with the API, it owns the schema, the first-run defaults and the retention purge
+        db.init_db()
+        ensure_default_content()
+        i18n.ensure_default_ui_text()
+        db.purge_older_than(config.RETENTION_DAYS)
     for warning in routing.retirement_warnings() + limits.unset_budget_warnings():  # staff-facing (admin page too)
         logging.warning(warning)
 

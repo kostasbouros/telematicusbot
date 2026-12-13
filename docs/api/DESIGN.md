@@ -495,3 +495,18 @@ Open questions for you: (a) accept or change risk 1; (b) split the portal proces
 - **Slice 1 is chat scope only.** `get_conversation`, `load_messages`, `list_tickets` also list `admin:read` in section 1; that opens with the portal prompt, with the staff projection and viewer redaction. `list_tickets(None)` (the staff list) still calls db.
 - **The proof rule (D11) means a new session cannot load a chat by id.** Existing tests that build a second session and call `ChatBot.load_conversation(cid)` directly predate D11; they pass in direct mode and fail with `EVA_TEST_DATA_ACCESS=api` (see the prompt 4 report).
 - **Configuration policy (decision 2026-12-12): everything except connectivity is a database-managed setting.** Done for the API limits, poll interval, token hashes and the client timeouts. Not done yet: the settings that decide who may sign in or switch a safeguard off (`STAFF_*`, `STAFF_AUTH`, `CONTENT_TWO_PERSON`, `REDACT_STORED`, `REPEAT_CONTACT_USE_IP`, `ENVIRONMENT`) still live in the environment and are locked in the UI, which contradicts the decision. Moving them needs a bootstrap admin, a two-person change and an audit row, and the app must not be able to lock everyone out; it is a security change of its own.
+
+## 12. Changes made while building prompt 4 (slice 2), 2026-12-13
+
+- **Routes added (chat scope, 20 db functions):** the sidebar list, resume lookups, device link/unlink/list, per-chat spend, latest staff message, takeover flag, tool-call audit, rating, message feedback, usage records, global spend, rate-limit checks, budget alerts, and the five content/lesson reads a new or resumed chat needs. Their operation ids and paths are the design's.
+- **Deviations from the design yaml, each small:**
+  1. `GET /v1/content/current|snapshot` and `GET /v1/lessons` take an optional `now` query value: db's own argument, which the contract cases and replays pass. Without it nothing differs.
+  2. `POST /v1/rate-limit-checks`: the chat token is refused only for the staff `login:` prefix, not allowed only for `session:`/`ip:`. The golden case spends an unprefixed key; the point of the rule (a chat token must not be able to lock a staff member out) holds.
+  3. `GET /v1/spend` requires `start` and `end` (db has no defaults); the design marked them optional.
+  4. `GET /v1/lessons?status=all` is 403 for the chat token (the staff list comes with the portal prompt).
+  5. `takeover_holder` answers `"staff"` or null to the chat; the staff email is withheld. `store.takeover_holder` therefore returns that, and the chat only ever tests it for truth.
+  6. No ETag/304 on the content reads yet: that is prompt 5, with the UI-text routes.
+- **Start-up moved.** With `DATA_ACCESS=api` `app.py` does not call `init_db`, the first-run defaults or `purge_older_than`; the API does (start-up, and the purge every 24 h). A failure there is logged by class name and does not stop the API.
+- **A leak found and closed:** httpx logs `HTTP Request: GET <full URL>` at INFO and `logs.setup()` puts the root logger at INFO, so the chat process would have logged API URLs (with ids). `store/client.py` now holds `httpx`, `httpx2` and `httpcore` at WARNING; a test pins it.
+- **`record_tool_call(None, ...)`** (an audit row with no chat) cannot travel: the route is per chat. `store` keeps that call on db. See the prompt 4 report: the contract replay's "every routed case sent a request" guard names it.
+- **Not built:** the client-side TTL cache, because the calls it would save (`ui_text`, `ui_languages`) are prompt 5 routes; `settings_version` is already polled, not per turn.

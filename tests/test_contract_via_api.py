@@ -17,6 +17,18 @@ from tests.support.normalise import normalise
 from tests.test_baseline_contract import CASES, GOLDEN, world  # noqa: F401  (world is the contract's fixture)
 
 ROUTED_CASES = sorted(set(CASES) & set(store.ROUTED))
+# Routed functions whose contract case legitimately sends no request, and why (approved 2026-12-13; docs/api/DESIGN.md 12).
+NO_REQUEST = {"record_tool_call": "its case writes an audit row with no chat; the route is per chat, so store keeps that call on db"}
+
+
+# The chat scope tells "a person holds it" (the staff email is withheld, DESIGN 3.4): compare that, not the email.
+HOLDER_KEYS = {"takeover_holder": ("c1", "c4", "c4_idle"), "pickup": ("holder",), "handback": ("holder_after",)}
+
+
+def _holders(name, document):
+    for key in HOLDER_KEYS.get(name, ()):
+        document["result"][key] = "staff" if document["result"][key] else None
+    return document
 
 
 class _Db:
@@ -47,7 +59,7 @@ def test_contract_through_api(name, over_http, world, tmp_path):  # noqa: F811
     text = json.dumps({"function": name, "result": result}, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
     golden = (GOLDEN / f"{name}.json").read_text(encoding="utf-8")
     # The chat scope withholds some conversation and ticket fields by design (DESIGN 3.4): compare what it does return.
-    assert project(json.loads(text)) == project(json.loads(golden))
+    assert _holders(name, project(json.loads(text))) == _holders(name, project(json.loads(golden)))
 
 
 def test_every_routed_function_has_a_contract_case():
@@ -57,4 +69,6 @@ def test_every_routed_function_has_a_contract_case():
 @pytest.mark.parametrize("name", ROUTED_CASES)
 def test_every_routed_case_travelled_over_http(name, over_http, world, tmp_path):  # noqa: F811
     CASES[name](world, str(tmp_path))
+    if name in NO_REQUEST:
+        return
     assert over_http.requests, f"{name} is routed but its contract case sent no HTTP request"

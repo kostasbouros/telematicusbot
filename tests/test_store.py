@@ -509,3 +509,10 @@ def test_timeouts_and_api_limits_are_database_managed_settings(monkeypatch):
         assert fake.requests[0].extensions["timeout"]["read"] == 4.0
     finally:
         ApiSession._restore_settings_state()
+
+
+def test_the_http_libraries_never_log_a_request_url():
+    """httpx logs "HTTP Request: GET <url>" at INFO, and logs.setup() puts the root at INFO: store must keep it off (no URL in a log)."""
+    import logging
+    for name in ("httpx", "httpx2", "httpcore"):
+        assert logging.getLogger(name).getEffectiveLevel() >= logging.WARNING, name

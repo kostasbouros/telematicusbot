@@ -115,7 +115,8 @@ class Recorder:
     def call(self, label, fn, *args, kind="row", unordered=False, **kwargs):
         fn = getattr(self.target, "resolve", lambda f: f)(fn)
         raw = attempt(fn, *args, **kwargs)
-        value = self.ids.map(project(normalise(raw)), kind)
+        shown = RESULT_PROJECTION.get(getattr(fn, "__name__", ""), lambda v: v)(raw)
+        value = self.ids.map(project(normalise(shown)), kind)
         if kind != "row":  # a bare id, or a list of them, returned by the step is of its kind
             value = self._bare_ids(value, kind)
         if unordered and isinstance(value, list):
@@ -194,7 +195,12 @@ def run(scenario, target):
     return recorder.trace
 
 
-NO_CONVERSATION = {"create_conversation", "settings_version"}  # routed, but name no existing conversation
+# Routed, but name no existing conversation (nothing to prove): lookups by a secret, global reads and the limiter.
+NO_CONVERSATION = {"create_conversation", "settings_version", "resumable_conversation", "device_conversations", "forget_device",
+                   "spend_between", "take_token", "record_budget_alert", "current_content", "published_snapshot",
+                   "content_by_revision_ids", "active_lessons", "lessons_by_ids"}
+# The chat scope's answer differs from db's by design (DESIGN 3.4): the staff email is withheld, only "a person holds it" is told.
+RESULT_PROJECTION = {"takeover_holder": lambda holder: "staff" if holder else None}
 CHAT_TOKEN = "chat-token-for-differential-" + "c" * 20
 ADMIN_TOKEN = "admin-token-for-differential-" + "d" * 20
 
@@ -220,6 +226,10 @@ class ApiSession:
         self.monkeypatch.setenv("EVA_API_ADMIN_TOKEN_SHA256", sha(ADMIN_TOKEN))
         for name in ("EVA_API_CHAT_TOKEN_SHA256_NEXT", "EVA_API_ADMIN_TOKEN_SHA256_NEXT"):
             self.monkeypatch.delenv(name, raising=False)
+        for name in ("CHAT_READ", "CHAT_WRITE", "ADMIN_READ", "ADMIN_WRITE"):  # the API's own limits are tested in test_api_skeleton:
+            self.monkeypatch.setenv("EVA_API_RATE_" + name, "6000000,1000000")  # a loop of 1000s of calls is not what they are for
+        import eva_api.app
+        self.monkeypatch.setattr(eva_api.app, "_first_run_and_retention", lambda: None)  # the synthetic worlds have no first-run content and old chats
         ratelimit.reset()
         self._stack = contextlib.ExitStack()
         app = create_app()
@@ -248,7 +258,7 @@ class ApiSession:
             return routed
 
         def call(*args, **kwargs):
-            token = store.client.bind_proofs(self._proof(name, args))
+            token = store.client.bind_proofs(self._proof(name, args, kwargs))
             try:
                 return routed(*args, **kwargs)
             finally:
@@ -257,34 +267,51 @@ class ApiSession:
         call.__name__ = name
         return call
 
-    def _proof(self, name, args):
-        """The scenario's chats were made by db directly, mostly with no resume hash: give the one this call names a throw-away
+    @staticmethod
+    def _conversation_ids(name, args, kwargs):
+        """The conversations a routed call names: what a session would hold the proofs of."""
+        import inspect
+
+        import store
+        bound = inspect.signature(getattr(store.db, name)).bind_partial(*args, **kwargs).arguments
+        if name in ("list_conversations", "remember_device"):
+            return list(bound.get("ids") or bound.get("conversation_ids") or [])
+        if name == "record_usage":
+            return [r.get("conversation_id") for r in (bound.get("rows") or [])]
+        first = next(iter(bound.values()), None)
+        return [bound.get("conversation_id")] if name == "save_feedback" else [first] if first is not None else []
+
+    def _proof(self, name, args, kwargs=None):
+        """The scenario's chats were made by db directly, mostly with no resume hash: give each one this call names a throw-away
         proof (undone after the call), so the chat scope can open it. A chat that does not exist gets none."""
         from tests.support import raw
-        self._lent = None
-        if not args or args[0] is None:
-            return []
+        self._lent = []
+        proofs = []
         with raw.connect() as conn:
-            if name == "request_number":
-                row = conn.execute("SELECT conversation_id FROM handoff_tickets WHERE id = ?", (args[0],)).fetchone()
-                conversation_id = row["conversation_id"] if row else None
-            else:
-                conversation_id = args[0]
-            row = conn.execute("SELECT resume_hash, device_hash FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
-            if row is None:
-                return []
-            if row["resume_hash"] or row["device_hash"]:
-                return [row["resume_hash"] or row["device_hash"]]
-            self._lent = conversation_id
-            conn.execute("UPDATE conversations SET resume_hash = ? WHERE id = ?", (f"proof-{conversation_id}", conversation_id))
-        return [f"proof-{self._lent}"]
+            for target in self._conversation_ids(name, args, kwargs or {}):
+                if target is None or isinstance(target, bool) or not isinstance(target, int):
+                    continue
+                if name == "request_number":
+                    row = conn.execute("SELECT conversation_id FROM handoff_tickets WHERE id = ?", (target,)).fetchone()
+                    target = row["conversation_id"] if row else None
+                row = conn.execute("SELECT resume_hash, device_hash FROM conversations WHERE id = ?", (target,)).fetchone()
+                if row is None:
+                    continue
+                if row["resume_hash"] or row["device_hash"]:
+                    proofs.append(row["resume_hash"] or row["device_hash"])
+                    continue
+                self._lent.append(target)
+                conn.execute("UPDATE conversations SET resume_hash = ? WHERE id = ?", (f"proof-{target}", target))
+                proofs.append(f"proof-{target}")
+        return proofs
 
     def _release(self):
         from tests.support import raw
-        if self._lent is not None:
+        if self._lent:
             with raw.connect() as conn:
-                conn.execute("UPDATE conversations SET resume_hash = NULL WHERE id = ?", (self._lent,))
-            self._lent = None
+                for target in self._lent:
+                    conn.execute("UPDATE conversations SET resume_hash = NULL WHERE id = ?", (target,))
+        self._lent = None
 
     @staticmethod
     def _restore_settings_state():

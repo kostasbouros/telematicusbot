@@ -28,11 +28,24 @@ def proofs(request: Request):
     return values
 
 
+def permitted(request, conversation_id):
+    """True when the request's proofs open this conversation (the one place that decides; tests narrow it, see tests/conftest.py)."""
+    held = proofs(request)
+    return bool(held) and bool(dbcall.call(db.conversation_access, conversation_id, held))
+
+
 def authorise(request, conversation_id):
     """Raises 404 unless the request's proofs open this conversation."""
-    held = proofs(request)
-    if not held or not dbcall.call(db.conversation_access, conversation_id, held):
+    if not permitted(request, conversation_id):
         raise ProblemError("not_found")
+
+
+def device_hash(request):
+    """The X-Eva-Device-Hash header: a secret capability (never logged, never in a URL). 422 when missing or malformed."""
+    value = request.headers.get("x-eva-device-hash", "").strip()
+    if not _PROOF.match(value):
+        raise ProblemError("validation_failed", errors=[{"field": "X-Eva-Device-Hash", "message": "required, a device hash"}])
+    return value
 
 
 def conversation(row):

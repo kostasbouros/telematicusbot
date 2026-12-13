@@ -21,6 +21,8 @@ import db
 from store import codec, errors
 
 log = logging.getLogger("store")
+for _noisy in ("httpx", "httpx2", "httpcore"):  # their INFO line is "HTTP Request: <method> <full URL>": never log URLs (CLAUDE.md)
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
 JITTER = (0.1, 0.3)
 IN_PROGRESS_WAIT = 1.0
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
@@ -72,12 +74,14 @@ class Client:
         self.http = http
 
     def request(self, method, path, *, params=None, body=None, key=None, long=False, never_retry=False, absent=None,
-                proofs=False):
+                proofs=False, safe=False, headers=None):
         """The decoded JSON body (None for a 204). `key` is the Idempotency-Key of a creating POST. `absent` maps problem
-        codes the wrapper answers itself (db returns None/False there) to the value to return, e.g. {"not_found": None}."""
-        retry_ok = not never_retry and (method in ("GET", "HEAD") or key is not None)
+        codes the wrapper answers itself (db returns None/False there) to the value to return, e.g. {"not_found": None}.
+        `safe`: a POST that only reads (a lookup whose input must stay out of the URL) may be retried like a GET.
+        `headers`: extra request headers (a device hash); like the token they never reach a log or an error."""
+        retry_ok = not never_retry and (method in ("GET", "HEAD") or key is not None or safe)
         headers = {"Authorization": f"Bearer {self._token}", "Accept": "application/json",
-                   "X-Request-Id": _request_id.get() or uuid.uuid4().hex}
+                   "X-Request-Id": _request_id.get() or uuid.uuid4().hex, **(headers or {})}
         if key is not None:
             headers["Idempotency-Key"] = key
         if proofs and _proofs.get():

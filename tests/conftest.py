@@ -1,4 +1,5 @@
 import itertools
+import logging
 import os
 import time
 from datetime import datetime, timezone
@@ -126,17 +127,15 @@ def data_access_api(request, fresh_db, monkeypatch):
         return
     from tests.differential.harness import ApiSession
     session = ApiSession(monkeypatch)
+    # The API runs in this process here (two processes in production): its access log must not land in a chat test's caplog.
+    monkeypatch.setattr(logging.getLogger("eva_api.access"), "level", logging.WARNING)
     if not request.node.get_closest_marker("proofs_enforced"):
         # Most chat tests open a chat by id from a brand-new session. In production that is a 404 (D11: the browser must hold the
         # chat's resume or device token), so here the proof check is reduced to "the chat exists". The rule itself is tested,
         # unbypassed, in tests/test_api_chat.py and tests/test_store.py.
-        from eva_api import chat, dbcall
-        from eva_api.problems import ProblemError
+        from eva_api import chat
 
-        def exists_only(request, conversation_id):
-            if dbcall.call(db.get_conversation, conversation_id) is None:
-                raise ProblemError("not_found")
-        monkeypatch.setattr(chat, "authorise", exists_only)
+        monkeypatch.setattr(chat, "permitted", lambda request, conversation_id: db.get_conversation(conversation_id) is not None)
     session.start()
     try:
         yield

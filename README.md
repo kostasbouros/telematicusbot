@@ -516,11 +516,9 @@ streamlit run app.py
 
 SQLite requires one API worker. PostgreSQL can use multiple workers within the pool/connection limits documented in
 [docs/api/DESIGN.md](docs/api/DESIGN.md#8-deployment-d8). In API mode the Streamlit process does not initialize the
-database, seed defaults or run retention purges; the API does those at startup and performs the purge daily. Keep
-database credentials on the API host. `ops.py` backup, migration and restore commands run where the DB credentials
-and PostgreSQL client tools are available. Known operational gap: the API's daily task does not yet invoke
-`idempotency_purge`, so completed idempotency records do not expire automatically (see
-[docs/api/DESIGN.md](docs/api/DESIGN.md#10-risks-and-open-questions-ranked), risk 12).
+database, seed defaults or run retention purges; the API handles these at startup and runs them daily, including
+cleanup of expired idempotency records. Keep database credentials on the API host. `ops.py` backup, migration and
+restore commands run where the DB credentials and PostgreSQL client tools are available.
 
 ### Routes and security
 

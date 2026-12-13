@@ -328,7 +328,7 @@ Tests (prompt 2) force `IntegrityError`, `OperationalError` and a body with a pa
 - **Table** (migration 30, both backends; additive): `api_idempotency (scope TEXT, idem_key TEXT, request_hash TEXT, status_code INTEGER NULL, response_json TEXT NULL, created_at TEXT)`, primary key `(scope, idem_key)`. `scope` = token scope + route template, so a key cannot collide across routes.
   `request_hash` = SHA-256 of the canonical JSON body (sorted keys, no whitespace) plus the path parameters. `response_json` holds only ids and counts (every keyed route returns ids/counts/booleans): **no message text, no PII is ever stored**; the request body is never stored.
 - **Flow:** `idempotency_begin` inserts the row (status NULL) or returns the existing one. New: run the `db` function, then `idempotency_finish` stores status and response. Existing and finished with the same hash: return the stored response with `Idempotent-Replayed: true`. Same key, different hash: `422 idempotency_key_mismatch`. Existing and unfinished: `409 idempotency_in_progress` (an unfinished row older than 5 minutes is treated as abandoned and replaced).
-- **Retention target:** 24 hours, pruned by `idempotency_purge` in the API's daily job (same job as the retention purge). **Implementation gap:** the current daily task does not call `idempotency_purge`; completed records therefore have no automatic expiry yet. Keys are 8 to 128 characters of `[A-Za-z0-9_-]`.
+- **Retention target:** 24 hours, pruned by `idempotency_purge` at API startup and daily with the other retention work. Keys are 8 to 128 characters of `[A-Za-z0-9_-]`.
 - **Known gap:** the `db` write and `idempotency_finish` are two transactions. A crash between them leaves the key unfinished while the write exists. After 5 minutes a retry would write again. This is rare, bounded, and the same class of gap as today (a crash after the write); it is risk 1 in section 10. Closing it fully means putting the record inside each write transaction, i.e. changing `db.*` bodies, which the rules forbid.
 - **DDL, SQLite** (append to `db.MIGRATIONS` as number 30; never edit an old one):
   ```sql
@@ -488,8 +488,6 @@ Connect 2 s, read 10 s (30 s for `exports` and `erasures`), pooled keep-alive, o
 9. **Body size:** 8 MiB message bodies (images, thinking blocks) occupy a worker thread; the API limits concurrent large bodies by the thread cap.
 10. **Server-side viewer redaction duplicates `staff.contact`**: two places to keep in step; a test compares the field lists.
 11. **Routes left out of v1:** `list_tool_calls` has no runtime portal caller and remains INTERNAL. `list_erasures` is available only to editors; eval-run reads are admin:read.
-12. **Idempotency cleanup is not wired:** the API's current daily task does not call `idempotency_purge`, so completed records have no automatic 24-hour purge.
-
 Open questions: accept or change risk 1 and decide whether to split the portal process (risk 2). The 150 ms p95 per-turn budget is documented in `docs/api/PERF.md`. The API owns automatic retention at startup and daily; this moved from the Streamlit process in API mode.
 
 ## 11. Changes made while building prompt 4 (slice 1), 2026-12-12
@@ -523,5 +521,5 @@ Open questions: accept or change risk 1 and decide whether to split the portal p
 - Audit and analytics time windows reject invalid/reversed ranges and spans over 93 calendar days. Unbounded windowed collections and queue lists use cursors, page sizes are at most 200, and cursor traversal is capped at 1,000 rows.
 - Erasure and retention-purge POSTs require `Idempotency-Key`. Erasure writes the existing durable `erasure_log`; retention purges are audited in the API's structured access log with the action, hashed actor, status and count (not a new database ledger). Both responses contain counts only.
 - Staff-session routes carry the database function's `idle_minutes` argument as a bounded `idle-minutes` query parameter; the staff UI supplies the configured value.
-- The API's daily task runs the conversation and rate-bucket retention purge, but does not yet invoke `idempotency_purge`; see risk 12.
+- API startup and the daily task run conversation, rate-bucket and idempotency retention cleanup.
 - No dependencies or database migrations were added. `KNOWN_DEBT` contains only `health_report`; `list_tool_calls` remains INTERNAL.

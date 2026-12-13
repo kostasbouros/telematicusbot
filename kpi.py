@@ -12,7 +12,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 
 import config
-import db
+import store as db
 
 _FMT = "%Y-%m-%d %H:%M:%S"
 

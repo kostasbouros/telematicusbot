@@ -9,6 +9,7 @@ URL, a header, a token or a body: log lines and errors carry exception class nam
 import contextvars
 import logging
 import random
+import threading
 import re
 import time
 import uuid
@@ -23,11 +24,13 @@ from store import codec, errors
 log = logging.getLogger("store")
 for _noisy in ("httpx", "httpx2", "httpcore"):  # their INFO line is "HTTP Request: <method> <full URL>": never log URLs (CLAUDE.md)
     logging.getLogger(_noisy).setLevel(logging.WARNING)
+NOT_MODIFIED = object()
 JITTER = (0.1, 0.3)
 IN_PROGRESS_WAIT = 1.0
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 _request_id = contextvars.ContextVar("store_request_id", default=None)
 _proofs = contextvars.ContextVar("store_proofs", default=())
+_staff = contextvars.ContextVar("store_staff", default=None)
 _ABSENT = object()
 
 
@@ -51,6 +54,40 @@ def reset_proofs(token):
     _proofs.reset(token)
 
 
+def bind_staff(actor, role):
+    """Bind the allowlisted staff actor and role for admin-scope calls in this script run."""
+    return _staff.set((actor, role))
+
+
+def reset_staff(token):
+    _staff.reset(token)
+
+
+def clear_staff():
+    """Prevent a staff identity from carrying into a customer page run on a reused Streamlit thread."""
+    _staff.set(None)
+
+
+def staff_identity():
+    return _staff.get()
+
+
+def require_staff_actor(actor):
+    identity = _staff.get()
+    if not identity:
+        raise PermissionError("actor_required")
+    if identity[0] != (actor or "").lower():
+        raise PermissionError("forbidden_role")
+
+
+def require_translation_actor(actor):
+    identity = _staff.get()
+    if not identity:
+        raise PermissionError("actor_required")
+    if identity[0] != (actor or "").lower() and actor != f"mt:google for {identity[0]}":
+        raise PermissionError("forbidden_role")
+
+
 def _check_url(url):
     parts = urlsplit(url)
     loopback = parts.hostname in ("127.0.0.1", "localhost", "::1")
@@ -66,6 +103,7 @@ class Client:
     def __init__(self, http=None, token=None, sleep=time.sleep, jitter=random.uniform):
         self._token = token if token is not None else config.EVA_API_TOKEN
         self._sleep, self._jitter = sleep, jitter
+        self._cache, self._cache_lock = {}, threading.Lock()
         if http is None:
             if not config.EVA_API_URL or not self._token:
                 raise db.DBError("data API is not configured")
@@ -74,18 +112,32 @@ class Client:
         self.http = http
 
     def request(self, method, path, *, params=None, body=None, key=None, long=False, never_retry=False, absent=None,
-                proofs=False, safe=False, headers=None):
+                proofs=False, safe=False, headers=None, conditional=None, admin=False, admin_unattributed=False):
         """The decoded JSON body (None for a 204). `key` is the Idempotency-Key of a creating POST. `absent` maps problem
         codes the wrapper answers itself (db returns None/False there) to the value to return, e.g. {"not_found": None}.
         `safe`: a POST that only reads (a lookup whose input must stay out of the URL) may be retried like a GET.
-        `headers`: extra request headers (a device hash); like the token they never reach a log or an error."""
+        `headers`: extra request headers (a device hash); like the token they never reach a log or an error.
+        `conditional`: an ETag (or "" for none) of a GET whose answer may be unchanged; the result is then (body, etag), with
+        body NOT_MODIFIED when the API answered 304."""
         retry_ok = not never_retry and (method in ("GET", "HEAD") or key is not None or safe)
-        headers = {"Authorization": f"Bearer {self._token}", "Accept": "application/json",
-                   "X-Request-Id": _request_id.get() or uuid.uuid4().hex, **(headers or {})}
+        token = self._token
+        request_headers = dict(headers or {})
+        if admin:
+            identity = _staff.get()
+            token = config.EVA_API_ADMIN_TOKEN
+            if not token or (not identity and not admin_unattributed):
+                raise db.DBError("staff data API is not configured")
+            if identity:
+                request_headers["X-Eva-Actor"] = identity[0]
+                request_headers["X-Eva-Role"] = identity[1]
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/json",
+                   "X-Request-Id": _request_id.get() or uuid.uuid4().hex, **request_headers}
         if key is not None:
             headers["Idempotency-Key"] = key
         if proofs and _proofs.get():
             headers["X-Eva-Proofs"] = ",".join(_proofs.get())
+        if conditional:
+            headers["If-None-Match"] = conditional
         content = None if body is None else codec.dumps(body)
         if content is not None:
             headers["Content-Type"] = "application/json"
@@ -93,7 +145,7 @@ class Client:
                                 connect=config.STORE_CONNECT_TIMEOUT_S)  # database-managed settings
         retries, waits = 1 if retry_ok else 0, 1 if key is not None else 0
         while True:
-            outcome = self._once(method, path, params, content, headers, timeout, retry_ok, absent or {})
+            outcome = self._once(method, path, params, content, headers, timeout, retry_ok, absent or {}, conditional is not None)
             if isinstance(outcome, _Done):
                 return outcome.value
             if outcome.long_wait and waits:
@@ -106,15 +158,18 @@ class Client:
                 raise outcome.final
             log.warning("data API retry: %s", outcome.why)
 
-    def _once(self, method, path, params, content, headers, timeout, retry_ok, absent):
+    def _once(self, method, path, params, content, headers, timeout, retry_ok, absent, conditional=False):
         # An in-process test client (starlette's, built on the httpx2 package) takes no per-request timeout: only a real one does.
         extra = {"timeout": timeout} if isinstance(self.http, httpx.Client) else {}
         try:
             response = self.http.request(method, path, params=params, content=content, headers=headers, **extra)
         except httpx.TransportError as exc:  # refused, DNS, timeout, reset: the class name is all we keep
             return _Retry(errors.lost(retry_ok), type(exc).__name__)
+        if conditional and response.status_code == 304:
+            return _Done((NOT_MODIFIED, response.headers.get("etag", "")))
         if response.status_code < 300:
-            return _Done(None if response.status_code == 204 or not response.content else codec.loads(response.content))
+            body = None if response.status_code == 204 or not response.content else codec.loads(response.content)
+            return _Done((body, response.headers.get("etag", "")) if conditional else body)
         problem = _problem(response)
         if problem is None:  # a gateway or proxy answer: the API did not speak
             if response.status_code >= 500:
@@ -130,6 +185,31 @@ class Client:
             return _Retry(final, code, wait=_retry_after(response))
         raise final
 
+
+    def cached_get(self, path, params=None, *, ttl=None, **kwargs):
+        """A GET whose answer may be remembered for config.STORE_CACHE_TTL_S seconds (UI text, language list). Past the TTL the
+        API is asked again with the remembered ETag, so an unchanged answer costs a 304 and no body. TTL 0 = always ask.
+        Never used for anything that gates a write or that a new chat freezes."""
+        admin = kwargs.get("admin", False)
+        key = (path, tuple(sorted((params or {}).items())), ("admin", _staff.get()) if admin else ("chat",))
+        now = time.monotonic()
+        with self._cache_lock:
+            held = self._cache.get(key)
+        ttl = config.STORE_CACHE_TTL_S if ttl is None else ttl
+        if held and now - held[2] < float(ttl):
+            return held[1]
+        body, etag = self.request("GET", path, params=params, conditional=held[0] if held else "", **kwargs)
+        if body is NOT_MODIFIED and held:
+            body = held[1]
+        elif body is NOT_MODIFIED:  # a 304 we cannot answer from: ask again without the ETag
+            body, etag = self.request("GET", path, params=params, conditional="", **kwargs)
+        with self._cache_lock:
+            self._cache[key] = (etag, body, now)
+        return body
+
+    def forget_cache(self):
+        with self._cache_lock:
+            self._cache.clear()
 
 class _Done:
     def __init__(self, value):

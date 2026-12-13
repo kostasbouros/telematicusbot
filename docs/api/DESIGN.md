@@ -1,7 +1,7 @@
 # Eva data API: design (API prompt 1)
 
-Status: **proposed, waiting for your approval** (nothing is built). Companion files: `docs/api/INVENTORY.md` (facts),
-`docs/api/openapi.yaml` (the contract, generated from the route table below, 108 operations (106 `/v1` plus `/healthz`, `/readyz`), validated: no duplicate
+Status: **implementation in progress** (prompts 2-6 are wired; cutover is not complete). Companion files: `docs/api/INVENTORY.md` (facts),
+`docs/api/openapi.yaml` (the contract, generated from the route table below, 112 operations (110 `/v1` plus `/healthz`, `/readyz`), validated: no duplicate
 operationId, every `$ref` resolves). Every section gives the choice, the reason and the rejected alternative.
 
 ## 0. Decisions in force
@@ -12,7 +12,7 @@ proceed with my recommendations on three open points, so they are decisions here
 
 | # | decision | consequence |
 |---|---|---|
-| D10 | **Model API keys are env-only for the chat.** The chat process no longer receives `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` from the database. | **Changes a CLAUDE.md rule** ("Secrets in .env ... or set by an admin on Admin > Settings"). Prompt 5 makes those two settings `lock=RESTART` in `app_settings.SETTINGS` and updates CLAUDE.md. Other secret settings are not affected unless the chat process uses them (check in prompt 5). `GET /v1/settings/overrides` never returns secrets to the chat scope. |
+| D10 | **Provider API keys are environment-only.** `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, and `GOOGLE_TRANSLATE_API_KEY` are not database-managed. | **Changes a CLAUDE.md rule** ("Secrets in .env ... or set by an admin on Admin > Settings"). Prompt 5 makes these settings `lock=RESTART` in `app_settings.SETTINGS` and updates CLAUDE.md. `GET /v1/settings/overrides` never returns secrets to the chat scope. |
 | D11 | **A chat can only reach conversations it can prove it holds.** Chat-scope requests carry `X-Eva-Proofs` (the resume hashes of this browser session's chats and the device hash). | One **additive** `db` function, `conversation_access(conversation_id, proofs)`, is added in prompt 4 with its golden case. Existing `db.*` signatures do not change. Section 3.3. |
 | D12 | **Chat-scope reads return projections**, not `SELECT *` rows. | Section 3.4. Withheld keys are present with `null`, so `store` keeps `db`'s key set. |
 
@@ -104,7 +104,7 @@ transaction per call and fixed row shapes do not need it.
 | 70 | `POST /v1/usage-records` | chat | - | `record_usage` | 201 | required | Max 50 rows. Append-only. |
 | 71 | `GET /v1/spend` | chat, admin:read | viewer | `spend_between` | 200 |  |  |
 | 72 | `POST /v1/rate-limit-checks` | chat, admin:read | editor | `take_token` | 200 |  | Takes a token. Not retried. Chat scope: key prefix session: or ip: only. Admin scope: login: only (so a chat token cannot lock staff out). |
-| 73 | `POST /v1/rate-limit-resets` | admin:write | editor | `reset_bucket` | 204 |  | Admin scope, key prefix login: only. |
+| 73 | `POST /v1/rate-limit-resets` | admin:write | editor | `reset_bucket` | 204 |  | Login buckets only; the key is never logged. |
 | 74 | `POST /v1/budget-alerts` | chat | - | `record_budget_alert` | 200 |  | created is true only the first time (db). |
 | 75 | `GET /v1/budget-alerts` | admin:read | viewer | `list_budget_alerts` | 200 |  |  |
 | 76 | `GET /v1/analytics/usage-by-model` | admin:read | viewer | `usage_by_model` | 200 |  | Unbounded db result: the window cap is the bound (422 window_too_large). |
@@ -138,6 +138,10 @@ transaction per call and fixed row shapes do not need it.
 | 104 | `PUT /v1/staff-sessions/current` | admin:read | viewer | `staff_seen` | 200 |  | Actor from header. Records activity; when idle, forgets the user and returns active:false. |
 | 105 | `GET /v1/staff-sessions/current` | admin:read | viewer | `staff_idle` | 200 |  |  |
 | 106 | `GET /v1/ops/health` | admin:read | admin | `health_report` | 200 |  | Postgres numbers; on SQLite the db function result as is. |
+| 107 | `GET /v1/eval-runs` | admin:read | viewer | `list_eval_runs` | 200 |  | Cursor pagination, maximum 200 per page and 1,000 rows deep. |
+| 108 | `GET /v1/eval-results/{key}` | admin:read | viewer | `get_eval_result` | 200 |  | Returns null when the cache key is absent. |
+| 109 | `GET /v1/erasures` | admin:write | editor | `list_erasures` | 200 |  | Capped at 200; contains erasure metadata only. |
+| 110 | `POST /v1/retention/purges` | admin:write | editor | `purge_older_than` | 200 | required | Days cannot be shorter than configured retention. Access log records action, actor hash, status and count; response contains only the count. |
 
 **INTERNAL (no route), with the reason:**
 
@@ -152,19 +156,15 @@ transaction per call and fixed row shapes do not need it.
 | `restore_check` | pg_restore drill: ops.py only (D9) |
 | `health_write` | ops.py write probe (D9) |
 | `last_success_by_provider` | ops.py status line (D9) |
-| `purge_older_than` | retention job run by the API itself (start-up and daily); no HTTP route, because a mass delete should not be one request away |
 | `import_content` | first-run defaults, run by the API at start-up |
 | `ensure_default_items` | start-up, same |
 | `content_is_empty` | start-up, same |
 | `ensure_ui_strings` | start-up default UI text |
 | `record_eval_run` | evals/ stays direct (D9) |
-| `list_eval_runs` | evals/ and ETL only; no portal page calls it |
-| `get_eval_result` | evals/ only |
 | `put_eval_result` | evals/ only |
 | `add_score` | evals/score_conversations.py only |
 | `unscored_closed_conversations` | evals/score_conversations.py only |
 | `list_tool_calls` | no runtime caller (tests and ETL only) |
-| `list_erasures` | no runtime caller (ETL only); add a route when a page needs it |
 
 Notes on specific choices:
 
@@ -264,7 +264,7 @@ Residual risk: a compromised chat process still sees every chat it holds proofs 
 | exports, erasures, searches, lookups | no | no | yes (editor) |
 | settings: `version`, `overrides` (non-secret) | yes | yes | no |
 | settings: `PUT/DELETE`, `history`, raw secrets | no | history (admin) | yes (admin) |
-| `rate-limit-checks` | yes (`session:`/`ip:` keys) | yes (`login:` keys) | `rate-limit-resets`: `login:` keys |
+| `rate-limit-checks` | yes (`session:`/`ip:` keys) | yes (`login:` keys) | `rate-limit-resets`: `login:` keys only |
 | `ops/health`, `staff-sessions` | no | yes | no |
 
 Anything not on this list is `403 forbidden_scope`. Every route gets a negative test per wrong scope, generated from the OpenAPI file (prompt 7).
@@ -478,12 +478,12 @@ Connect 2 s, read 10 s (30 s for `exports` and `erasures`), pooled keep-alive, o
 3. **HTTP latency per turn.** About 31 calls (11-13 after the TTL cache) each add a round trip to roughly 4 ms of database time; unmeasured until prompt 4. You need to set the per-turn budget before prompt 4.
 4. **Config divergence** between app and API (locked settings, allowlists): handled by the fingerprint check, but a wrong `.env` on the API silently changes the two-person rule until cutover is checked.
 5. **Old chats without a resume hash** are unreachable from the chat scope unless device-linked (3.3.5). Confirm that is acceptable.
-6. **D10 changes an existing rule** (UI-managed model keys). Prompt 5 will need your explicit go-ahead before CLAUDE.md and the settings registry change.
+6. **D10 changes an existing rule** (UI-managed provider keys). Prompt 5 requires explicit go-ahead before CLAUDE.md and the settings registry change.
 7. **Cursor lists are bounded at 1000 rows deep** and windows at 93 days because `db` has no `before_id`/paging arguments; a future need for deeper paging means a `db` change.
 8. **`ValueError` -> 409 depends on message text** for `tickets_full`, lesson and approval codes. If a `db` message is reworded the code falls back to `business_rule_refused`; a test pins each text.
 9. **Body size:** 8 MiB message bodies (images, thinking blocks) occupy a worker thread; the API limits concurrent large bodies by the thread cap.
 10. **Server-side viewer redaction duplicates `staff.contact`**: two places to keep in step; a test compares the field lists.
-11. **Routes left out of v1:** `list_erasures`, `list_eval_runs`, `get_eval_result`, `list_tool_calls` have no caller in the app; they are INTERNAL until a page needs them.
+11. **Routes left out of v1:** `list_tool_calls` has no runtime portal caller and remains INTERNAL. `list_erasures` is available only to editors; eval-run reads are admin:read.
 
 Open questions for you: (a) accept or change risk 1; (b) split the portal process (risk 2) in this project or later; (c) the per-turn latency budget before prompt 4; (d) 10-second TTL for UI text, ok? (e) retention purge moves from `app.py` start-up to an API job: ok?
 
@@ -492,7 +492,7 @@ Open questions for you: (a) accept or change risk 1; (b) split the portal proces
 - **Idempotency is uniform.** The `Idempotency-Key` header is handled by the API for every keyed POST, tickets included; `db.create_ticket`'s own `idempotency_key` travels in the body and still dedupes under the conversation lock. Two requests with different header keys but the same db key make one ticket (tested). This replaces "one mechanism for tickets" in section 5: changing `db` was not needed and a ticket created without a db key stays without one.
 - **`created_at` of `api_idempotency` is `timestamptz(0)` on PostgreSQL**, like every other table (section 5 said text).
 - **Additive db functions** added: `idempotency_begin`, `idempotency_finish`, `idempotency_release`, `idempotency_purge`, `conversation_access`, `ticket_conversation_id` (authorises `request-number` from the ticket alone). All INTERNAL, each with a golden case.
-- **Slice 1 is chat scope only.** `get_conversation`, `load_messages`, `list_tickets` also list `admin:read` in section 1; that opens with the portal prompt, with the staff projection and viewer redaction. `list_tickets(None)` (the staff list) still calls db.
+- **Slice 1 is chat scope only.** `get_conversation`, `load_messages`, `list_tickets` also list `admin:read` in section 1; that opens with the portal prompt, with the staff projection and viewer redaction. The staff `list_tickets(None)` was moved to the staff API in prompt 6.
 - **The proof rule (D11) means a new session cannot load a chat by id.** Existing tests that build a second session and call `ChatBot.load_conversation(cid)` directly predate D11; they pass in direct mode and fail with `EVA_TEST_DATA_ACCESS=api` (see the prompt 4 report).
 - **Configuration policy (decision 2026-12-12): everything except connectivity is a database-managed setting.** Done for the API limits, poll interval, token hashes and the client timeouts. Not done yet: the settings that decide who may sign in or switch a safeguard off (`STAFF_*`, `STAFF_AUTH`, `CONTENT_TWO_PERSON`, `REDACT_STORED`, `REPEAT_CONTACT_USE_IP`, `ENVIRONMENT`) still live in the environment and are locked in the UI, which contradicts the decision. Moving them needs a bootstrap admin, a two-person change and an audit row, and the app must not be able to lock everyone out; it is a security change of its own.
 
@@ -510,3 +510,12 @@ Open questions for you: (a) accept or change risk 1; (b) split the portal proces
 - **A leak found and closed:** httpx logs `HTTP Request: GET <full URL>` at INFO and `logs.setup()` puts the root logger at INFO, so the chat process would have logged API URLs (with ids). `store/client.py` now holds `httpx`, `httpx2` and `httpcore` at WARNING; a test pins it.
 - **`record_tool_call(None, ...)`** (an audit row with no chat) cannot travel: the route is per chat. `store` keeps that call on db. See the prompt 4 report: the contract replay's "every routed case sent a request" guard names it.
 - **Not built:** the client-side TTL cache, because the calls it would save (`ui_text`, `ui_languages`) are prompt 5 routes; `settings_version` is already polled, not per turn.
+
+## 13. Changes made while building prompt 6
+
+- Staff pages and helpers use `store/`; no `pages/*.py` module imports `db`. The API implements takeover, review, feedback/grounding, audit, analytics, evaluation reads, budget-alert reads, exports, erasures, retention purges, staff activity and rate-bucket resets.
+- Viewer and translator projections redact contact, IP, User-Agent and ticket payload fields in the API response. The UI still uses `staff.contact()` / `staff.sees_contact()` to display its existing placeholder.
+- Audit and analytics time windows reject invalid/reversed ranges and spans over 93 calendar days. Unbounded windowed collections and queue lists use cursors, page sizes are at most 200, and cursor traversal is capped at 1,000 rows.
+- Erasure and retention-purge POSTs require `Idempotency-Key`. Erasure writes the existing durable `erasure_log`; retention purges are audited in the API's structured access log with the action, hashed actor, status and count (not a new database ledger). Both responses contain counts only.
+- Staff-session routes carry the database function's `idle_minutes` argument as a bounded `idle-minutes` query parameter; the staff UI supplies the configured value.
+- No dependencies or database migrations were added. `KNOWN_DEBT` contains only `health_report`, which is outside prompt 6; `list_tool_calls` remains INTERNAL.

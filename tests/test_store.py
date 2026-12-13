@@ -101,7 +101,7 @@ def test_direct_mode_is_db_itself(monkeypatch):
     monkeypatch.setattr(config, "DATA_ACCESS", "direct")
     monkeypatch.setattr(db, "settings_version", lambda: "from db")
     assert store.settings_version() == "from db"
-    assert store.list_categories is db.list_categories  # not routed: the very same object
+    assert store.list_categories() == db.list_categories()
 
 
 def test_api_mode_without_configuration_fails_like_a_lost_database_without_echoing_anything(monkeypatch):
@@ -179,12 +179,17 @@ def test_the_request_id_round_trips_through_the_real_api(live, caplog):
     assert TOKEN not in caplog.text and "Bearer" not in caplog.text
 
 
-def test_api_mode_routes_the_routed_function_and_falls_through_for_the_rest(live):
+def test_api_mode_routes_settings_and_staff_content(live, monkeypatch):
     db.set_setting("MAX_TOKENS", "1500", "2048", "1500", "ana@example.com", "test")
     assert store.settings_version() == db.settings_version() == 1
     assert live.requests == [("GET", "/v1/settings/version")]
-    assert store.list_categories() == db.list_categories()  # no route yet: db, no request
-    assert live.requests == [("GET", "/v1/settings/version")]
+    monkeypatch.setattr(config, "STAFF_ADMINS", {"ana@example.com"})
+    token = sc.bind_staff("ana@example.com", "admin")
+    try:
+        assert store.list_categories() == db.list_categories()
+    finally:
+        sc.reset_staff(token)
+    assert live.requests == [("GET", "/v1/settings/version"), ("GET", "/v1/content/categories")]
 
 
 def test_the_client_sends_a_bearer_token_and_never_an_actor():

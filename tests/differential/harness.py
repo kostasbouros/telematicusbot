@@ -239,6 +239,7 @@ class ApiSession:
         http.event_hooks["request"].append(lambda request: self.requests.append((request.method, request.url.path)))
         previous = store.client.install(store.client.Client(http=http, token=CHAT_TOKEN, sleep=lambda _s: None))
         self._stack.callback(store.client.install, previous)
+        self.monkeypatch.setattr(config, "EVA_API_ADMIN_TOKEN", ADMIN_TOKEN, raising=False)
         self.http = http
         self.monkeypatch.setattr(config, "DATA_ACCESS", "api")
         return http
@@ -253,17 +254,49 @@ class ApiSession:
     def function(self, name):
         """store.<name> as the chat would call it: with the proofs of the conversation it names (see _proof)."""
         import store
+        import inspect
+
         routed = getattr(store, name)
-        if name not in store.ROUTED or name in NO_CONVERSATION:
+        if name not in store.ROUTED:
             return routed
 
         def call(*args, **kwargs):
-            token = store.client.bind_proofs(self._proof(name, args, kwargs))
+            proof_token = staff_token = None
             try:
+                if name not in NO_CONVERSATION and (
+                        name not in _STAFF_FUNCTIONS or name == "list_tickets" and args and args[0] is not None):
+                    proof_token = store.client.bind_proofs(self._proof(name, args, kwargs))
+                if name in _STAFF_FUNCTIONS:
+                    bound = inspect.signature(getattr(store.db, name)).bind_partial(*args, **kwargs).arguments
+                    actor_key = ("actor" if "actor" in bound else "owner" if "owner" in bound else
+                                 "email" if name in ("staff_seen", "staff_idle") else None)
+                    actor = bound.get(actor_key) if actor_key else None
+                    if name == "add_review":
+                        actor = bound["row"].get("reviewer")
+                    if actor is None and name not in _REQUIRED_ACTOR_FUNCTIONS:
+                        actor = "api-admin@example.com"
+                    if isinstance(actor, str) and actor.startswith("mt:google for "):
+                        actor = actor.removeprefix("mt:google for ")
+                    if actor is not None:
+                        actor = actor.lower()
+                        role = "admin" if name in _ADMIN_FUNCTIONS else "translator" if name in _TRANSLATION_FUNCTIONS else "editor"
+                        allowlist = {"admin": "STAFF_ADMINS", "editor": "STAFF_EDITORS",
+                                     "translator": "STAFF_TRANSLATORS"}[role]
+                        current = set(getattr(config, allowlist))
+                        current.add(actor)
+                        self.monkeypatch.setattr(config, allowlist, current)
+                        if name in _TRANSLATION_FUNCTIONS:
+                            admins = set(config.STAFF_TRANSLATION_ADMINS)
+                            admins.add(actor)
+                            self.monkeypatch.setattr(config, "STAFF_TRANSLATION_ADMINS", admins)
+                        staff_token = store.client.bind_staff(actor, role)
                 return routed(*args, **kwargs)
             finally:
-                store.client.reset_proofs(token)
-                self._release()
+                if staff_token is not None:
+                    store.client.reset_staff(staff_token)
+                if proof_token is not None:
+                    store.client.reset_proofs(proof_token)
+                    self._release()
         call.__name__ = name
         return call
 
@@ -323,6 +356,32 @@ class ApiSession:
             importlib.reload(config)
         aps._ORIGINAL.clear()
         aps._STATE.update(key=None, active=False)
+
+
+_ADMIN_FUNCTIONS = {"settings_history", "set_setting"}
+_REQUIRED_ACTOR_FUNCTIONS = {
+    "set_setting", "propose_lesson", "approve_lesson", "retire_lesson", "approve_revision",
+}
+_TRANSLATION_FUNCTIONS = {
+    "ui_translation_rows", "ui_translation", "add_ui_translation", "set_ui_translation_status",
+    "add_ui_language", "set_ui_language_enabled",
+}
+_STAFF_FUNCTIONS = {
+    "settings_history", "set_setting", "list_categories", "create_category", "update_category", "list_items",
+    "create_item", "update_item", "add_revision", "move_revision", "approve_revision", "publish",
+    "list_publications", "publish_preview", "expiry_queue", "unverified_items", "never_verified", "list_revisions",
+    "lesson_usage", "list_lessons", "propose_lesson", "link_lesson_case", "approve_lesson", "activate_lesson",
+    "retire_lesson", "promote_lesson", *_TRANSLATION_FUNCTIONS,
+    "open_handoffs", "pickup", "staff_reply", "handback", "takeover_events", "list_tickets",
+    "count_tickets", "count_feedback", "list_feedback", "get_feedback", "dismiss_feedback",
+    "list_grounding_flags", "mark_grounding_reviewed", "accuracy_stats", "outcome_stats", "list_ratings",
+    "add_review", "current_reviews", "review_history", "latest_scores", "score_spend_since",
+    "admin_conversations", "message_timeline", "usage_by_model", "usage_by_day", "usage_rows",
+    "usage_breakdown", "thinking_billing_stats", "tool_counts", "reply_sources", "conversation_facts",
+    "repeat_contacts", "repeat_contacts_by_device", "list_budget_alerts", "list_eval_runs", "get_eval_result",
+    "find_conversations", "verified_customer_ids", "export_conversations", "erase_conversations",
+    "list_erasures", "purge_older_than", "staff_seen", "staff_idle", "reset_bucket",
+}
 
 
 class ApiTarget:

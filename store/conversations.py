@@ -38,7 +38,9 @@ def create_conversation(title="", lesson_ids=(), content_revision_ids=(), langua
 
 
 def get_conversation(conversation_id):
-    return _call("GET", f"/v1/conversations/{conversation_id}", absent={"not_found": None})
+    admin = client.staff_identity() is not None
+    return client.get().request("GET", f"/v1/conversations/{conversation_id}", proofs=not admin, admin=admin,
+                                absent={"not_found": None})
 
 
 def set_conversation_language(conversation_id, language):

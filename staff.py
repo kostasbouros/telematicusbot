@@ -13,8 +13,9 @@ from streamlit.errors import StreamlitAPIException
 
 import app_settings
 import config
-import db
+import store as db
 import i18n
+import store
 from guardrails import safe_markdown, strip_language_note
 
 
@@ -46,13 +47,18 @@ def require_staff(allow=("editor", "viewer")):
     if role not in allow:
         st.error("This account can open only the Translations page.")
         st.stop()
+    actor = staff_email()
+    api_role = "admin" if actor in config.STAFF_ADMINS else role
+    store.client.bind_staff(actor, api_role)
     return role
 
 
 def _signed_in_role():
+    store.client.clear_staff()
     st.set_page_config(layout="wide")  # staff pages hold tables, charts and a 5-link menu: the centred column is too narrow
     st.markdown(STAFF_CSS, unsafe_allow_html=True)
-    db.init_db()  # the first page opened after a restart may meet an empty database
+    if config.DATA_ACCESS != "api":
+        db.init_db()  # the API owns migrations in API mode
     app_settings.refresh()  # admin settings changed in another session apply on this run
     if config.STAFF_AUTH == "password":
         st.session_state.staff_role = _password_gate()
@@ -71,7 +77,12 @@ def _signed_in_role():
         st.error("This account is not allowed to open the staff pages.")
         st.button("Sign out", on_click=st.logout)
         st.stop()
-    if not db.staff_seen(email, config.STAFF_IDLE_MINUTES):
+    api_staff_token = store.client.bind_staff(email, "admin" if email in config.STAFF_ADMINS else role)
+    try:
+        active = db.staff_seen(email, config.STAFF_IDLE_MINUTES)
+    finally:
+        store.client.reset_staff(api_staff_token)
+    if not active:
         st.logout()
         st.stop()
     st.session_state.staff_role = role
@@ -98,7 +109,13 @@ def session_active(role="editor"):
     if config.STAFF_AUTH == "password":
         seen = st.session_state.get("staff_seen")
         return not (seen and time.time() - seen > config.STAFF_IDLE_MINUTES * 60)
-    return not db.staff_idle(email, config.STAFF_IDLE_MINUTES)
+    current_role = _role(email)
+    api_staff_token = store.client.bind_staff(
+        email, "admin" if email in config.STAFF_ADMINS else current_role)
+    try:
+        return not db.staff_idle(email, config.STAFF_IDLE_MINUTES)
+    finally:
+        store.client.reset_staff(api_staff_token)
 
 
 def staff_email():
@@ -202,8 +219,13 @@ def _password_gate():
     if not db.take_token(f"login:{email}", LOGIN_ATTEMPTS, LOGIN_ATTEMPTS / LOGIN_WINDOW_S):
         st.error("Too many sign-in attempts for this username. Wait 15 minutes, then try again.")
         st.stop()
-    if check_password(email, password) and _role(email):
-        db.reset_bucket(f"login:{email}")  # only failures count against the limit; a success clears them
+    role = _role(email)
+    if check_password(email, password) and role:
+        api_staff_token = store.client.bind_staff(email, "admin" if email in config.STAFF_ADMINS else role)
+        try:
+            db.reset_bucket(f"login:{email}")  # only failures count against the limit; a success clears them
+        finally:
+            store.client.reset_staff(api_staff_token)
         st.session_state.staff_user, st.session_state.staff_seen = email, now
         st.rerun()
     st.error("Wrong username or password, or this account has no staff access. Check both and try again.")
@@ -225,9 +247,9 @@ def sees_contact():
     return st.session_state.get("staff_role") == "editor"
 
 
-def contact(value):
+def contact(value, redacted=False):
     """A customer's real detail for display: the value for editors, HIDDEN for anyone else, empty stays empty."""
-    return value if not value or sees_contact() else HIDDEN
+    return HIDDEN if redacted or (value and not sees_contact()) else value or ""
 
 
 def browser(user_agent):
@@ -243,7 +265,9 @@ def browser(user_agent):
 
 def reply_details(model, created_at, client_ip, user_agent, tokens, cost_usd, estimated, reason):
     """Caption for one reply on the staff pages: model, time, visitor IP and browser, tokens, cost, and why."""
-    parts = [model or "unknown model", f"{created_at} UTC", f"IP {contact(client_ip) or '—'}", browser(user_agent)]
+    parts = [model or "unknown model", f"{created_at} UTC",
+             f"IP {contact(client_ip, redacted=not sees_contact()) or '—'}",
+             "hidden (editors only)" if not sees_contact() else browser(user_agent)]
     if tokens:
         parts.append(f"{tokens:,} tokens{' (estimated)' if estimated else ''} · ${cost_usd:.4f}")
     st.caption(" · ".join(parts), help=(user_agent or None) if sees_contact() else None)

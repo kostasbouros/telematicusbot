@@ -21,6 +21,8 @@ from guardrails import clean_image, redact_pii, safe_markdown
 import i18n
 from prompts import business_hours_line, ensure_default_content
 
+db.client.clear_staff()
+
 TITLE = "Eva, virtual support assistant"
 AVATARS = {"assistant": ":material/smart_toy:", "user": ":material/person:"}  # S1: no human-like avatar for Eva
 STAFF_AVATAR = ":material/support_agent:"  # C02: a staff reply is a person, labelled as one
@@ -289,7 +291,7 @@ def _with_typing_indicator(chunks, label):
 
 _init_db()
 app_settings.refresh()  # admin settings changed on the admin page apply from this run
-st.set_page_config(page_title="Eva · Telematix", page_icon=":material/smart_toy:",
+st.set_page_config(page_title="Eva · G4S Telematix", page_icon=":material/smart_toy:",
                    initial_sidebar_state="collapsed")
 st.markdown(CSS, unsafe_allow_html=True)
 ss = st.session_state

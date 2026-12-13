@@ -12,14 +12,13 @@ from datetime import datetime, timedelta, timezone
 
 import streamlit as st
 
-import db
+import store as db
 import limits
-from staff import browser, contact, require_staff, staff_email, staff_nav, transcript
+from staff import browser, contact, require_staff, sees_contact, staff_email, staff_nav, transcript
 
 st.title("Usage & audit")
 ROLE = require_staff()
 staff_nav()
-db.init_db()
 
 
 def _money(value):
@@ -72,8 +71,10 @@ def _conversations(start, end):
         return
     st.dataframe([{"#": c["id"], "Title": c["title"], "Started (UTC)": c["created_at"],
                    "Ended (UTC)": c["ended_at"], "Language": c["language"], "Outcome": c["outcome"] or "open",
-                   "Deleted by customer": c["deleted_at"] or "", "IP": contact(c["client_ip"]) or "",
-                   "Browser": browser(c["user_agent"]), "Messages": c["messages"], "Models": c["models"],
+                   "Deleted by customer": c["deleted_at"] or "",
+                   "IP": contact(c["client_ip"], redacted=not sees_contact()) or "",
+                   "Browser": "hidden (editors only)" if not sees_contact() else browser(c["user_agent"]),
+                   "Messages": c["messages"], "Models": c["models"],
                    "Knowledge tokens": c["knowledge_tokens"], "Tokens": c["tokens"], "Cost (USD)": round(c["cost_usd"], 4)} for c in conversations],
                  hide_index=True)
     st.caption("“Deleted by customer” is a soft delete: the chat is hidden from them but kept here. It is not "

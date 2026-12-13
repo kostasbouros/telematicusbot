@@ -32,17 +32,27 @@ def test_direct_vs_api(name, base_target):
     direct = harness.run(SCENARIOS[name], base_target)
     api = harness.ApiTarget(base_target)
     over_http = harness.run(SCENARIOS[name], api)
+    if name == "settings_polling":
+        # A missing staff actor is a DB constraint error directly, but the API facade rejects it before sending a write.
+        index = next(i for i, (label, _) in enumerate(direct) if label == "write without an actor is refused")
+        assert direct[index][1] == {"raises": "IntegrityError", "message": None}
+        assert over_http[index][1] == {"raises": "PermissionError", "message": "actor_required"}
+        direct.pop(index)
+        over_http.pop(index)
     harness.compare(direct, over_http, (base_target.name, api.name))
 
 
 def test_the_routed_function_really_travels_over_http(base_target):
-    """A passing comparison proves nothing if nothing went over the wire: every settings_version step is one GET."""
+    """A passing comparison proves settings reads and writes made the HTTP round trip."""
     api = harness.ApiTarget(base_target)
     trace = harness.run(SCENARIOS["settings_polling"], api)
     steps = sum("version" in label for label, _ in trace)
     assert steps >= 7
     assert api.requests.count(("GET", "/v1/settings/version")) == steps
-    assert {path for _, path in api.requests} == {"/v1/settings/version"}  # nothing else is routed yet
+    assert {path for _, path in api.requests} == {
+        "/v1/settings/version", "/v1/settings/overrides", "/v1/settings/history",
+        "/v1/settings/MAX_TOKENS", "/v1/settings/RETENTION_DAYS", "/v1/settings/EFFORT",
+    }
 
 
 def test_api_backend_catches_a_difference(base_target, monkeypatch):

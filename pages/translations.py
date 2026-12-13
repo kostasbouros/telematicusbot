@@ -7,7 +7,7 @@ languages and run the Google pre-translation. Rights are checked in i18n.py, not
 import streamlit as st
 
 import config
-import db
+import store as db
 import i18n
 import machine_translate
 from staff import friendly_error, is_translation_admin, require_staff, staff_email, staff_nav

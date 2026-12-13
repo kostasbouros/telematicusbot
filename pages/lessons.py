@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import streamlit as st
 
 import config
-import db
+import store as db
 import lesson_policy
 from guardrails import safe_markdown
 from staff import friendly_error, notify, require_staff, show_notices, staff_email, staff_nav
@@ -18,7 +18,8 @@ st.title("Lessons")
 EDITOR = require_staff() == "editor"
 staff_nav()
 show_notices()
-db.init_db()
+if config.DATA_ACCESS != "api":
+    db.init_db()
 ME = staff_email()
 
 active_count, tokens = db.lesson_usage()

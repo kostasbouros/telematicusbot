@@ -13,8 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import config
-import db
-import dbcore
+import store as db  # the database, or the data API when DATA_ACCESS=api (store routes what the API implements)
 
 RIGHTS = "Locked: decides who can sign in or change things. Set it in .env, so nobody can grant themselves rights."
 RESTART = "Read once when the app starts. Change it in .env and restart the app."
@@ -83,10 +82,12 @@ SETTINGS = {s.name: s for s in [
     _s("COMPETITORS", "Models & replies", "list", "", "Competitor names hidden from replies, separated by commas."),
     # --- Providers
     _s("ANTHROPIC_API_KEY", "Providers", "secret", "",
-       "Claude API key from the Claude Console (starts with sk-ant-). Stored in the database, shown only masked.",
+       "Claude API key from the Claude Console (starts with sk-ant-). Environment-only; change it there and restart.",
+       lock=RESTART,
        warn="A wrong key stops every Claude reply until it is fixed."),
     _s("GEMINI_API_KEY", "Providers", "secret", "",
-       "Google Gemini API key. Gemini is used only when this is set AND paid terms are confirmed below."),
+       "Google Gemini API key. Environment-only; change it there and restart. Gemini also needs paid terms confirmed below.",
+       lock=RESTART),
     _s("GEMINI_PAID_TIER_CONFIRMED", "Providers", "bool", "false",
        "Tick only once the Google account is on paid terms. Unpaid terms let Google use customer chats.",
        warn="Customer conversations go to Google when this is on and a key is set."),
@@ -192,12 +193,16 @@ SETTINGS = {s.name: s for s in [
     # --- Translations
     _s("GOOGLE_TRANSLATE_API_KEY", "Translations", "secret", "",
        "Google Cloud Translation API key for the Pre-translate button (a project with the Cloud Translation API "
-       "enabled; 500,000 characters a month free). Empty = the button is hidden.",
+       "enabled; 500,000 characters a month free). Environment-only; change it there and restart. Empty hides the button.",
+       lock=RESTART,
        warn="The English screen texts are sent to Google. Customer and model text never is."),
     # --- Data API (API prompt 4: everything but how a process reaches its data is kept in the database)
     _s("STORE_CONNECT_TIMEOUT_S", "Data API", "float", "2", "How long the app waits to reach the data API before it counts as down.", 0.2, 30),
     _s("STORE_READ_TIMEOUT_S", "Data API", "float", "10", "How long the app waits for one data API answer.", 1, 120),
     _s("STORE_LONG_READ_TIMEOUT_S", "Data API", "float", "30", "Same, for exports and erasures.", 5, 300),
+    _s("STORE_CACHE_TTL_S", "Data API", "float", "10",
+       "How long the app remembers UI text and the language list before asking the data API again (an unchanged answer costs no body). "
+       "0 = ask every time. A translation staff approve reaches customers within this time.", 0, 600),
     _s("EVA_API_SETTINGS_POLL_SECONDS", "Data API", "float", "5", "How often the data API re-reads these settings from the database.", 1, 300),
     _s("EVA_API_RATE_CHAT_READ", "Data API", "text", "1200,200", "Data API limit per chat token for reads: requests per minute,burst.",
        warn="Too low and customers see 'busy' errors; the limit is per API worker."),
@@ -255,6 +260,8 @@ SETTINGS = {s.name: s for s in [
     _s("EVA_API_URL", "Locked", "text", "", "Base URL of the Eva data API (DATA_ACCESS=api). https unless it is loopback.",
        lock=RESTART),
     _s("EVA_API_TOKEN", "Locked", "secret", "", "Bearer token (chat scope) for the Eva data API.", lock=RESTART),
+    _s("EVA_API_ADMIN_TOKEN", "Locked", "secret", "",
+       "Bearer token for staff-only data API calls. Keep it out of customer requests.", lock=RESTART),
     _s("MAX_CONCURRENT_MODEL_CALLS", "Locked", "int", "6", "Model calls running at once in this process.", lock=RESTART),
     _s("EVAL_JUDGE_MODEL", "Locked", "text", "claude-opus-5-5", "Model that grades the golden set.", lock=RESTART),
     _s("EVAL_DB_PATH", "Locked", "text", "data/evals.db", "Database for eval runs.", lock=RESTART),
@@ -504,7 +511,7 @@ def refresh(on_secrets_changed=None):
         version = db.settings_version()
     except db.OperationalError:  # database not migrated yet
         return False
-    seen = (dbcore.backend_id(), version)  # which database, at which settings version
+    seen = (db.backend_id(), version)  # which database, at which settings version
     if seen == _STATE["key"] or (version == 0 and not _STATE["active"]):
         _STATE["key"] = seen
         return False

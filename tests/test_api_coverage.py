@@ -25,14 +25,11 @@ INTERNAL = {
     "restore_check": 'pg_restore drill: ops.py only (D9)',
     "health_write": 'ops.py write probe (D9)',
     "last_success_by_provider": 'ops.py status line (D9)',
-    "purge_older_than": 'retention job run by the API itself (start-up and daily); no HTTP route, because a mass delete should not be one request away',
     "import_content": 'first-run defaults, run by the API at start-up',
     "ensure_default_items": 'start-up, same',
     "content_is_empty": 'start-up, same',
     "ensure_ui_strings": 'start-up default UI text',
     "record_eval_run": 'evals/ stays direct (D9)',
-    "list_eval_runs": 'evals/ and ETL only; no portal page calls it',
-    "get_eval_result": 'evals/ only',
     "put_eval_result": 'evals/ only',
     "add_score": 'evals/score_conversations.py only',
     "unscored_closed_conversations": 'evals/score_conversations.py only',
@@ -44,30 +41,10 @@ INTERNAL = {
     "message_in_conversation": 'the API\'s own check that a feedback message belongs to the chat it names',
     "ticket_conversation_id": 'the API\'s own ticket-to-conversation lookup that authorises request_number',
     "conversation_access": 'the API\'s own proof check for chat routes (DESIGN 3.3); the proofs travel in a header',
-    "list_erasures": 'no runtime caller (ETL only); add a route when a page needs it',
 }
 
 # Routed in DESIGN.md, not built yet. Shrink only.
-KNOWN_DEBT = {
-    "accuracy_stats", "activate_lesson", "add_review", "add_revision", "add_ui_language",
-    "add_ui_translation", "admin_conversations", "approve_lesson", "approve_revision",
-    "conversation_facts", "count_feedback", "count_tickets",
-    "create_category", "create_item", "current_reviews",
-    "dismiss_feedback", "erase_conversations",
-    "expiry_queue", "export_conversations", "find_conversations", "get_feedback",
-    "handback", "health_report", "latest_scores", "lesson_usage", "link_lesson_case", "list_budget_alerts", "list_categories", "list_feedback",
-    "list_grounding_flags", "list_items", "list_lessons", "list_publications", "list_ratings", "list_revisions",
-    "mark_grounding_reviewed", "message_timeline", "move_revision", "never_verified",
-    "open_handoffs", "outcome_stats", "pickup", "promote_lesson", "propose_lesson", "publish", "publish_preview",
-    "repeat_contacts", "repeat_contacts_by_device", "reply_sources", "reset_bucket",
-    "retire_lesson", "review_history", "score_spend_since",
-    "set_setting", "set_ui_language_enabled",
-    "set_ui_translation_status", "settings_history", "settings_overrides", "staff_idle",
-    "staff_reply", "staff_seen", "takeover_events", "thinking_billing_stats",
-    "tool_counts", "ui_languages", "ui_text", "ui_translation", "ui_translation_rows",
-    "unverified_items", "update_category", "update_item", "usage_breakdown", "usage_by_day", "usage_by_model",
-    "usage_rows", "verified_customer_ids"
-}
+KNOWN_DEBT = {"health_report"}
 KNOWN_DEBT_AT_PROMPT_2 = 108  # the ceiling: the set may not grow beyond what it was when it was created
 
 

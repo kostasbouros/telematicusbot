@@ -7,7 +7,7 @@ needs a regression case, a second editor's approval and activation (pages/lesson
 import streamlit as st
 
 import config
-import db
+import store as db
 import lesson_policy
 from guardrails import ECHOED, safe_markdown
 from staff import (contact, friendly_error, notify, reply_details, require_staff, sees_contact, show_notices, staff_email,
@@ -17,7 +17,6 @@ st.title("Feedback review")
 EDITOR = require_staff() == "editor"  # approving a lesson changes Eva's prompt: editors only
 staff_nav()
 show_notices()
-db.init_db()  # this page may be the first one opened after a restart (empty database)
 
 st.subheader("Accuracy (share of replies rated helpful)")
 stats = db.accuracy_stats()
@@ -112,11 +111,13 @@ if tickets and (total := db.count_tickets()) > len(tickets):
 if tickets:
     st.dataframe(
         [{"request": f"REQ-{t['ref']}", "created": t["created_at"], "kind": t["kind"], "type": t["request_type"],
-          "urgency": t["urgency"], "plate": contact(t["plate"]), "phone": contact(t["contact_phone"]),
-          "name": contact(t["contact_name"]),
-          "call": t["preferred_contact_time"], "language": t["language"], "summary": t["summary"],
+          "urgency": t["urgency"], "plate": contact(t["plate"], redacted=not sees_contact()),
+          "phone": contact(t["contact_phone"], redacted=not sees_contact()),
+          "name": contact(t["contact_name"], redacted=not sees_contact()),
+          "call": contact(t["preferred_contact_time"], redacted=not sees_contact()),
+          "language": t["language"], "summary": t["summary"],
           "reason": t["reason"], "conversation": t["conversation_id"],
-          "handoff payload": t["payload"]} for t in tickets],  # set on button and code-triggered handoffs
+          "handoff payload": contact(t["payload"], redacted=not sees_contact())} for t in tickets],
         hide_index=True,
     )
 else:

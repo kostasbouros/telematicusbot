@@ -14,11 +14,7 @@ ALLOWED_DIRS = ("dbcore/", "eva_api/", "store/", "tools/", "evals/", "tests/")
 SKIP_DIRS = {".venv", "venv", "__pycache__", ".git", "node_modules", "data", "reports", "static", "knowledge", ".vscode"}
 
 # Today's offenders (API prompt 3). Shrink only.
-KNOWN_DEBT = {
-    "analytics.py", "app_settings.py", "i18n.py", "kpi.py", "lesson_policy.py", "prompts.py", "staff.py", "staff_settings.py",
-    "pages/admin.py", "pages/audit.py", "pages/feedback.py", "pages/inbox.py", "pages/lessons.py", "pages/review.py",
-    "pages/translations.py",
-}
+KNOWN_DEBT = set()
 KNOWN_DEBT_AT_PROMPT_3 = 19  # API prompt 4 moved app.py, chatbot.py, limits.py and escalation.py to store  # the ceiling: the set may not grow beyond what it was when it was created
 
 

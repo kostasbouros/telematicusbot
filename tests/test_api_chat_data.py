@@ -244,7 +244,8 @@ def test_no_chat_data_route_has_an_unsafe_verb_that_edits_history(api):
 
 
 def test_the_chat_token_still_has_no_admin_route(api):
-    assert api.http.get("/v1/budget-alerts", headers=headers(proofs=())).status_code in (404, 405)  # the staff list is not built yet
+    response = api.http.get("/v1/budget-alerts", headers=headers(proofs=()))
+    assert response.status_code == 403 and response.json()["code"] == "forbidden_scope"
     assert raw is not None
 
 

@@ -65,7 +65,10 @@ def last_staff_message_id(conversation_id):
 
 def takeover_holder(conversation_id):
     """db returns the staff email; the chat scope gets "staff" or None (callers only test it for truth)."""
-    return _call("GET", f"/v1/conversations/{conversation_id}/takeover", absent={"not_found": {"holder": None}})["holder"]
+    admin = client.staff_identity() is not None
+    return client.get().request("GET", f"/v1/conversations/{conversation_id}/takeover",
+                                proofs=not admin, admin=admin,
+                                absent={"not_found": {"holder": None}})["holder"]
 
 
 def record_tool_call(conversation_id, tool, args_hash, status, model):
@@ -100,6 +103,10 @@ def spend_between(start, end):
 def take_token(key, capacity, per_second, now=None):
     """Spends a token: never retried (a second attempt would take a second token)."""
     body = {"key": key, "capacity": capacity, "per_second": per_second, "now": now}
+    if key.startswith("login:"):
+        return client.get().request("POST", "/v1/rate-limit-checks", body=body, admin=True,
+                                    admin_unattributed=client.staff_identity() is None,
+                                    never_retry=True)["allowed"]
     return client.get().request("POST", "/v1/rate-limit-checks", body=body)["allowed"]
 
 

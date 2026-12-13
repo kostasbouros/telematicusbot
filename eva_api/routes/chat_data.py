@@ -15,6 +15,7 @@ from eva_api.problems import ProblemError
 
 router = APIRouter()
 CHAT = access(("chat",))
+RATE_CHECK = access(("chat", "admin:read"))
 ERRORS = problems_for(401, 403, 404, 422, 429, 503, 500)
 STAFF_BUCKETS = ("login:",)  # rate-limit keys a chat token may not spend: it must not be able to lock a staff member out
 MAX_LIST = 200
@@ -140,11 +141,18 @@ def latest_staff_message(conversation_id: ChatId, request: Request, _=Depends(CH
     return JSONResponse({"message_id": dbcall.call(db.last_staff_message_id, conversation_id)})
 
 
-@_route("get", "/v1/conversations/{id}/takeover", ["takeover_holder"], "get_conversations_id_takeover",
-        "Whether a person holds this chat: \"staff\" or null (the chat scope never sees who)")
-def takeover(conversation_id: ChatId, request: Request, _=Depends(CHAT)):
-    chat.authorise(request, conversation_id)
-    return JSONResponse({"holder": "staff" if dbcall.call(db.takeover_holder, conversation_id) else None})
+@router.get("/v1/conversations/{id}/takeover", operation_id="get_conversations_id_takeover", tags=["chat", "staff-portal"],
+            summary="Whether staff holds this chat; the staff scope sees the holder",
+            responses=ERRORS,
+            openapi_extra={"x-db-functions": ["takeover_holder"], "x-min-role": "viewer (admin) or none (chat)",
+                           "security": [{"bearerAuth": ["chat"]}, {"bearerAuth": ["admin:read"]}]})
+def takeover(conversation_id: ChatId, request: Request, principal=Depends(access(("chat", "admin:read")))):
+    if principal.kind == "chat":
+        chat.authorise(request, conversation_id)
+    elif not principal.actor or principal.role not in ("viewer", "editor", "admin", "translator"):
+        raise ProblemError("actor_required")
+    holder = dbcall.call(db.takeover_holder, conversation_id)
+    return JSONResponse({"holder": ("staff" if holder else None) if principal.kind == "chat" else holder})
 
 
 @_route("post", "/v1/conversations/{id}/tool-calls", ["record_tool_call"], "post_conversations_id_tool_calls",
@@ -191,10 +199,14 @@ def spend(start: str, end: str, _=Depends(CHAT)):
     return JSONResponse({"usd": dbcall.call(db.spend_between, start, end)})
 
 
-@_route("post", "/v1/rate-limit-checks", ["take_token"], "post_rate_limit_checks",
-        "Take one token from a bucket (not the staff login: buckets). Not retried: it spends a token")
-def rate_limit_check(body: RateCheck, _=Depends(CHAT)):
-    if body.key.startswith(STAFF_BUCKETS):
+@router.post("/v1/rate-limit-checks", operation_id="post_rate_limit_checks", tags=["chat", "staff-portal"],
+             summary="Take one token from an abuse or staff sign-in bucket", responses=ERRORS,
+             openapi_extra={"x-db-functions": ["take_token"], "x-min-role": "none",
+                            "security": [{"bearerAuth": ["chat"]}, {"bearerAuth": ["admin:read"]}]})
+def rate_limit_check(body: RateCheck, principal=Depends(RATE_CHECK)):
+    if principal.kind == "chat" and body.key.startswith(STAFF_BUCKETS):
+        raise ProblemError("forbidden_scope")
+    if principal.kind == "admin" and not body.key.startswith(STAFF_BUCKETS):
         raise ProblemError("forbidden_scope")
     return JSONResponse({"allowed": dbcall.call(db.take_token, body.key, body.capacity, body.per_second, body.now)})
 

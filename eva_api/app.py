@@ -12,11 +12,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 import app_settings
 import db
 import dbcore
+import store
 from eva_api import openapi, problems, settings
 from eva_api.auth import access
 from eva_api.middleware import ApiMiddleware
 from eva_api.problems import ProblemError
-from eva_api.routes import chat_data, content, conversations, health
+from eva_api.routes import chat_data, content, content_staff, conversations, health, lessons, staff_portal, translations, ui
 from eva_api.routes import settings as settings_routes
 
 log = logging.getLogger("eva_api")
@@ -25,15 +26,16 @@ JSON_PROBLEM = "application/problem+json"
 
 def _startup():
     """init_db once (migrations), then apply the admin settings overrides to this process (DESIGN 8)."""
-    db.init_db()
-    app_settings.refresh(on_secrets_changed=lambda: None)  # the API holds no model clients
-    _first_run_and_retention()
+    with store.direct():  # the API IS the data layer: its own settings, defaults and purge never go over HTTP
+        db.init_db()
+        app_settings.refresh(on_secrets_changed=lambda: None)  # the API holds no model clients
+        _first_run_and_retention()
 
 
 def _first_run_and_retention():
     """What the app does itself with DATA_ACCESS=direct and the API does once it owns the data: the first-run defaults
-    (knowledge/*.md, UI text; both only fill what is missing) and the retention purge (no HTTP route: a mass delete should
-    not be one request away). A failure is logged by class name and never stops the API."""
+    (knowledge/*.md and UI text; both only fill what is missing) and the scheduled retention purge.
+    Manual purges require an audited, idempotent admin request. A startup failure is logged by class name and never stops the API."""
     import config
     import i18n
     import prompts
@@ -47,14 +49,20 @@ def _first_run_and_retention():
 async def _daily_retention():
     while True:
         await asyncio.sleep(24 * 3600)
-        await anyio.to_thread.run_sync(_first_run_and_retention)
+        with store.direct():
+            await anyio.to_thread.run_sync(_first_run_and_retention)
+
+
+def _refresh_direct():
+    with store.direct():
+        app_settings.refresh(on_secrets_changed=lambda: None)
 
 
 async def _poll_settings():
     while True:
         await asyncio.sleep(settings.settings_poll_seconds())
         try:
-            await anyio.to_thread.run_sync(lambda: app_settings.refresh(on_secrets_changed=lambda: None))
+            await anyio.to_thread.run_sync(_refresh_direct)
         except Exception as exc:  # noqa: BLE001  keep polling; the class name is enough
             log.warning("settings refresh failed: %s", type(exc).__name__)
 
@@ -114,6 +122,11 @@ def create_app():
     app.include_router(conversations.router)
     app.include_router(chat_data.router)
     app.include_router(content.router)
+    app.include_router(content_staff.router)
+    app.include_router(lessons.router)
+    app.include_router(ui.router)
+    app.include_router(translations.router)
+    app.include_router(staff_portal.router)
     app.include_router(settings_routes.router)
 
     @app.get("/openapi.json", include_in_schema=False)

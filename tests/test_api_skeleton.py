@@ -337,6 +337,83 @@ def test_settings_version_matches_db_and_supports_etag(api):
     assert changed.status_code == 200 and changed.json()["version"] == db.settings_version() > first.json()["version"]
 
 
+def test_settings_put_is_admin_only_and_locked_provider_keys_stay_locked(api):
+    editor_headers = _auth(ADMIN, actor=EDITOR)
+    admin_headers = _auth(ADMIN, actor=BOSS)
+    editable = {"value": "7", "old_display": "5", "new_display": "7", "reason": "test"}
+    _problem(api.put("/v1/settings/MAX_TOOL_ROUNDS", headers=editor_headers, json=editable),
+             "forbidden_role", 403)
+    _problem(api.put("/v1/settings/MAX_TOOL_ROUNDS", headers=_auth(ADMIN), json=editable),
+             "actor_required", 403)
+    locked = {**editable, "value": "synthetic-secret"}
+    _problem(api.put("/v1/settings/ANTHROPIC_API_KEY", headers=admin_headers, json=locked),
+             "setting_locked", 403)
+    assert "ANTHROPIC_API_KEY" not in db.settings_overrides()
+    assert api.put("/v1/settings/MAX_TOOL_ROUNDS", headers=admin_headers, json=editable).status_code == 204
+    assert db.settings_history()[0]["actor"] == BOSS
+
+
+def test_read_heavy_settings_content_lessons_and_translation_routes_support_304(api):
+    admin_headers = _auth(ADMIN, actor=BOSS)
+    translator_headers = _auth(ADMIN, actor=TRANS)
+    for path, headers in (
+        ("/v1/settings/overrides", admin_headers),
+        ("/v1/settings/history?limit=10", admin_headers),
+        ("/v1/content/categories", admin_headers),
+        ("/v1/lessons?status=all", admin_headers),
+        ("/v1/ui-translations?lang=de", translator_headers),
+    ):
+        first = api.get(path, headers=headers)
+        assert first.status_code == 200 and first.headers.get("etag"), path
+        unchanged = api.get(path, headers={**headers, "If-None-Match": first.headers["etag"]})
+        assert unchanged.status_code == 304 and unchanged.content == b"", path
+
+
+def test_content_two_person_approval_and_publication_idempotency_over_http(api, monkeypatch):
+    monkeypatch.setattr(config, "CONTENT_TWO_PERSON", True)
+    editor_headers = _auth(ADMIN, actor=EDITOR)
+    admin_headers = _auth(ADMIN, actor=BOSS)
+    missing_key = api.post("/v1/content/categories", headers=editor_headers, json={"name": "Prompt Five"})
+    _problem(missing_key, "validation_failed", 422)
+
+    category = api.post(
+        "/v1/content/categories",
+        headers={**editor_headers, "Idempotency-Key": "category-create-01"},
+        json={"name": "Prompt Five"},
+    )
+    assert category.status_code == 201
+    category_id = category.json()["category_id"]
+    item = api.post(
+        f"/v1/content/categories/{category_id}/items",
+        headers={**editor_headers, "Idempotency-Key": "item-create-0001"},
+        json={"title": "Synthetic item", "body": "A test-only answer."},
+    )
+    assert item.status_code == 201
+    item_id = item.json()["item_id"]
+    revisions = api.get(f"/v1/content/items/{item_id}/revisions", headers=editor_headers).json()["items"]
+    revision_id = revisions[0]["id"]
+    assert api.post(f"/v1/content/revisions/{revision_id}/transitions", headers=editor_headers,
+                    json={"action": "submit"}).status_code == 204
+    _problem(api.post(f"/v1/content/revisions/{revision_id}/approval", headers=editor_headers, json={}),
+             "self_approval", 409)
+    assert api.post(f"/v1/content/revisions/{revision_id}/approval", headers=admin_headers, json={}).status_code == 204
+
+    key = "publication-prompt5-01"
+    payload = {"reason": "test publication"}
+    publications_before = len(db.list_publications())
+    first = api.post("/v1/content/publications", headers={**admin_headers, "Idempotency-Key": key}, json=payload)
+    replay = api.post("/v1/content/publications", headers={**admin_headers, "Idempotency-Key": key}, json=payload)
+    assert first.status_code == replay.status_code == 201
+    assert first.json() == replay.json() and replay.headers["idempotent-replayed"] == "true"
+    assert len(db.list_publications()) == publications_before + 1
+
+
+def test_translator_can_read_translations_but_not_content(api):
+    translator_headers = _auth(ADMIN, actor=TRANS)
+    assert api.get("/v1/ui-translations?lang=de", headers=translator_headers).status_code == 200
+    _problem(api.get("/v1/content/categories", headers=translator_headers), "forbidden_role", 403)
+
+
 # --- logging: one line, no data --------------------------------------------------------------------------------------------
 
 def test_access_log_has_the_template_not_the_url_and_no_secrets(api, caplog):
@@ -415,7 +492,7 @@ def test_lifespan_runs_init_db_once_and_applies_settings_without_model_clients(m
 def test_refresh_calls_the_hook_instead_of_clearing_clients_when_a_secret_changes(monkeypatch):
     for name in aps.SECRETS:
         monkeypatch.setenv(name, "")
-    db.set_setting("ANTHROPIC_API_KEY", "sk-ant-" + "x" * 30, "", "set", EDITOR, "test")
+    db.set_setting("EVA_API_ADMIN_TOKEN_SHA256", "synthetic-token-hash", "", "set", EDITOR, "test")
     seen = []
     monkeypatch.setattr(aps, "_clear_clients", lambda: seen.append("cleared"))
     assert aps.refresh(on_secrets_changed=lambda: seen.append("hook")) is True

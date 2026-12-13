@@ -292,9 +292,15 @@ def test_the_ticket_cap_and_idempotent_ticket_through_store(api, monkeypatch):
         store.client.reset_proofs(token)
 
 
-def test_the_unrouted_ticket_list_still_comes_from_db(api):
+def test_the_staff_ticket_list_uses_the_api(api, monkeypatch):
     cid = new_chat()
     db.create_ticket(cid, "request", {"reason": "r", "summary": "s"})
+    actor = "editor@example.com"
+    monkeypatch.setattr(config, "STAFF_EDITORS", {actor})
+    token = store.client.bind_staff(actor, "editor")
     before = len(api.requests)
-    assert [t["id"] for t in store.list_tickets()] == [t["id"] for t in db.list_tickets()]
-    assert len(api.requests) == before  # staff list: no HTTP until the portal moves
+    try:
+        assert [t["id"] for t in store.list_tickets()] == [t["id"] for t in db.list_tickets()]
+    finally:
+        store.client.reset_staff(token)
+    assert len(api.requests) > before

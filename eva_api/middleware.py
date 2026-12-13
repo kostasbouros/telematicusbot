@@ -103,11 +103,17 @@ class ApiMiddleware:
         route = scope.get("route")
         principal = scope.get("state", {}).get("principal")
         actor = getattr(principal, "actor", None)
-        access_log.info(json.dumps({
+        event = {
             "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",
             "request_id": request_id, "method": scope["method"],
             "route": getattr(route, "path", "unmatched"), "status": code,
             "duration_ms": round((time.perf_counter() - started) * 1000, 2),
             "scope": getattr(principal, "kind", "-"), "role": getattr(principal, "role", None) or "-",
             "actor_hash": hashlib.sha256(actor.encode()).hexdigest()[:12] if actor else "-",
-            "db_calls": stats["calls"], "db_ms": round(stats["seconds"] * 1000, 2)}))
+            "db_calls": stats["calls"], "db_ms": round(stats["seconds"] * 1000, 2)}
+        state = scope.get("state", {})
+        if state.get("audit_action"):
+            event["audit_action"] = state["audit_action"]
+            if isinstance(state.get("audit_count"), int):
+                event["audit_count"] = state["audit_count"]
+        access_log.info(json.dumps(event))

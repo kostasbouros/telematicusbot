@@ -1,0 +1,507 @@
+"""Staff-portal routes for review, takeover, audit, analytics and data protection."""
+from datetime import date, datetime
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+import config
+import db
+from eva_api import chat, dbcall
+from eva_api.auth import Principal, access
+from eva_api.openapi import problems_for
+from eva_api.problems import ProblemError
+
+router = APIRouter()
+VIEWER = access(("admin:read",), role="viewer")
+EDITOR = access(("admin:write",), role="editor")
+EDITOR_DESTRUCTIVE = access(("admin:write",), role="editor", destructive=True)
+MAX_PAGE = 200
+MAX_CURSOR_ROWS = 1000
+MAX_WINDOW_DAYS = 93
+REDACTED_FIELDS = frozenset({
+    "client_ip", "user_agent", "contact_phone", "plate", "contact_name", "preferred_contact_time", "payload",
+})
+ERRORS = problems_for(401, 403, 404, 409, 422, 429, 503, 500)
+
+
+def _route(method, path, functions, operation_id, summary, role="viewer", *, destructive=False, status_code=None):
+    scope = "admin:read" if role == "viewer" else "admin:write"
+    responses = dict(ERRORS)
+    options = {
+        "operation_id": operation_id,
+        "tags": ["staff-portal"],
+        "summary": summary,
+        "responses": responses,
+        "openapi_extra": {"x-db-functions": functions, "x-min-role": role,
+                          "security": [{"bearerAuth": [scope]}]},
+    }
+    if status_code is not None:
+        options["status_code"] = status_code
+    return getattr(router, method)(path, **options)
+
+
+def _problem(field, message):
+    raise ProblemError("validation_failed", errors=[{"field": field, "message": message}])
+
+
+def _parse_time(value, field):
+    if not isinstance(value, str) or not value:
+        _problem(field, "required ISO date or UTC timestamp")
+    try:
+        parsed = date.fromisoformat(value) if len(value) == 10 else datetime.fromisoformat(value)
+    except ValueError:
+        _problem(field, "invalid ISO date or UTC timestamp")
+    if isinstance(parsed, datetime) and parsed.utcoffset() is not None:
+        _problem(field, "timestamps must be UTC without a timezone suffix")
+    return datetime.combine(parsed, datetime.min.time()) if isinstance(parsed, date) and not isinstance(parsed, datetime) else parsed
+
+
+def _window(start, end):
+    first, last = _parse_time(start, "start"), _parse_time(end, "end")
+    if first > last:
+        _problem("start", "must not be after end")
+    first_day = first.date() if isinstance(first, datetime) else first
+    last_day = last.date() if isinstance(last, datetime) else last
+    if (last_day - first_day).days + 1 > MAX_WINDOW_DAYS:
+        _problem("window", "window_too_large: at most 93 days")
+
+
+def _page(rows, limit, cursor=None, key="id"):
+    cursor_value = lambda row: key(row) if callable(key) else row.get(key)
+    capped = len(rows) > MAX_CURSOR_ROWS
+    rows = rows[:MAX_CURSOR_ROWS]
+    if cursor is not None:
+        position = next((i for i, row in enumerate(rows) if str(cursor_value(row)) == cursor), None)
+        if position is None:
+            _problem("cursor", "cursor_too_deep")
+        if capped and position == len(rows) - 1:
+            _problem("cursor", "cursor_too_deep")
+        rows = rows[position + 1:]
+    items = rows[:limit]
+    more = len(rows) > limit or (capped and len(rows) > 0 and len(items) == len(rows))
+    next_cursor = str(cursor_value(items[-1])) if items and more else None
+    return {"items": items, "next_cursor": next_cursor}
+
+
+def _redact(value, principal):
+    if principal.role not in ("viewer", "translator"):
+        return value
+    if isinstance(value, list):
+        return [_redact(row, principal) for row in value]
+    if isinstance(value, dict):
+        return {key: None if key in REDACTED_FIELDS else _redact(item, principal) for key, item in value.items()}
+    return value
+
+
+def _ids(text, field="ids", maximum=200):
+    if text is None:
+        return None
+    try:
+        values = [int(item) for item in text.split(",") if item.strip()]
+    except ValueError:
+        _problem(field, "comma-separated integers required")
+    if len(values) > maximum:
+        _problem(field, f"at most {maximum} ids")
+    return values
+
+
+class ReviewRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    conversation_id: int | None = None
+    week: str | None = None
+    sample_reason: str | None = None
+    reviewer: str | None = None
+    tag: str | None = None
+    severity: str | None = None
+    disposition: str | None = None
+    intent: str | None = None
+    linked_case_id: str | None = None
+    linked_lesson_id: int | None = None
+    linked_revision_id: int | None = None
+    supersedes: int | None = None
+
+
+class ReviewCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    row: ReviewRow
+
+
+class StaffReply(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=config.MAX_INPUT_CHARS)
+
+
+class IdsBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[int] = Field(min_length=1, max_length=50)
+
+
+class ConversationSearch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    conversation_id: int | None = None
+    contact: str | None = Field(default=None, max_length=200)
+    customer_id: str | None = Field(default=None, max_length=200)
+
+
+class CustomerLookup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    conversation_ids: list[int] = Field(max_length=50)
+
+
+class RateBucketReset(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key: str = Field(max_length=200, pattern=r"^login:.+$")
+
+
+class RetentionPurge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    days: int = Field(ge=1, le=3650)
+
+
+@_route("get", "/v1/handoffs", ["open_handoffs"], "get_handoffs", "Open customer handoffs")
+def handoffs(limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 100, cursor: str | None = None,
+             principal: Principal = Depends(VIEWER)):
+    rows = dbcall.call(db.open_handoffs)
+    return JSONResponse(_redact(_page(rows, limit, cursor, "conversation_id"), principal))
+
+
+@_route("post", "/v1/conversations/{id}/takeover-claims", ["pickup"], "post_conversations_id_takeover_claims",
+        "Claim a conversation for live staff handling", role="editor")
+def pickup(conversation_id: Annotated[int, Path(alias="id")], principal: Principal = Depends(EDITOR)):
+    if not dbcall.call(db.pickup, conversation_id, principal.actor):
+        raise ProblemError("takeover_held")
+    return JSONResponse({"held": True})
+
+
+@_route("post", "/v1/conversations/{id}/staff-replies", ["staff_reply"], "post_conversations_id_staff_replies",
+        "Append a reply as the current takeover holder", role="editor", status_code=201)
+def staff_reply(conversation_id: Annotated[int, Path(alias="id")], body: StaffReply, request: Request,
+                principal: Principal = Depends(EDITOR)):
+    payload = {"conversation_id": conversation_id, "actor": principal.actor, "text": body.text}
+
+    def run():
+        message_id = dbcall.call(db.staff_reply, conversation_id, principal.actor, body.text)
+        if message_id is None:
+            raise ProblemError("not_holder")
+        return {"message_id": message_id}
+
+    return chat.keyed(request, principal, "/v1/conversations/{id}/staff-replies", payload,
+                      run,
+                      status=201)
+
+
+@_route("post", "/v1/conversations/{id}/handbacks", ["handback"], "post_conversations_id_handbacks",
+        "Return a conversation to Eva", role="editor", status_code=204)
+def handback(conversation_id: Annotated[int, Path(alias="id")], principal: Principal = Depends(EDITOR)):
+    if not dbcall.call(db.handback, conversation_id, principal.actor):
+        raise ProblemError("not_holder")
+    return Response(status_code=204)
+
+
+@_route("get", "/v1/conversations/{id}/takeover-events", ["takeover_events"],
+        "get_conversations_id_takeover_events", "Append-only takeover history")
+def takeover_events(conversation_id: Annotated[int, Path(alias="id")], _=Depends(VIEWER)):
+    return JSONResponse({"items": dbcall.call(db.takeover_events, conversation_id)})
+
+
+@_route("get", "/v1/tickets", ["list_tickets"], "get_tickets", "Staff ticket queue")
+def tickets(limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 100, cursor: str | None = None,
+            principal: Principal = Depends(VIEWER)):
+    rows = dbcall.call(db.list_tickets, None, MAX_CURSOR_ROWS + 1)
+    return JSONResponse(_redact(_page(rows, limit, cursor), principal))
+
+
+@_route("get", "/v1/counts/tickets", ["count_tickets"], "get_counts_tickets", "Total support-ticket count")
+def count_tickets(_=Depends(VIEWER)):
+    return JSONResponse({"count": dbcall.call(db.count_tickets)})
+
+
+@_route("get", "/v1/counts/feedback", ["count_feedback"], "get_counts_feedback", "Feedback count by queue status")
+def count_feedback(status: str = "new", _=Depends(VIEWER)):
+    return JSONResponse({"count": dbcall.call(db.count_feedback, status)})
+
+
+@_route("get", "/v1/feedback", ["list_feedback"], "get_feedback_queue", "Reply feedback queue")
+def feedback(status: str = "new", limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 100, cursor: str | None = None,
+             principal: Principal = Depends(VIEWER)):
+    rows = dbcall.call(db.list_feedback, status, MAX_CURSOR_ROWS + 1)
+    return JSONResponse(_redact(_page(rows, limit, cursor), principal))
+
+
+@_route("get", "/v1/feedback/{id}", ["get_feedback"], "get_feedback_id", "One feedback item")
+def get_feedback(feedback_id: Annotated[int, Path(alias="id")], principal: Principal = Depends(VIEWER)):
+    row = dbcall.call(db.get_feedback, feedback_id)
+    return JSONResponse(_redact(row, principal))
+
+
+@_route("post", "/v1/feedback/{id}/dismissal", ["dismiss_feedback"], "post_feedback_id_dismissal",
+        "Dismiss a feedback item", role="editor", status_code=204)
+def dismiss_feedback(feedback_id: Annotated[int, Path(alias="id")], _=Depends(EDITOR)):
+    dbcall.call(db.dismiss_feedback, feedback_id)
+    return Response(status_code=204)
+
+
+@_route("get", "/v1/grounding-flags", ["list_grounding_flags"], "get_grounding_flags", "Replies with grounding flags")
+def grounding_flags(limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 100, cursor: str | None = None,
+                    _=Depends(VIEWER)):
+    rows = dbcall.call(db.list_grounding_flags, MAX_CURSOR_ROWS + 1)
+    return JSONResponse(_page(rows, limit, cursor))
+
+
+@_route("post", "/v1/messages/{id}/grounding-review", ["mark_grounding_reviewed"],
+        "post_messages_id_grounding_review", "Mark grounding flags as reviewed", role="editor", status_code=204)
+def mark_grounding_reviewed(message_id: Annotated[int, Path(alias="id")], _=Depends(EDITOR)):
+    dbcall.call(db.mark_grounding_reviewed, message_id)
+    return Response(status_code=204)
+
+
+@_route("get", "/v1/accuracy", ["accuracy_stats"], "get_accuracy", "Reply accuracy by model")
+def accuracy(_=Depends(VIEWER)):
+    return JSONResponse({"items": dbcall.call(db.accuracy_stats)})
+
+
+@_route("get", "/v1/conversation-outcomes", ["outcome_stats"], "get_conversation_outcomes",
+        "Conversation counts by outcome")
+def conversation_outcomes(_=Depends(VIEWER)):
+    return JSONResponse({"outcomes": dbcall.call(db.outcome_stats)})
+
+
+@_route("get", "/v1/ratings", ["list_ratings"], "get_ratings", "Conversation ratings")
+def ratings(limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 50, cursor: str | None = None,
+            _=Depends(VIEWER)):
+    rows = dbcall.call(db.list_ratings, MAX_CURSOR_ROWS + 1)
+    return JSONResponse(_page(rows, limit, cursor,
+                              lambda row: f"{row['created_at']}|{row['conversation_id']}"))
+
+
+@_route("post", "/v1/reviews", ["add_review"], "post_reviews", "Append a review finding",
+        role="editor", status_code=201)
+def add_review(body: ReviewCreate, request: Request, idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+               principal: Principal = Depends(EDITOR)):
+    row = body.row.model_dump()
+    row["reviewer"] = principal.actor
+    payload = {"row": row}
+    run = lambda: {"review_id": dbcall.call(db.add_review, row)}
+    if idempotency_key:
+        return chat.keyed(request, principal, "/v1/reviews", payload, run, status=201)
+    return JSONResponse(run(), status_code=201)
+
+
+@_route("get", "/v1/reviews", ["current_reviews"], "get_reviews", "Current review findings")
+def reviews(conversation_ids: str | None = None, limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 100,
+            cursor: str | None = None, _=Depends(VIEWER)):
+    ids = _ids(conversation_ids, "conversation_ids")
+    rows = dbcall.call(db.current_reviews, ids)
+    return JSONResponse(_page(rows, limit, cursor))
+
+
+@_route("get", "/v1/conversations/{id}/reviews", ["review_history"],
+        "get_conversations_id_reviews", "Review history for one conversation")
+def review_history(conversation_id: Annotated[int, Path(alias="id")], limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 100,
+                   cursor: str | None = None, _=Depends(VIEWER)):
+    rows = dbcall.call(db.review_history, conversation_id)
+    return JSONResponse(_page(rows, limit, cursor))
+
+
+@_route("get", "/v1/scores", ["latest_scores"], "get_scores", "Latest judge score for each conversation")
+def scores(limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 100, cursor: str | None = None, _=Depends(VIEWER)):
+    rows = dbcall.call(db.latest_scores)
+    return JSONResponse(_page(rows, limit, cursor, "conversation_id"))
+
+
+@_route("get", "/v1/score-spend", ["score_spend_since"], "get_score_spend", "Judge spend since a UTC date")
+def score_spend(start: str, _=Depends(VIEWER)):
+    _parse_time(start, "start")
+    return JSONResponse({"usd": dbcall.call(db.score_spend_since, start)})
+
+
+@_route("get", "/v1/audit/conversations", ["admin_conversations"], "get_audit_conversations",
+        "Conversations and usage summary in a bounded window")
+def audit_conversations(start: str, end: str, limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = MAX_PAGE,
+                        cursor: str | None = None, principal: Principal = Depends(VIEWER)):
+    _window(start, end)
+    rows = dbcall.call(db.admin_conversations, start, end, MAX_CURSOR_ROWS + 1)
+    return JSONResponse(_redact(_page(rows, limit, cursor), principal))
+
+
+@_route("get", "/v1/conversations/{id}/timeline", ["message_timeline"],
+        "get_conversations_id_timeline", "Conversation transcript with staff and usage details")
+def timeline(conversation_id: Annotated[int, Path(alias="id")], _=Depends(VIEWER)):
+    return JSONResponse({"items": dbcall.call(db.message_timeline, conversation_id)})
+
+
+def _windowed(function, start, end):
+    _window(start, end)
+    return dbcall.call(function, start, end)
+
+
+@_route("get", "/v1/analytics/usage-by-model", ["usage_by_model"], "get_analytics_usage_by_model",
+        "Usage totals per provider and model")
+def usage_by_model(start: str, end: str, _=Depends(VIEWER)):
+    return JSONResponse({"items": _windowed(db.usage_by_model, start, end)})
+
+
+@_route("get", "/v1/analytics/usage-by-day", ["usage_by_day"], "get_analytics_usage_by_day",
+        "Usage totals per day and model")
+def usage_by_day(start: str, end: str, _=Depends(VIEWER)):
+    return JSONResponse({"items": _windowed(db.usage_by_day, start, end)})
+
+
+@_route("get", "/v1/analytics/usage-rows", ["usage_rows"], "get_analytics_usage_rows",
+        "Usage ledger rows in a bounded window")
+def usage_rows(start: str, end: str, limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 200,
+               cursor: str | None = None, _=Depends(VIEWER)):
+    return JSONResponse(_page(_windowed(db.usage_rows, start, end), limit, cursor))
+
+
+@_route("get", "/v1/analytics/usage-breakdown", ["usage_breakdown"], "get_analytics_usage_breakdown",
+        "Usage breakdown in a bounded window")
+def usage_breakdown(start: str, end: str, _=Depends(VIEWER)):
+    return JSONResponse({"items": _windowed(db.usage_breakdown, start, end)})
+
+
+@_route("get", "/v1/analytics/thinking-billing", ["thinking_billing_stats"],
+        "get_analytics_thinking_billing", "Thinking-token billing statistics")
+def thinking_billing(start: str, end: str, _=Depends(VIEWER)):
+    return JSONResponse({"items": _windowed(db.thinking_billing_stats, start, end)})
+
+
+@_route("get", "/v1/analytics/tool-counts", ["tool_counts"], "get_analytics_tool_counts",
+        "Tool outcomes in a bounded window")
+def tool_counts(start: str, end: str, _=Depends(VIEWER)):
+    return JSONResponse({"items": _windowed(db.tool_counts, start, end)})
+
+
+@_route("get", "/v1/analytics/reply-sources", ["reply_sources"], "get_analytics_reply_sources",
+        "Reply source ids in a bounded window")
+def reply_sources(start: str, end: str, _=Depends(VIEWER)):
+    return JSONResponse({"items": _windowed(db.reply_sources, start, end)})
+
+
+@_route("get", "/v1/analytics/conversation-facts", ["conversation_facts"],
+        "get_analytics_conversation_facts", "Counts-only conversation facts in a bounded window")
+def conversation_facts(start: str, end: str, limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 200,
+                       cursor: str | None = None, _=Depends(VIEWER)):
+    return JSONResponse(_page(_windowed(db.conversation_facts, start, end), limit, cursor))
+
+
+@_route("get", "/v1/analytics/repeat-contacts", ["repeat_contacts", "repeat_contacts_by_device"],
+        "get_analytics_repeat_contacts", "Repeat contacts in a bounded window")
+def repeat_contacts(start: str, end: str, days: Annotated[int, Query(ge=0, le=365)] = 30,
+                    by: str = "contact", _=Depends(VIEWER)):
+    _window(start, end)
+    if by not in ("contact", "device"):
+        _problem("by", "must be contact or device")
+    function = db.repeat_contacts_by_device if by == "device" else db.repeat_contacts
+    repeats, base = dbcall.call(function, start, end, days)
+    return JSONResponse({"repeats": repeats, "base": base})
+
+
+@_route("get", "/v1/budget-alerts", ["list_budget_alerts"], "get_budget_alerts", "Recorded budget crossings")
+def budget_alerts(limit: Annotated[int, Query(ge=0, le=200)] = 20, _=Depends(VIEWER)):
+    return JSONResponse({"items": dbcall.call(db.list_budget_alerts, limit)})
+
+
+@_route("get", "/v1/eval-runs", ["list_eval_runs"], "get_eval_runs", "Stored evaluation runs")
+def eval_runs(limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 100, cursor: str | None = None,
+              _=Depends(VIEWER)):
+    return JSONResponse(_page(dbcall.call(db.list_eval_runs), limit, cursor))
+
+
+@_route("get", "/v1/eval-results/{key}", ["get_eval_result"], "get_eval_results_key",
+        "Cached evaluation result")
+def eval_result(key: Annotated[str, Path(min_length=1, max_length=200)], _=Depends(VIEWER)):
+    return JSONResponse({"result": dbcall.call(db.get_eval_result, key)})
+
+
+@_route("post", "/v1/conversation-searches", ["find_conversations"], "post_conversation_searches",
+        "Find conversations by id or customer contact", role="editor")
+def find_conversations(body: ConversationSearch, _=Depends(EDITOR)):
+    if body.conversation_id is None and not body.contact:
+        _problem("conversation_id/contact", "provide a conversation id or a contact")
+    if body.conversation_id is not None and (body.contact is not None or body.customer_id is not None):
+        _problem("body", "conversation_id cannot be combined with contact fields")
+    if body.customer_id is not None and not body.contact:
+        _problem("customer_id", "requires contact")
+    return JSONResponse({"conversation_ids": dbcall.call(db.find_conversations, body.conversation_id,
+                                                          body.contact, body.customer_id)})
+
+
+@_route("post", "/v1/verified-customer-lookups", ["verified_customer_ids"],
+        "post_verified_customer_lookups", "Find distinct verified customer ids", role="editor")
+def verified_customer_ids(body: CustomerLookup, _=Depends(EDITOR)):
+    return JSONResponse({"customer_ids": sorted(dbcall.call(db.verified_customer_ids, body.conversation_ids))})
+
+
+@_route("post", "/v1/exports", ["export_conversations"], "post_exports",
+        "Export up to 50 conversations for a data request", role="editor", destructive=True, status_code=200)
+def export_conversations(body: IdsBody, request: Request, _=Depends(EDITOR_DESTRUCTIVE)):
+    request.state.audit_action = "conversation_export"
+    data = dbcall.call(db.export_conversations, body.ids)
+    request.state.audit_count = len(data)
+    return JSONResponse({"items": data})
+
+
+@_route("post", "/v1/erasures", ["erase_conversations"], "post_erasures",
+        "Erase conversations and record the erasure", role="editor", destructive=True, status_code=201)
+def erase_conversations(body: IdsBody, request: Request, principal: Principal = Depends(EDITOR_DESTRUCTIVE)):
+    request.state.audit_action = "conversation_erasure"
+    payload = {"ids": sorted(set(body.ids)), "actor": principal.actor}
+
+    def run():
+        counts = dbcall.call(db.erase_conversations, payload["ids"], principal.actor)
+        request.state.audit_count = counts.get("conversations", 0)
+        return {"counts": counts}
+
+    return chat.keyed(request, principal, "/v1/erasures", payload, run, status=201)
+
+
+@_route("get", "/v1/erasures", ["list_erasures"], "get_erasures", "Erasure audit history", role="editor")
+def list_erasures(limit: Annotated[int, Query(ge=0, le=200)] = 50, _=Depends(EDITOR)):
+    return JSONResponse({"items": dbcall.call(db.list_erasures, limit)})
+
+
+@_route("post", "/v1/retention/purges", ["purge_older_than"], "post_retention_purges",
+        "Run the configured retention purge", role="editor", destructive=True, status_code=200)
+def retention_purge(request: Request, body: RetentionPurge, principal: Principal = Depends(EDITOR_DESTRUCTIVE)):
+    if body.days < config.RETENTION_DAYS:
+        _problem("days", "must be at least the configured retention period")
+    request.state.audit_action = "retention_purge"
+    payload = {"days": body.days, "actor": principal.actor}
+
+    def run():
+        count = dbcall.call(db.purge_older_than, body.days)
+        request.state.audit_count = count
+        return {"purged": count}
+
+    return chat.keyed(request, principal, "/v1/retention/purges", payload, run, status=200)
+
+
+@_route("get", "/v1/staff-sessions/current", ["staff_idle"], "get_staff_sessions_current",
+        "Whether the signed-in staff member is idle")
+def staff_idle(principal: Principal = Depends(VIEWER), email: str | None = None,
+               idle_minutes: Annotated[float, Query(alias="idle-minutes", ge=1, le=1440)] = 30.0):
+    target = email or ""
+    if target and target.lower() != principal.actor:
+        raise ProblemError("forbidden_role")
+    idle = dbcall.call(db.staff_idle, target, idle_minutes)
+    return JSONResponse({"idle": idle})
+
+
+@_route("put", "/v1/staff-sessions/current", ["staff_seen"], "put_staff_sessions_current",
+        "Record activity and enforce the idle timeout", status_code=200)
+def staff_seen(principal: Principal = Depends(VIEWER),
+               idle_minutes: Annotated[float, Query(alias="idle-minutes", ge=1, le=1440)] = 30.0):
+    active = dbcall.call(db.staff_seen, principal.actor, idle_minutes)
+    return JSONResponse({"active": active})
+
+
+@_route("post", "/v1/rate-limit-resets", ["reset_bucket"], "post_rate_limit_resets",
+        "Reset a rate-limit bucket", role="editor", status_code=204)
+def reset_bucket(body: RateBucketReset, request: Request, _=Depends(EDITOR)):
+    dbcall.call(db.reset_bucket, body.key)
+    request.state.audit_action = "rate_bucket_reset"
+    request.state.audit_count = 1
+    return Response(status_code=204)

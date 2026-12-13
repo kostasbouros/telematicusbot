@@ -88,13 +88,26 @@ def create_conversation(body: NewConversation, request: Request, principal=Depen
                       headers=lambda body: {"Location": f"/v1/conversations/{body['id']}"})
 
 
-@_route("get", "/v1/conversations/{id}", ["get_conversation"], "get_conversations_id", "One conversation (chat projection)")
-def get_conversation(conversation_id: Annotated[int, Path(alias="id")], request: Request, _=Depends(CHAT)):
-    chat.authorise(request, conversation_id)
+@router.get("/v1/conversations/{id}", operation_id="get_conversations_id", tags=["chat", "staff-portal"],
+            summary="One conversation (chat or staff projection)", responses=ERRORS,
+            openapi_extra={"x-db-functions": ["get_conversation"], "x-min-role": "viewer (admin) or none (chat)",
+                           "security": [{"bearerAuth": ["chat"]}, {"bearerAuth": ["admin:read"]}]})
+def get_conversation(conversation_id: Annotated[int, Path(alias="id")], request: Request,
+                     principal=Depends(access(("chat", "admin:read")))):
+    if principal.kind == "chat":
+        chat.authorise(request, conversation_id)
+    elif not principal.actor or principal.role not in ("viewer", "editor", "admin", "translator"):
+        raise ProblemError("actor_required")
     row = dbcall.call(db.get_conversation, conversation_id)
     if row is None:
         raise ProblemError("not_found")
-    return JSONResponse(chat.conversation(row))
+    if principal.kind == "chat":
+        return JSONResponse(chat.conversation(row))
+    result = {key: (None if key in ("resume_hash", "device_hash") else value) for key, value in row.items()}
+    if principal.role in ("viewer", "translator"):
+        for key in ("client_ip", "user_agent"):
+            result[key] = None
+    return JSONResponse(result)
 
 
 @_route("patch", "/v1/conversations/{id}",

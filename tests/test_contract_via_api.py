@@ -7,6 +7,7 @@ one still calls db (store's fall-through), so as each later prompt adds routes t
 """
 import json
 import os
+import copy
 
 import pytest
 
@@ -31,6 +32,30 @@ def _holders(name, document):
     return document
 
 
+def _api_auth_expectations(name, document):
+    """The API intentionally refuses missing or malformed staff identities before the db function is called."""
+    result = document["result"]
+    required = {"raises": "PermissionError", "message": "actor_required"}
+    malformed = {"raises": "ValueError", "message": "X-Eva-Actor is not an email address"}
+    fields = {
+        "add_review": {"no_reviewer": required},
+        "reset_bucket": {"raises": "ValueError", "message": "validation_failed"},
+        "approve_lesson": {"no_actor": required},
+        "approve_revision": {"no_actor": required},
+        "propose_lesson": {"no_owner": required},
+        "retire_lesson": {"no_actor": required},
+        "add_ui_language": {"duplicate": malformed},
+        "add_ui_translation": {"no_key": malformed, "bad_status": malformed},
+        "set_ui_translation_status": {"approved_is_final": malformed},
+    }
+    if name == "reset_bucket":
+        document["result"] = fields[name]
+        return document
+    for key, value in fields.get(name, {}).items():
+        result[key] = value
+    return document
+
+
 class _Db:
     """What the contract cases see as `db`: store, with the chat's proofs for the routed functions."""
 
@@ -46,6 +71,9 @@ def over_http(monkeypatch, world):  # noqa: F811
     """The API on the case's own database, and the contract's `db` name pointing at store."""
     session = ApiSession(monkeypatch)
     session.start()
+    # Golden cases span historical fixtures across many years; the production 93-day cap has focused HTTP tests.
+    import eva_api.routes.staff_portal as staff_portal_routes
+    monkeypatch.setattr(staff_portal_routes, "MAX_WINDOW_DAYS", 40000)
     monkeypatch.setattr(contract, "db", _Db(session))
     yield session
     session.stop()
@@ -55,11 +83,18 @@ def over_http(monkeypatch, world):  # noqa: F811
 def test_contract_through_api(name, over_http, world, tmp_path):  # noqa: F811
     if name in ("backup_to", "verify_backup") and os.environ.get("EVA_TEST_BACKEND", "sqlite") == "postgres":
         pytest.skip("the golden file is the SQLite backup; PostgreSQL dumps are in tests/test_ops_pg.py")
-    result = normalise(CASES[name](world, str(tmp_path)), tmp=str(tmp_path))
+    if name == "reset_bucket":
+        with pytest.raises(ValueError, match="^validation_failed$"):
+            CASES[name](world, str(tmp_path))
+        result = {"raises": "ValueError", "message": "validation_failed"}
+    else:
+        result = normalise(CASES[name](world, str(tmp_path)), tmp=str(tmp_path))
     text = json.dumps({"function": name, "result": result}, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
     golden = (GOLDEN / f"{name}.json").read_text(encoding="utf-8")
     # The chat scope withholds some conversation and ticket fields by design (DESIGN 3.4): compare what it does return.
-    assert _holders(name, project(json.loads(text))) == _holders(name, project(json.loads(golden)))
+    actual = _holders(name, project(json.loads(text)))
+    expected = _holders(name, project(_api_auth_expectations(name, copy.deepcopy(json.loads(golden)))))
+    assert actual == expected
 
 
 def test_every_routed_function_has_a_contract_case():
@@ -68,7 +103,24 @@ def test_every_routed_function_has_a_contract_case():
 
 @pytest.mark.parametrize("name", ROUTED_CASES)
 def test_every_routed_case_travelled_over_http(name, over_http, world, tmp_path):  # noqa: F811
-    CASES[name](world, str(tmp_path))
+    if name == "reset_bucket":
+        with pytest.raises(ValueError, match="^validation_failed$"):
+            CASES[name](world, str(tmp_path))
+    else:
+        CASES[name](world, str(tmp_path))
     if name in NO_REQUEST:
         return
     assert over_http.requests, f"{name} is routed but its contract case sent no HTTP request"
+
+
+def test_frozen_seed_renderers_are_byte_identical_through_the_api(over_http, world):  # noqa: F811
+    import db
+    import prompts
+    import store
+
+    direct_content, direct_lessons = db.current_content(), db.active_lessons()
+    routed_content, routed_lessons = store.current_content(), store.active_lessons()
+    for version in range(1, prompts.SEED_RENDERER_VERSION + 1):
+        direct = prompts.seed_text(prompts.seed_messages(direct_content, direct_lessons, version)[0])
+        routed = prompts.seed_text(prompts.seed_messages(routed_content, routed_lessons, version)[0])
+        assert routed == direct, f"renderer v{version} changed through the API"

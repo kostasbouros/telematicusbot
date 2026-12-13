@@ -1,5 +1,6 @@
 """The only module that touches SQLite. Parameterized queries only."""
 import hashlib
+import hmac
 import json
 import logging
 import re
@@ -650,6 +651,22 @@ MIGRATIONS = [
     PRAGMA user_version = 29;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- API prompt 4 (docs/api/DESIGN.md 5): Idempotency-Key records of the data API. Ids and counts only, never a body.
+    CREATE TABLE IF NOT EXISTS api_idempotency (
+        scope         TEXT NOT NULL,
+        idem_key      TEXT NOT NULL,
+        request_hash  TEXT NOT NULL,
+        status_code   INTEGER,
+        response_json TEXT,
+        created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now')),
+        PRIMARY KEY (scope, idem_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_api_idempotency_created ON api_idempotency(created_at);
+    PRAGMA user_version = 30;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
@@ -1065,6 +1082,21 @@ def request_number(ticket_id):
     with connect() as conn:
         row = conn.execute("SELECT ref FROM handoff_tickets WHERE id = ?", (ticket_id,)).fetchone()
     return f"REQ-{row['ref']}" if row else None
+
+
+def ticket_conversation_id(ticket_id):
+    """The conversation a ticket belongs to, or None. Used by the data API to authorise request_number from the ticket alone."""
+    with connect() as conn:
+        row = conn.execute("SELECT conversation_id FROM handoff_tickets WHERE id = ?", (ticket_id,)).fetchone()
+    return row["conversation_id"] if row else None
+
+
+def message_in_conversation(message_id, conversation_id):
+    """True when this message belongs to this conversation. Used by the data API so feedback can only name a reply of a chat
+    the session holds (the ids come from the browser)."""
+    with connect() as conn:
+        return conn.execute("SELECT 1 FROM messages WHERE id = ? AND conversation_id = ?",
+                            (message_id, conversation_id)).fetchone() is not None
 
 
 TICKETS_FULL = "This chat already has the most requests allowed."
@@ -2297,6 +2329,65 @@ def settings_history(limit=200):
     with connect() as conn:
         rows = conn.execute("SELECT * FROM settings_revisions ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
     return [dict(r) for r in rows]
+
+
+# --- data API support (API prompt 4; additive, docs/api/DESIGN.md 3.3 and 5) -------------------------------------
+
+IDEMPOTENCY_STALE_MINUTES = 5  # an unfinished record older than this is an abandoned request: a retry may replace it
+IDEMPOTENCY_KEEP_HOURS = 24
+
+
+def idempotency_begin(scope, key, request_hash):
+    """Claims (scope, key) for one request. Returns (state, status_code, response_json):
+    ('new', None, None) the caller runs the write and then calls idempotency_finish; ('replay', code, json) the same request
+    already finished; ('mismatch', None, None) the key was used with a different request; ('in_progress', None, None) the
+    first request has not finished yet. No request body is ever stored, only its hash."""
+    with connect(write=True) as conn:
+        conn.execute("DELETE FROM api_idempotency WHERE scope = ? AND idem_key = ? AND status_code IS NULL "
+                     "AND created_at < ?", (scope, key, _utcnow(minus=timedelta(minutes=IDEMPOTENCY_STALE_MINUTES))))
+        if conn.execute("INSERT INTO api_idempotency (scope, idem_key, request_hash, created_at) VALUES (?, ?, ?, ?) "
+                        "ON CONFLICT(scope, idem_key) DO NOTHING", (scope, key, request_hash, _utcnow())).rowcount == 1:
+            return "new", None, None
+        row = conn.execute("SELECT request_hash, status_code, response_json FROM api_idempotency "
+                           "WHERE scope = ? AND idem_key = ?", (scope, key)).fetchone()
+    if row is None:  # purged between the two statements: treat as a fresh claim next time
+        return "in_progress", None, None
+    if not hmac.compare_digest(row["request_hash"], request_hash):
+        return "mismatch", None, None
+    if row["status_code"] is None:
+        return "in_progress", None, None
+    return "replay", row["status_code"], row["response_json"]
+
+
+def idempotency_finish(scope, key, status_code, response_json):
+    """Stores the outcome of a claimed request (ids and counts only)."""
+    with connect(write=True) as conn:
+        conn.execute("UPDATE api_idempotency SET status_code = ?, response_json = ? WHERE scope = ? AND idem_key = ?",
+                     (status_code, response_json, scope, key))
+
+
+def idempotency_release(scope, key):
+    """Forgets a claim whose write failed before anything was stored, so the client's retry runs it again."""
+    with connect(write=True) as conn:
+        conn.execute("DELETE FROM api_idempotency WHERE scope = ? AND idem_key = ? AND status_code IS NULL", (scope, key))
+
+
+def idempotency_purge():
+    """Deletes records older than 24 hours; returns how many."""
+    with connect(write=True) as conn:
+        return conn.execute("DELETE FROM api_idempotency WHERE created_at < ?",
+                            (_utcnow(minus=timedelta(hours=IDEMPOTENCY_KEEP_HOURS)),)).rowcount
+
+
+def conversation_access(conversation_id, proofs):
+    """D11: True when this conversation's resume_hash or device_hash is one of `proofs` (the hashes a browser session holds).
+    Compared in constant time here, in Python, over the two stored values; a missing conversation is False."""
+    with connect() as conn:
+        row = conn.execute("SELECT resume_hash, device_hash FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
+    if row is None:
+        return False
+    stored = [h for h in (row["resume_hash"], row["device_hash"]) if h]
+    return any([hmac.compare_digest(h.encode(), str(p).encode()) for h in stored for p in proofs])
 
 
 # --- analytics (analytics.py): counts and ids only, never message text -------------------------------------------

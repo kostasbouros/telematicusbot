@@ -30,6 +30,7 @@ BACKDATE = {
     "conversations": "UPDATE conversations SET created_at = ? WHERE id = ?",
     "messages": "UPDATE messages SET created_at = ? WHERE conversation_id = ?",
     "staff_activity": "UPDATE staff_activity SET last_seen = ? WHERE email = ?",
+    "api_idempotency": "UPDATE api_idempotency SET created_at = ? WHERE idem_key = ?",
 }
 VERIFY_CUSTOMER = "UPDATE conversations SET verified_customer_id = ? WHERE id = ?"
 SAME_SECOND = "UPDATE conversations SET created_at = (SELECT created_at FROM conversations WHERE id = ?) WHERE id = ?"
@@ -214,6 +215,9 @@ def small_world():
     w["tr_pending"] = db.add_ui_translation("greeting", "de", "Hallo", "translator@example.com")
     w["tr_en_new"] = db.add_ui_translation("bye", "en", "Goodbye", "admin@example.com", status="approved")
     db.erase_conversations([c3], actor="dpo@example.com")
+    # --- the data API's own bookkeeping (API prompt 4): one finished Idempotency-Key record --------------------
+    db.idempotency_begin("chat:POST /v1/conversations", "synthetic-key-0001", "0" * 64)
+    db.idempotency_finish("chat:POST /v1/conversations", "synthetic-key-0001", 201, '{"id": 1}')
     return w
 
 

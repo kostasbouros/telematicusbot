@@ -14,10 +14,22 @@ Normalisation (on top of tests/support/normalise.py, which the golden contract u
 - **floats** are rounded (normalise);
 - **ordering is explicit**: a result whose order the API does not define is sorted by the harness when the step
   says `unordered=True`; every other list must come back in the same order.
-- an exception is recorded as its class, plus its message when the message is ours (normalise.attempt).
+- an exception is recorded as its class, plus its message when the message is ours (normalise.attempt);
+- **chat projections** (DESIGN 3.4): the chat scope withholds client_ip, user_agent, resume_hash, device_hash and
+  verified_customer_id from a conversation row, and everything but CHAT_TICKET from a ticket row. Both sides are projected
+  before comparing (project()), so those fields are not compared here; tests/test_api_chat.py checks them directly.
+
+Third backend (API prompt 3): ApiTarget wraps a SqliteTarget or PostgresTarget. The database is the same one; the difference
+is the path: a db.* function that store.ROUTED routes goes test client -> eva_api -> db, and comes back through store/'s codec
+and error mapping. A function with no route yet still calls db (store's fall-through), so `api` equals `direct` byte for
+byte, and `target.requests` lists what really travelled over HTTP.
 """
+import contextlib
+import hashlib
+import importlib
 import itertools
 import json
+import os
 
 import config
 import db
@@ -32,6 +44,24 @@ NAMESPACES = {
     "publication": "publication",
 }
 NOT_IDS = {"turn_id", "linked_case_id", "idempotency_key", "args_hash", "error_class"}
+
+
+HIDDEN_CONVERSATION = ("client_ip", "user_agent", "resume_hash", "device_hash", "verified_customer_id")
+CHAT_TICKET = ("id", "ref", "kind", "created_at", "plate", "contact_phone", "contact_name", "preferred_contact_time")
+
+
+def project(value):
+    """The chat scope's view of a result, applied to both sides of a comparison (DESIGN 3.4). Written out here on purpose:
+    the test must not import the list the API uses."""
+    if isinstance(value, list):
+        return [project(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    if "content_revision_ids" in value and "seed_renderer_version" in value:
+        value = {k: (None if k in HIDDEN_CONVERSATION else v) for k, v in value.items()}
+    elif "ref" in value and "idempotency_key" in value:
+        value = {k: (v if k in CHAT_TICKET else None) for k, v in value.items()}
+    return {k: project(v) for k, v in value.items()}
 
 
 def _namespace(key, kind):
@@ -83,8 +113,10 @@ class Recorder:
         self.trace = []
 
     def call(self, label, fn, *args, kind="row", unordered=False, **kwargs):
+        fn = getattr(self.target, "resolve", lambda f: f)(fn)
         raw = attempt(fn, *args, **kwargs)
-        value = self.ids.map(normalise(raw), kind)
+        shown = RESULT_PROJECTION.get(getattr(fn, "__name__", ""), lambda v: v)(raw)
+        value = self.ids.map(project(normalise(shown)), kind)
         if kind != "row":  # a bare id, or a list of them, returned by the step is of its kind
             value = self._bare_ids(value, kind)
         if unordered and isinstance(value, list):
@@ -156,8 +188,231 @@ def postgres_target(request, monkeypatch):
 def run(scenario, target):
     target.fresh()
     recorder = Recorder(target)
-    scenario(recorder)
+    try:
+        scenario(recorder)
+    finally:
+        getattr(target, "close", lambda: None)()
     return recorder.trace
+
+
+# Routed, but name no existing conversation (nothing to prove): lookups by a secret, global reads and the limiter.
+NO_CONVERSATION = {"create_conversation", "settings_version", "resumable_conversation", "device_conversations", "forget_device",
+                   "spend_between", "take_token", "record_budget_alert", "current_content", "published_snapshot",
+                   "content_by_revision_ids", "active_lessons", "lessons_by_ids"}
+# The chat scope's answer differs from db's by design (DESIGN 3.4): the staff email is withheld, only "a person holds it" is told.
+RESULT_PROJECTION = {"takeover_holder": lambda holder: "staff" if holder else None}
+CHAT_TOKEN = "chat-token-for-differential-" + "c" * 20
+ADMIN_TOKEN = "admin-token-for-differential-" + "d" * 20
+
+
+class ApiSession:
+    """The eva_api app in this process (test client), store/ pointed at it with DATA_ACCESS=api. start() / stop().
+    The API shares config and the database with the test, exactly like the two-process deployment shares one .env."""
+
+    def __init__(self, monkeypatch):
+        self.monkeypatch = monkeypatch
+        self.requests = []
+        self._stack = None
+        self._lent = None
+
+    def start(self, customise=None):
+        from fastapi.testclient import TestClient
+
+        import store
+        from eva_api import ratelimit
+        from eva_api.app import create_app
+        sha = lambda text: hashlib.sha256(text.encode()).hexdigest()  # noqa: E731
+        self.monkeypatch.setenv("EVA_API_CHAT_TOKEN_SHA256", sha(CHAT_TOKEN))
+        self.monkeypatch.setenv("EVA_API_ADMIN_TOKEN_SHA256", sha(ADMIN_TOKEN))
+        for name in ("EVA_API_CHAT_TOKEN_SHA256_NEXT", "EVA_API_ADMIN_TOKEN_SHA256_NEXT"):
+            self.monkeypatch.delenv(name, raising=False)
+        for name in ("CHAT_READ", "CHAT_WRITE", "ADMIN_READ", "ADMIN_WRITE"):  # the API's own limits are tested in test_api_skeleton:
+            self.monkeypatch.setenv("EVA_API_RATE_" + name, "6000000,1000000")  # a loop of 1000s of calls is not what they are for
+        import eva_api.app
+        self.monkeypatch.setattr(eva_api.app, "_first_run_and_retention", lambda: None)  # the synthetic worlds have no first-run content and old chats
+        ratelimit.reset()
+        self._stack = contextlib.ExitStack()
+        app = create_app()
+        if customise:
+            customise(app)  # tests add routes that force a failure
+        http = self._stack.enter_context(TestClient(app, raise_server_exceptions=False))
+        http.event_hooks["request"].append(lambda request: self.requests.append((request.method, request.url.path)))
+        previous = store.client.install(store.client.Client(http=http, token=CHAT_TOKEN, sleep=lambda _s: None))
+        self._stack.callback(store.client.install, previous)
+        self.monkeypatch.setattr(config, "EVA_API_ADMIN_TOKEN", ADMIN_TOKEN, raising=False)
+        self.http = http
+        self.monkeypatch.setattr(config, "DATA_ACCESS", "api")
+        return http
+
+    def stop(self):
+        if self._stack is not None:
+            self._stack.close()
+            self._stack = None
+        self.monkeypatch.setattr(config, "DATA_ACCESS", "direct")
+        self._restore_settings_state()
+
+    def function(self, name):
+        """store.<name> as the chat would call it: with the proofs of the conversation it names (see _proof)."""
+        import store
+        import inspect
+
+        routed = getattr(store, name)
+        if name not in store.ROUTED:
+            return routed
+
+        def call(*args, **kwargs):
+            proof_token = staff_token = None
+            try:
+                if name not in NO_CONVERSATION and (
+                        name not in _STAFF_FUNCTIONS or name == "list_tickets" and args and args[0] is not None):
+                    proof_token = store.client.bind_proofs(self._proof(name, args, kwargs))
+                if name in _STAFF_FUNCTIONS:
+                    bound = inspect.signature(getattr(store.db, name)).bind_partial(*args, **kwargs).arguments
+                    actor_key = ("actor" if "actor" in bound else "owner" if "owner" in bound else
+                                 "email" if name in ("staff_seen", "staff_idle") else None)
+                    actor = bound.get(actor_key) if actor_key else None
+                    if name == "add_review":
+                        actor = bound["row"].get("reviewer")
+                    if actor is None and name not in _REQUIRED_ACTOR_FUNCTIONS:
+                        actor = "api-admin@example.com"
+                    if isinstance(actor, str) and actor.startswith("mt:google for "):
+                        actor = actor.removeprefix("mt:google for ")
+                    if actor is not None:
+                        actor = actor.lower()
+                        role = "admin" if name in _ADMIN_FUNCTIONS else "translator" if name in _TRANSLATION_FUNCTIONS else "editor"
+                        allowlist = {"admin": "STAFF_ADMINS", "editor": "STAFF_EDITORS",
+                                     "translator": "STAFF_TRANSLATORS"}[role]
+                        current = set(getattr(config, allowlist))
+                        current.add(actor)
+                        self.monkeypatch.setattr(config, allowlist, current)
+                        if name in _TRANSLATION_FUNCTIONS:
+                            admins = set(config.STAFF_TRANSLATION_ADMINS)
+                            admins.add(actor)
+                            self.monkeypatch.setattr(config, "STAFF_TRANSLATION_ADMINS", admins)
+                        staff_token = store.client.bind_staff(actor, role)
+                return routed(*args, **kwargs)
+            finally:
+                if staff_token is not None:
+                    store.client.reset_staff(staff_token)
+                if proof_token is not None:
+                    store.client.reset_proofs(proof_token)
+                    self._release()
+        call.__name__ = name
+        return call
+
+    @staticmethod
+    def _conversation_ids(name, args, kwargs):
+        """The conversations a routed call names: what a session would hold the proofs of."""
+        import inspect
+
+        import store
+        bound = inspect.signature(getattr(store.db, name)).bind_partial(*args, **kwargs).arguments
+        if name in ("list_conversations", "remember_device"):
+            return list(bound.get("ids") or bound.get("conversation_ids") or [])
+        if name == "record_usage":
+            return [r.get("conversation_id") for r in (bound.get("rows") or [])]
+        first = next(iter(bound.values()), None)
+        return [bound.get("conversation_id")] if name == "save_feedback" else [first] if first is not None else []
+
+    def _proof(self, name, args, kwargs=None):
+        """The scenario's chats were made by db directly, mostly with no resume hash: give each one this call names a throw-away
+        proof (undone after the call), so the chat scope can open it. A chat that does not exist gets none."""
+        from tests.support import raw
+        self._lent = []
+        proofs = []
+        with raw.connect() as conn:
+            for target in self._conversation_ids(name, args, kwargs or {}):
+                if target is None or isinstance(target, bool) or not isinstance(target, int):
+                    continue
+                if name == "request_number":
+                    row = conn.execute("SELECT conversation_id FROM handoff_tickets WHERE id = ?", (target,)).fetchone()
+                    target = row["conversation_id"] if row else None
+                row = conn.execute("SELECT resume_hash, device_hash FROM conversations WHERE id = ?", (target,)).fetchone()
+                if row is None:
+                    continue
+                if row["resume_hash"] or row["device_hash"]:
+                    proofs.append(row["resume_hash"] or row["device_hash"])
+                    continue
+                self._lent.append(target)
+                conn.execute("UPDATE conversations SET resume_hash = ? WHERE id = ?", (f"proof-{target}", target))
+                proofs.append(f"proof-{target}")
+        return proofs
+
+    def _release(self):
+        from tests.support import raw
+        if self._lent:
+            with raw.connect() as conn:
+                for target in self._lent:
+                    conn.execute("UPDATE conversations SET resume_hash = NULL WHERE id = ?", (target,))
+        self._lent = None
+
+    @staticmethod
+    def _restore_settings_state():
+        """The API start-up runs app_settings.refresh(): put its module state and the environment back as the test found them."""
+        import app_settings as aps
+        for name, value in aps._ORIGINAL.items():
+            os.environ.pop(name, None) if value is None else os.environ.__setitem__(name, value)
+        if aps._ORIGINAL:
+            importlib.reload(config)
+        aps._ORIGINAL.clear()
+        aps._STATE.update(key=None, active=False)
+
+
+_ADMIN_FUNCTIONS = {"settings_history", "set_setting"}
+_REQUIRED_ACTOR_FUNCTIONS = {
+    "set_setting", "propose_lesson", "approve_lesson", "retire_lesson", "approve_revision",
+}
+_TRANSLATION_FUNCTIONS = {
+    "ui_translation_rows", "ui_translation", "add_ui_translation", "set_ui_translation_status",
+    "add_ui_language", "set_ui_language_enabled",
+}
+_STAFF_FUNCTIONS = {
+    "settings_history", "set_setting", "list_categories", "create_category", "update_category", "list_items",
+    "create_item", "update_item", "add_revision", "move_revision", "approve_revision", "publish",
+    "list_publications", "publish_preview", "expiry_queue", "unverified_items", "never_verified", "list_revisions",
+    "lesson_usage", "list_lessons", "propose_lesson", "link_lesson_case", "approve_lesson", "activate_lesson",
+    "retire_lesson", "promote_lesson", *_TRANSLATION_FUNCTIONS,
+    "open_handoffs", "pickup", "staff_reply", "handback", "takeover_events", "list_tickets",
+    "count_tickets", "count_feedback", "list_feedback", "get_feedback", "dismiss_feedback",
+    "list_grounding_flags", "mark_grounding_reviewed", "accuracy_stats", "outcome_stats", "list_ratings",
+    "add_review", "current_reviews", "review_history", "latest_scores", "score_spend_since",
+    "admin_conversations", "message_timeline", "usage_by_model", "usage_by_day", "usage_rows",
+    "usage_breakdown", "thinking_billing_stats", "tool_counts", "reply_sources", "conversation_facts",
+    "repeat_contacts", "repeat_contacts_by_device", "list_budget_alerts", "list_eval_runs", "get_eval_result",
+    "find_conversations", "verified_customer_ids", "export_conversations", "erase_conversations",
+    "list_erasures", "purge_older_than", "staff_seen", "staff_idle", "reset_bucket",
+}
+
+
+class ApiTarget:
+    """`base` (sqlite or postgres) with the routed functions sent over HTTP. Same database, same scenarios."""
+
+    def __init__(self, base):
+        self.base, self.monkeypatch = base, base.monkeypatch
+        self.name = f"{base.name}+api"
+        self.session = ApiSession(base.monkeypatch)
+
+    @property
+    def requests(self):
+        return self.session.requests
+
+    def fresh(self):
+        self.close()
+        result = self.base.fresh()
+        self.session.start()
+        return result
+
+    def close(self):
+        self.session.stop()
+
+    def backdate(self, table, key, days):
+        self.base.backdate(table, key, days)
+
+    def resolve(self, fn):
+        """db.<name> -> store.<name> (with the chat's proofs): store decides, per function, between HTTP and its fall-through."""
+        if getattr(fn, "__module__", None) == "db" and getattr(db, fn.__name__, None) is fn:
+            return self.session.function(fn.__name__)
+        return fn
 
 
 def compare(left, right, names=("left", "right")):

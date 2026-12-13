@@ -7,8 +7,8 @@ import re
 from html import escape
 from pathlib import Path
 
-import db
 import routing
+import store as db
 from guardrails import strip_confirm
 
 KNOWLEDGE_DIR = Path(__file__).parent / "knowledge"

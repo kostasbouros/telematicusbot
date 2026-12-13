@@ -597,9 +597,26 @@ CREATE INDEX idx_conversations_open_handoff ON conversations (id)      -- open_h
 CREATE INDEX idx_conversations_created ON conversations (created_at);  -- repeat_contacts, repeat_contacts_by_device date ranges
 """
 
+API_IDEMPOTENCY = """
+-- API prompt 4 (docs/api/DESIGN.md 5): Idempotency-Key records of the data API. Ids and counts only, never a body.
+CREATE TABLE api_idempotency (
+    scope         text NOT NULL,
+    idem_key      text NOT NULL,
+    request_hash  text NOT NULL,
+    status_code   integer,
+    response_json text,
+    created_at    timestamptz(0) NOT NULL DEFAULT eva_now_s(),
+    PRIMARY KEY (scope, idem_key)
+);
+CREATE INDEX idx_api_idempotency_created ON api_idempotency (created_at);
+GRANT SELECT, INSERT, DELETE ON api_idempotency TO eva_app;
+GRANT UPDATE (status_code, response_json) ON api_idempotency TO eva_app;
+"""
+
 PG_MIGRATIONS = [
     (28, "baseline = SQLite migrations 1-28", BASELINE),
     (29, "perf indexes (prompt 9)", PERF_INDEXES),
+    (30, "api idempotency records (API prompt 4)", API_IDEMPOTENCY),
 ]
 NEWER = "database is newer than this code: deploy the newer code or restore"
 

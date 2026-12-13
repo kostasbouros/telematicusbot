@@ -300,20 +300,19 @@ Every number below is a placeholder. The report calls budget layers and loop gua
 
 Built 2026-12-07 (migration 26, pages/translations.py). Decided 2026-12-07: a new language also sets Eva's reply
 language; translation admins may approve their own lines; the Greek from i18n.py was seeded as approved; English
-is edited in the UI with the same review. Decided 2026-12-08: pre-translation uses the in-project LibreTranslate
-server, installed from requirements.txt on Python 3.13+ only.
+is edited in the UI with the same review. Pre-translation now uses Google Cloud Translation v2 over stdlib
+`urllib`; `GOOGLE_TRANSLATE_API_KEY` is environment-only.
 
 | Item | Placeholder in code | Who confirms |
 |---|---|---|
 | Who is in `STAFF_TRANSLATORS` and `STAFF_TRANSLATION_ADMINS` | `.env` (locked) | Support lead |
 | A new language has no safety-keyword (C1) or golden-set (V1) coverage. Switching one on needs a tick-box acknowledgement only | pages/translations.py; content item "Safety keywords" | Support lead, before each language goes live; engineering for eval cases |
 | Self-approval lets one admin change safety and legal texts (the 112/100 numbers, the AI disclosure) alone. The revision rows are the only audit trail | i18n.py `set_status` | Support lead; **[COUNSEL]** for the disclosure text |
-| Machine translations (Argos models) are rough, especially Greek; the ellipsis "…" comes back as ".." | machine_translate.py | A native speaker reviews every line before approving |
+| Machine translations may be wrong, especially for Greek | pages/translations.py | A native speaker reviews every line before approving |
+| Google Cloud Translation receives staff-written customer-screen text; confirm terms and processing region | `GOOGLE_TRANSLATE_API_KEY` | **[COUNSEL]** |
 | The Greek seeded on 2026-12-07 still carries the open [CONFIRM] markers of docs/greek-review.md; it is now reviewed on the Translations page | ui_translations (actor `seed`) | Native Greek reviewer |
 | Analytics count chats in a new language as Greek (`per_day` and the language chart know only el/en) | analytics.py `_volume` | Engineering, when a third language goes live |
 | An extra language's conversations are evaluated by nothing: the eval language check knows only el/en | evals/evalset.py | Engineering |
-| LibreTranslate is installed only on Python 3.13+ (on 3.11/3.12 it pins numpy<2, which breaks Streamlit). On 3.13+ it pins numpy==2.3.5, which a future Streamlit could conflict with | requirements.txt | Engineering, at each Streamlit upgrade |
-| LibreTranslate is AGPL-3.0. Fine to run unmodified as a separate service; modifying it and offering it over a network requires publishing the changes | requirements.txt | **[COUNSEL]**, if it is ever modified |
 | Staff emails on translations are kept forever (append-only) | db.py migration 26 | **[COUNSEL]** |
 
 ## Greek handling (C5)

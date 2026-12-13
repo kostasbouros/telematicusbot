@@ -280,6 +280,7 @@ def test_lesson_ab_compares_both_arms_offline(tmp_path):
     assert mock.calls > 0
 
 
+@pytest.mark.direct_data  # evals/lesson_ab.py is an offline tool that reads the database directly (D9)
 def test_lesson_ab_main_defaults_to_mocked(tmp_path, capsys, monkeypatch):
     import providers
     monkeypatch.setattr(config, "GEMINI_PAID_TIER_CONFIRMED", True)  # a usable, cheaper Gemini must not be called

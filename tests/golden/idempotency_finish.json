@@ -1,0 +1,15 @@
+{
+ "function": "idempotency_finish",
+ "result": {
+  "replay": [
+   "replay",
+   200,
+   "{\"counts\": [1, 2]}"
+  ],
+  "unclaimed": [
+   "new",
+   null,
+   null
+  ]
+ }
+}

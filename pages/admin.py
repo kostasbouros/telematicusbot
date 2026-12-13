@@ -17,7 +17,7 @@ from pathlib import Path
 import streamlit as st
 
 import config
-import db
+import store as db
 import limits
 import routing
 import staff_analytics
@@ -33,8 +33,9 @@ SAFETY_CATEGORIES = ("Guardrails", "Escalation policy")
 st.title("Admin")
 EDITOR = require_staff() == "editor"
 staff_nav()
-db.init_db()
-ensure_default_content()
+if config.DATA_ACCESS != "api":
+    db.init_db()
+    ensure_default_content()
 
 
 def _save(old, new, op, notice):

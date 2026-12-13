@@ -7,7 +7,7 @@ back to English line by line. A new key added here becomes translatable on the n
 import re
 
 import config
-import db
+import store as db
 import machine_translate
 
 DEFAULT_LANGUAGE = "el"

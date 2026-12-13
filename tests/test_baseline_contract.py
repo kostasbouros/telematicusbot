@@ -289,6 +289,17 @@ def c_list_erasures(w, tmp):
 
 # tickets, ratings, feedback
 @case
+def c_message_in_conversation(w, tmp):
+    return {"own": db.message_in_conversation(w["m1"], w["c1"]), "other_chat": db.message_in_conversation(w["m1"], w["c2"]),
+            "missing": db.message_in_conversation(999_999, w["c1"])}
+
+
+@case
+def c_ticket_conversation_id(w, tmp):
+    return {"t1": db.ticket_conversation_id(w["t1"]), "missing": db.ticket_conversation_id(999_999)}
+
+
+@case
 def c_request_number(w, tmp):
     return {"t1": db.request_number(w["t1"]), "missing": db.request_number(999)}
 
@@ -873,6 +884,58 @@ def c_repeat_contacts_by_device(w, tmp):
 @case
 def c_settings_overrides(w, tmp):
     return db.settings_overrides()
+
+
+@case
+def c_idempotency_begin(w, tmp):
+    first = db.idempotency_begin("chat:POST /v1/x", "key-0001", "hash-a")
+    in_progress = db.idempotency_begin("chat:POST /v1/x", "key-0001", "hash-a")
+    mismatch = db.idempotency_begin("chat:POST /v1/x", "key-0001", "hash-b")
+    other_scope = db.idempotency_begin("chat:POST /v1/y", "key-0001", "hash-a")
+    db.idempotency_finish("chat:POST /v1/x", "key-0001", 201, '{"id": 7}')
+    return {"first": first, "in_progress": in_progress, "mismatch": mismatch, "other_scope": other_scope,
+            "replay": db.idempotency_begin("chat:POST /v1/x", "key-0001", "hash-a")}
+
+
+@case
+def c_idempotency_finish(w, tmp):
+    db.idempotency_begin("admin:POST /v1/z", "key-0002", "h")
+    db.idempotency_finish("admin:POST /v1/z", "key-0002", 200, '{"counts": [1, 2]}')
+    db.idempotency_finish("admin:POST /v1/z", "never-claimed", 200, "{}")  # nothing to update: no error, no row
+    return {"replay": db.idempotency_begin("admin:POST /v1/z", "key-0002", "h"),
+            "unclaimed": db.idempotency_begin("admin:POST /v1/z", "never-claimed", "h")}
+
+
+@case
+def c_idempotency_release(w, tmp):
+    db.idempotency_begin("chat:POST /v1/x", "key-0003", "h")
+    db.idempotency_release("chat:POST /v1/x", "key-0003")
+    db.idempotency_begin("chat:POST /v1/x", "key-0004", "h")
+    db.idempotency_finish("chat:POST /v1/x", "key-0004", 201, "{}")
+    db.idempotency_release("chat:POST /v1/x", "key-0004")  # a finished record is never released
+    return {"released": db.idempotency_begin("chat:POST /v1/x", "key-0003", "h"),
+            "finished": db.idempotency_begin("chat:POST /v1/x", "key-0004", "h")}
+
+
+@case
+def c_idempotency_purge(w, tmp):
+    db.idempotency_begin("chat:POST /v1/x", "fresh", "h")
+    db.idempotency_begin("chat:POST /v1/x", "old", "h")
+    synth.backdate("api_idempotency", "old", 2)
+    return {"purged": db.idempotency_purge(), "again": db.idempotency_purge(),
+            "fresh": db.idempotency_begin("chat:POST /v1/x", "fresh", "h")[0],
+            "old": db.idempotency_begin("chat:POST /v1/x", "old", "h")[0]}
+
+
+@case
+def c_conversation_access(w, tmp):
+    a = db.create_conversation("with a resume hash", resume_hash="proof-resume-1")
+    b = db.create_conversation("on a device")
+    db.remember_device([b], "proof-device-1")
+    c = db.create_conversation("nobody's proof")
+    return {"resume": db.conversation_access(a, ["x", "proof-resume-1"]), "device": db.conversation_access(b, ["proof-device-1"]),
+            "wrong": db.conversation_access(a, ["proof-device-1"]), "none": db.conversation_access(c, ["proof-resume-1"]),
+            "empty": db.conversation_access(a, []), "missing": db.conversation_access(9999, ["proof-resume-1"])}
 
 
 @case

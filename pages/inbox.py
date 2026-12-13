@@ -7,7 +7,7 @@ Eva does not answer it, and nobody else can pick it up. Every pickup, reply and 
 import streamlit as st
 
 import config
-import db
+import store as db
 from guardrails import redact_pii
 from staff import notify, require_staff, session_active, show_notices, staff_email, staff_nav, transcript
 

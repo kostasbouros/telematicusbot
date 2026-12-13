@@ -1,0 +1,266 @@
+"""Staff-portal API wrappers. Public signatures and values match db.py."""
+import uuid
+
+import db
+from store import client, codec
+
+PAGE = 200
+MAX_ROWS = 1000
+
+
+def _request(method, path, **kwargs):
+    return client.get().request(method, path, admin=True, **kwargs)
+
+
+def _collect(path, params=None, *, target=None, key="id"):
+    rows, cursor = [], None
+    requested = MAX_ROWS if target is None or target < 0 else min(target, MAX_ROWS)
+    while len(rows) < requested:
+        page_size = min(PAGE, requested - len(rows))
+        query = dict(params or {}, limit=page_size)
+        if cursor is not None:
+            query["cursor"] = cursor
+        body = _request("GET", path, params=query)
+        items = codec.field(body, "items", list)
+        rows.extend(items)
+        cursor = codec.field(body, "next_cursor", (str, type(None)))
+        if cursor is None or not items:
+            break
+    return rows[:requested]
+
+
+def open_handoffs():
+    return _collect("/v1/handoffs", key="conversation_id")
+
+
+def pickup(conversation_id, actor):
+    client.require_staff_actor(actor)
+    body = _request("POST", f"/v1/conversations/{conversation_id}/takeover-claims",
+                    absent={"takeover_held": {"held": False}})
+    return body["held"]
+
+
+def staff_reply(conversation_id, actor, text):
+    client.require_staff_actor(actor)
+    body = _request("POST", f"/v1/conversations/{conversation_id}/staff-replies",
+                    body={"text": text}, key=uuid.uuid4().hex,
+                    absent={"not_holder": None})
+    return None if body is None else codec.field(body, "message_id", int)
+
+
+def handback(conversation_id, actor):
+    client.require_staff_actor(actor)
+    result = _request("POST", f"/v1/conversations/{conversation_id}/handbacks",
+                      absent={"not_holder": False})
+    return result is not False
+
+
+def takeover_events(conversation_id):
+    return codec.field(_request("GET", f"/v1/conversations/{conversation_id}/takeover-events"), "items", list)
+
+
+def list_tickets(conversation_id=None, limit=-1):
+    if conversation_id is not None:
+        from store import conversations
+        return conversations.list_tickets(conversation_id, limit)
+    if limit == 0:
+        return []
+    return _collect("/v1/tickets", target=limit)
+
+
+def count_tickets():
+    return codec.field(_request("GET", "/v1/counts/tickets"), "count", int)
+
+
+def count_feedback(status="new"):
+    return codec.field(_request("GET", "/v1/counts/feedback", params={"status": status}), "count", int)
+
+
+def list_feedback(status="new", limit=100):
+    if limit == 0:
+        return []
+    return _collect("/v1/feedback", {"status": status}, target=limit)
+
+
+def get_feedback(feedback_id):
+    return _request("GET", f"/v1/feedback/{feedback_id}")
+
+
+def dismiss_feedback(feedback_id):
+    _request("POST", f"/v1/feedback/{feedback_id}/dismissal")
+
+
+def list_grounding_flags(limit=100):
+    if limit == 0:
+        return []
+    return _collect("/v1/grounding-flags", target=limit)
+
+
+def mark_grounding_reviewed(message_id):
+    _request("POST", f"/v1/messages/{message_id}/grounding-review")
+
+
+def accuracy_stats():
+    return codec.field(_request("GET", "/v1/accuracy"), "items", list)
+
+
+def outcome_stats():
+    return codec.field(_request("GET", "/v1/conversation-outcomes"), "outcomes", dict)
+
+
+def list_ratings(limit=50):
+    if limit == 0:
+        return []
+    return _collect("/v1/ratings", target=limit, key="conversation_id")
+
+
+def add_review(row):
+    client.require_staff_actor(row.get("reviewer"))
+    body = _request("POST", "/v1/reviews", body={"row": row}, key=uuid.uuid4().hex)
+    return codec.field(body, "review_id", int)
+
+
+def current_reviews(conversation_ids=None):
+    if conversation_ids is None:
+        return _collect("/v1/reviews")
+    ids = list(conversation_ids)
+    results = []
+    for offset in range(0, len(ids), PAGE):
+        results.extend(_collect("/v1/reviews", {"conversation_ids": ",".join(str(i) for i in ids[offset:offset + PAGE])}))
+    return results
+
+
+def review_history(conversation_id):
+    return _collect(f"/v1/conversations/{conversation_id}/reviews")
+
+
+def latest_scores():
+    return _collect("/v1/scores", key="conversation_id")
+
+
+def score_spend_since(start):
+    return codec.field(_request("GET", "/v1/score-spend", params={"start": start}), "usd", (int, float))
+
+
+def admin_conversations(start, end, limit=500):
+    return _collect("/v1/audit/conversations", {"start": start, "end": end}, target=limit)
+
+
+def message_timeline(conversation_id):
+    return codec.field(_request("GET", f"/v1/conversations/{conversation_id}/timeline"), "items", list)
+
+
+def usage_by_model(start, end):
+    return codec.field(_request("GET", "/v1/analytics/usage-by-model", params={"start": start, "end": end}),
+                       "items", list)
+
+
+def usage_by_day(start, end):
+    return codec.field(_request("GET", "/v1/analytics/usage-by-day", params={"start": start, "end": end}), "items", list)
+
+
+def usage_rows(start, end):
+    return _collect("/v1/analytics/usage-rows", {"start": start, "end": end})
+
+
+def usage_breakdown(start, end):
+    return codec.field(_request("GET", "/v1/analytics/usage-breakdown", params={"start": start, "end": end}),
+                       "items", list)
+
+
+def thinking_billing_stats(start, end):
+    return codec.field(_request("GET", "/v1/analytics/thinking-billing", params={"start": start, "end": end}),
+                       "items", list)
+
+
+def tool_counts(start, end):
+    return codec.field(_request("GET", "/v1/analytics/tool-counts", params={"start": start, "end": end}), "items", list)
+
+
+def reply_sources(start, end):
+    return codec.field(_request("GET", "/v1/analytics/reply-sources", params={"start": start, "end": end}), "items", list)
+
+
+def conversation_facts(start, end):
+    return _collect("/v1/analytics/conversation-facts", {"start": start, "end": end})
+
+
+def repeat_contacts(start, end, days):
+    body = _request("GET", "/v1/analytics/repeat-contacts",
+                    params={"start": start, "end": end, "days": days, "by": "contact"})
+    return body["repeats"], body["base"]
+
+
+def repeat_contacts_by_device(start, end, days):
+    body = _request("GET", "/v1/analytics/repeat-contacts",
+                    params={"start": start, "end": end, "days": days, "by": "device"})
+    return body["repeats"], body["base"]
+
+
+def list_budget_alerts(limit=20):
+    return codec.field(_request("GET", "/v1/budget-alerts", params={"limit": limit}), "items", list)
+
+
+def list_eval_runs():
+    return _collect("/v1/eval-runs")
+
+
+def get_eval_result(cache_key):
+    return _request("GET", f"/v1/eval-results/{cache_key}")["result"]
+
+
+def find_conversations(conversation_id=None, contact=None, customer_id=None):
+    body = _request("POST", "/v1/conversation-searches",
+                    body={"conversation_id": conversation_id, "contact": contact, "customer_id": customer_id},
+                    safe=True)
+    return codec.field(body, "conversation_ids", list)
+
+
+def verified_customer_ids(conversation_ids):
+    body = _request("POST", "/v1/verified-customer-lookups",
+                    body={"conversation_ids": list(conversation_ids)}, safe=True)
+    return set(codec.field(body, "customer_ids", list))
+
+
+def export_conversations(ids):
+    body = _request("POST", "/v1/exports", body={"ids": list(ids)}, long=True)
+    return codec.field(body, "items", list)
+
+
+def erase_conversations(ids, actor=None):
+    identity = client.staff_identity()
+    actor = actor or (identity[0] if identity else None)
+    client.require_staff_actor(actor)
+    body = _request("POST", "/v1/erasures", body={"ids": list(ids)}, key=uuid.uuid4().hex)
+    return codec.field(body, "counts", dict)
+
+
+def list_erasures(limit=50):
+    return codec.field(_request("GET", "/v1/erasures", params={"limit": limit}), "items", list)
+
+
+def purge_older_than(days):
+    identity = client.staff_identity()
+    client.require_staff_actor(identity[0] if identity else None)
+    body = _request("POST", "/v1/retention/purges", body={"days": days}, key=uuid.uuid4().hex)
+    return codec.field(body, "purged", int)
+
+
+def staff_seen(email, idle_minutes):
+    client.require_staff_actor(email)
+    return codec.field(_request("PUT", "/v1/staff-sessions/current",
+                                params={"idle-minutes": idle_minutes}), "active", bool)
+
+
+def staff_idle(email, idle_minutes):
+    identity = client.staff_identity()
+    if not identity:
+        raise PermissionError("actor_required")
+    if email is not None:
+        client.require_staff_actor(email)
+    return codec.field(_request("GET", "/v1/staff-sessions/current",
+                                params={"email": email or "", "idle-minutes": idle_minutes}), "idle", bool)
+
+
+def reset_bucket(key):
+    _request("POST", "/v1/rate-limit-resets", body={"key": key})

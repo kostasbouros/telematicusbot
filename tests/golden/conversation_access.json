@@ -1,0 +1,11 @@
+{
+ "function": "conversation_access",
+ "result": {
+  "device": true,
+  "empty": false,
+  "missing": false,
+  "none": false,
+  "resume": true,
+  "wrong": false
+ }
+}

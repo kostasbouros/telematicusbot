@@ -12,7 +12,7 @@ import db
 from tests.support import raw
 
 PAGE = str(Path(__file__).parent.parent / "pages" / "admin.py")
-KEY = "sk-ant-" + "x" * 30 + "ab12"
+KEY = "test-admin-token-hash-" + "x" * 20 + "ab12"
 
 
 @pytest.fixture(autouse=True)
@@ -85,9 +85,16 @@ def test_other_processes_pick_up_a_change_on_their_next_run():
     assert aps.refresh() is False  # nothing new: no reload
 
 
-def test_secrets_are_masked_in_history_and_reach_the_environment():
-    aps.save("ANTHROPIC_API_KEY", KEY, "boss@example.com", "rotated", is_admin=True)
-    assert os.environ["ANTHROPIC_API_KEY"] == KEY
+def test_provider_keys_are_environment_only():
+    for name in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_TRANSLATE_API_KEY"):
+        assert aps.SETTINGS[name].lock
+        with pytest.raises(ValueError, match="Locked|Read once"):
+            aps.save(name, KEY, "boss@example.com", "rotated", is_admin=True)
+
+
+def test_api_secret_hashes_are_masked_in_history_and_reach_the_environment():
+    aps.save("EVA_API_ADMIN_TOKEN_SHA256", KEY, "boss@example.com", "rotated", is_admin=True)
+    assert os.environ["EVA_API_ADMIN_TOKEN_SHA256"] == KEY
     assert db.settings_history()[0]["new_display"] == "set, ends …ab12"
     with db.connect() as conn:
         dumped = "\n".join(str(tuple(r)) for r in conn.execute("SELECT * FROM settings_revisions"))

@@ -1,0 +1,15 @@
+{
+ "function": "idempotency_release",
+ "result": {
+  "finished": [
+   "replay",
+   201,
+   "{}"
+  ],
+  "released": [
+   "new",
+   null,
+   null
+  ]
+ }
+}

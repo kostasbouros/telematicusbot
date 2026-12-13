@@ -117,6 +117,19 @@ Eva opens in your browser, normally at http://localhost:8501. If that port is bu
 The first start creates the database (`data/eva.db`) and imports Eva's starting knowledge from the
 `knowledge/` folder. After that, the knowledge is edited in the admin page and the folder is not read again.
 
+### Optional: keep database access on a separate API host
+
+The local setup above runs Eva in direct mode. For a separate data service, run `eva_api` and Streamlit as two
+processes and set `DATA_ACCESS=api` for the Streamlit process. The API host owns `DB_PATH` or `DATABASE_URL`, the
+staff allowlists and the SHA-256 hashes of the chat/admin service tokens. The app host needs `EVA_API_URL`,
+`EVA_API_TOKEN` and `EVA_API_ADMIN_TOKEN`, but no database credentials. Start the API before Streamlit.
+
+Generate the two tokens with `python -m eva_api.mint_token` (once per scope); store the raw values only in the
+app's secret store and configure the corresponding hashes in the API's Data API settings. For SQLite, run a single
+API worker. API mode initializes the database and defaults in the API process and runs retention at startup and
+daily; Streamlit does not. Deployment commands, token rotation, PostgreSQL worker guidance and API security details
+are in the Data API section of [README.md](README.md).
+
 ### Step 6. Check that it works
 1. In the chat, type: `My tracker on IKX-1234 stopped updating, call me on 6912345678 after 5pm`.
 2. Eva should answer in English and read the details back to you, asking you to confirm.
@@ -126,8 +139,8 @@ The first start creates the database (`data/eva.db`) and imports Eva's starting 
 If an error appears instead, see the troubleshooting table in Part 9. The most common cause is a missing or
 mistyped API key.
 
-Optional safety net: run `pytest -q`. It runs about 700 checks without calling any paid service and should end
-with "passed".
+Optional safety net: run `pytest -q`. Tests mock model clients and do not call paid services. To run the suite
+against both database backends, use `bash tools/test_all.sh`.
 
 ---
 
@@ -222,7 +235,7 @@ Work through these in order. The values are suggestions: decide them with whoeve
 | Rate limits | **Trusted proxy hops** | Leave at 0 unless a reverse proxy sits in front of Eva. Then set the number of proxies. Too high a value lets visitors fake their address. |
 | Models & replies | **Competitors** | Names Eva must hide in answers, separated by commas. |
 | Models & replies | **Model** and **Fast model** | Keep the defaults unless you have run the golden set (Part 6) on the new model. |
-| Privacy & operations | **Retention days** | Chats older than this are deleted when Eva starts (default 90). Agree the number with your privacy adviser and state it in your privacy notice. |
+| Privacy & operations | **Retention days** | Chats older than this are deleted at startup and daily (API mode), or when Eva starts (direct mode); default 90. Agree the number with your privacy adviser and state it in your privacy notice. |
 | Privacy & operations | **Resume minutes** | A page refresh reopens the customer's chat if it was active within this many minutes (default 120; 0 = off). Anyone with the address-bar link can open the chat until then. |
 | Privacy & operations | **Remember device** | On by default. Customers may tick "Remember my chats on this device" (off for each customer until they tick it; hidden in the website widget). Anyone using that device later sees those chats. Counsel to confirm (docs/OPEN_ITEMS.md). |
 | Privacy & operations | **Backup retention days** | How long dated backups are kept (default 30). |
@@ -230,17 +243,18 @@ Work through these in order. The values are suggestions: decide them with whoeve
 
 ### Optional providers (Providers group)
 Eva always has the two Claude models. Two more can make her cheaper:
-- **Gemini:** paste a key in **Gemini API key**, then switch on **Gemini paid tier confirmed** only when the
-  Google account is on paid terms. Unpaid terms let Google use customer chats, and customers in the EEA may use
-  paid services only. Without both, Gemini stays off.
+- **Gemini:** set `GEMINI_API_KEY` in the app process environment, then switch on **Gemini paid tier confirmed**
+  only when the Google account is on paid terms. Unpaid terms let Google use customer chats, and customers in the
+  EEA may use paid services only. Without both, Gemini stays off. The key is environment-only and is locked in Settings.
 - **Ollama (a model on your own server):** set **Ollama host**, for example `http://localhost:11434`. The model
   must support tools, and the platform manual is larger than its default memory, so it is only used for short
   conversations.
 
 ### Changing the API key later
-You can paste a new **Anthropic API key** in the Providers group. The field never shows a saved key again, only
-"set, ends ...ab12", and the history shows the same masked text. The key is stored in the database, so protect
-database backups the way you protect `.env`. To leave a key unchanged, leave the field empty.
+Provider keys are environment-only and cannot be changed in the Providers group. To rotate
+`ANTHROPIC_API_KEY` or `GEMINI_API_KEY`, update the app process's secret store and restart that process. Keep the
+new value out of the database and source control. For `DATA_ACCESS=api`, model-provider keys belong on the
+Streamlit host, not the API host.
 
 ### Messages you may see in Settings
 | Message | What it means | What to do |
@@ -591,10 +605,10 @@ safety texts (the 112 and 100 numbers, the AI notice) ask a native speaker to re
 way. Once approved, the line's translations show as **Outdated** until someone updates them.
 
 **Pre-translate** (translation admins): the page can machine-translate all missing or outdated lines in
-the current filter with Google Translate. The button shows only once an admin has set the Google Translate API key
-(Admin > Settings > Translations). Machine output is saved as **under review**, never approved: read and correct it
-before approving. Lines where a placeholder, an emoji or the names Eva / Telematix went missing are listed and left
-for a person.
+the current filter with Google Cloud Translation. Set `GOOGLE_TRANSLATE_API_KEY` in the app process environment and
+restart it; the key is environment-only, not an Admin > Settings value. Machine output is saved as **under review**,
+never approved: read and correct it before approving. Lines where a placeholder, an emoji or the names Eva /
+Telematix went missing are listed and left for a person.
 
 **Add a language** (translation admins): open **Languages** at the bottom of the page and enter the code (for
 example `de`), the language's own name (`Deutsch`) and its English name (`German`). It is added switched off.
@@ -630,8 +644,9 @@ restore a backup, erase the same conversations again; the erasure log on this pa
 ### Occasionally
 - **A person joins or leaves:** an engineer edits the staff lists in `.env` and restarts Eva. In password mode,
   add or remove their hash too (Part 3).
-- **A key is exposed or changes:** paste the new one in Settings, Providers (Part 4), and revoke the old one in
-  the provider's console.
+- **A provider key is exposed or changes:** update the appropriate environment secret, restart the process that
+  uses it, and revoke the old key in the provider's console. Provider and translation keys are not set in Admin
+  > Settings.
 - **Content expires:** watch the Expiry queue tab, and re-verify before the date.
 - **A model is retired by its provider:** the audit and admin pages warn in advance. Change the model in
   Settings, after running the golden set.
@@ -650,12 +665,15 @@ restore a backup, erase the same conversations again; the erasure log on this pa
 | Back up the database | `python ops.py backup --dir backups` |
 | Make a staff password hash | `python ops.py hash-password` |
 
-Restart Eva after changing `.env`. Changes made in the Settings tab need no restart.
+When using the API, also start/stop the API process; start it before Streamlit. Run backup and restore commands on a
+host with the API's database environment and, for PostgreSQL, the required client tools. Restart the process that
+uses a changed environment value. Changes made in the Settings tab need no restart.
 
 ### Troubleshooting
 | Symptom | Likely cause | What to do |
 |---|---|---|
-| Every answer fails, or Eva says she is unavailable | `ANTHROPIC_API_KEY` is empty, mistyped or revoked | Check `.env`, restart, or paste a new key in Settings, Providers |
+| Every answer fails, or Eva says she is unavailable | `ANTHROPIC_API_KEY` is empty, mistyped or revoked | Check the app process environment and restart it after correcting the key |
+| Staff pages or chats show an API-unavailable error | The API process is stopped, unreachable, or its token settings do not match | Start the API, check `EVA_API_URL` and the app's chat/admin tokens, then check API readiness |
 | "Password sign-in is on, but no staff passwords are set" | `STAFF_AUTH=password` with no `STAFF_PASSWORD_HASHES` | Part 3, mode B |
 | "Staff sign-in is not configured" | `STAFF_AUTH=oidc` without the `[auth]` section in `.streamlit/secrets.toml` | README, "Staff sign-in", or switch to password mode |
 | "This account is not allowed to open the staff pages" | The email is in no staff list | Ask an engineer to add it and restart |
@@ -666,7 +684,7 @@ Restart Eva after changing `.env`. Changes made in the Settings tab need no rest
 | "This account can open only the Translations page" | You are a translator | Use `/translations`; ask an engineer if you need more |
 | A translation does not show to customers | It is pending or under review | A translation admin approves it |
 | "Keep the placeholders exactly as in English" | A `{...}` was changed or removed | Copy the placeholders from the English text |
-| "Google Translate does not list …, or cannot be reached (check the API key)" | The key is wrong, the Cloud Translation API is not enabled in its Google project, or Google does not support that language code | Check the key on Admin > Settings and that the API is enabled in the Google Cloud console |
+| "Google Translate does not list …, or cannot be reached (check the API key)" | The key is wrong, the Cloud Translation API is not enabled in its Google project, or Google does not support that language code | Check `GOOGLE_TRANSLATE_API_KEY` in the app process environment and that the API is enabled in the Google Cloud console |
 | A setting change did not apply | It was made on a copy of Eva running elsewhere | Restart the other copies; run only one |
 | Customers see "Eva isn't available right now" | The daily or monthly budget is used up | Check the Budget section on `/audit`; raise the cap in Settings if it is intended |
 | Customers see "Eva couldn't answer right now" and **Try again** | No model produced a reply (a provider is down or every attempt failed). No request is opened for this | Check the Reliability section on `/audit` and the API key |

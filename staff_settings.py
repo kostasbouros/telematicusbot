@@ -5,7 +5,8 @@ Only admins (STAFF_ADMINS) change anything; app_settings re-checks that on every
 import streamlit as st
 
 import app_settings as aps
-import db
+import store as db
+from store import uidata
 from staff import friendly_error
 
 _SOURCE = {"override": ":material/edit: changed here", ".env": ":material/description: from .env",
@@ -37,7 +38,7 @@ def _help(s, source, last):
     return "  \n".join(parts)
 
 
-def _input(s, value, help_text, disabled):
+def _input(s, value, help_text, disabled, secret_hint=None):
     key = f"set_{s.name}"
     if s.kind == "bool":
         return "true" if st.toggle(title(s.name), value == "true", key=key, help=help_text, disabled=disabled) else "false"
@@ -47,7 +48,8 @@ def _input(s, value, help_text, disabled):
                             format_func=lambda o: o or "(empty: per tier)")
     if s.kind == "secret":
         return st.text_input(title(s.name), key=key, type="password", help=help_text, disabled=disabled,
-                             placeholder=aps.display(s.name, value) + ("" if s.lock else " – paste a new key to replace it"))
+                             placeholder=secret_hint or (aps.display(s.name, value) + (
+                                 "" if s.lock else " – paste a new key to replace it")))
     return st.text_input(title(s.name), value, key=key, help=help_text, disabled=disabled)
 
 
@@ -56,12 +58,15 @@ def _is_pending(name):
     return bool(pending) and pending["name"] == name
 
 
-def _row(s, overrides, last, admin):
+def _row(s, overrides, last, admin, secret_set):
     value, source = aps.current(s.name, overrides)
+    secret_hint = "set in the data API; value hidden" if s.kind == "secret" and s.name in secret_set \
+        and s.name not in overrides else None
     field, action = st.columns([3, 2], vertical_alignment="bottom", gap="medium")
     action.caption(f"`{s.name}` · " + (":material/lock: locked" if s.lock else _SOURCE[source]))
     with field:
-        raw = _input(s, value, _help(s, source, last.get(s.name)), disabled=bool(s.lock) or not admin)
+        raw = _input(s, value, _help(s, source, last.get(s.name)), disabled=bool(s.lock) or not admin,
+                     secret_hint=secret_hint)
     if s.lock or not admin:
         return
     changed = raw != value if s.kind != "secret" else bool(raw)
@@ -167,6 +172,7 @@ def render(admin, actor):
     pending = st.session_state.get("settings_pending")
     query = st.text_input("Find a setting", placeholder="e.g. budget, rate, gemini", key="set_query").strip().lower()
     overrides = db.settings_overrides()
+    secret_set = uidata.settings_secret_set()
     last = {}
     for r in reversed(db.settings_history()):
         last[r["name"]] = r
@@ -181,7 +187,7 @@ def render(admin, actor):
         holds_pending = bool(pending) and any(s.name == pending["name"] for s in items)
         with st.expander(title, expanded=bool(query) or holds_pending, icon=":material/lock:" if group == "Locked" else None):
             for s in items:
-                _row(s, overrides, last, admin)
+                _row(s, overrides, last, admin, secret_set)
                 if holds_pending and s.name == pending["name"]:
                     _confirm(pending, actor)  # right under the row that was changed, not at the top of the page
     _history(admin)

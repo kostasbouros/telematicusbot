@@ -13,8 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import config
-import db
-import dbcore
+import store as db  # the database, or the data API when DATA_ACCESS=api (store routes what the API implements)
 
 RIGHTS = "Locked: decides who can sign in or change things. Set it in .env, so nobody can grant themselves rights."
 RESTART = "Read once when the app starts. Change it in .env and restart the app."
@@ -83,10 +82,12 @@ SETTINGS = {s.name: s for s in [
     _s("COMPETITORS", "Models & replies", "list", "", "Competitor names hidden from replies, separated by commas."),
     # --- Providers
     _s("ANTHROPIC_API_KEY", "Providers", "secret", "",
-       "Claude API key from the Claude Console (starts with sk-ant-). Stored in the database, shown only masked.",
+       "Claude API key from the Claude Console (starts with sk-ant-). Environment-only; change it there and restart.",
+       lock=RESTART,
        warn="A wrong key stops every Claude reply until it is fixed."),
     _s("GEMINI_API_KEY", "Providers", "secret", "",
-       "Google Gemini API key. Gemini is used only when this is set AND paid terms are confirmed below."),
+       "Google Gemini API key. Environment-only; change it there and restart. Gemini also needs paid terms confirmed below.",
+       lock=RESTART),
     _s("GEMINI_PAID_TIER_CONFIRMED", "Providers", "bool", "false",
        "Tick only once the Google account is on paid terms. Unpaid terms let Google use customer chats.",
        warn="Customer conversations go to Google when this is on and a key is set."),
@@ -192,8 +193,29 @@ SETTINGS = {s.name: s for s in [
     # --- Translations
     _s("GOOGLE_TRANSLATE_API_KEY", "Translations", "secret", "",
        "Google Cloud Translation API key for the Pre-translate button (a project with the Cloud Translation API "
-       "enabled; 500,000 characters a month free). Empty = the button is hidden.",
+       "enabled; 500,000 characters a month free). Environment-only; change it there and restart. Empty hides the button.",
+       lock=RESTART,
        warn="The English screen texts are sent to Google. Customer and model text never is."),
+    # --- Data API (API prompt 4: everything but how a process reaches its data is kept in the database)
+    _s("STORE_CONNECT_TIMEOUT_S", "Data API", "float", "2", "How long the app waits to reach the data API before it counts as down.", 0.2, 30),
+    _s("STORE_READ_TIMEOUT_S", "Data API", "float", "10", "How long the app waits for one data API answer.", 1, 120),
+    _s("STORE_LONG_READ_TIMEOUT_S", "Data API", "float", "30", "Same, for exports and erasures.", 5, 300),
+    _s("STORE_CACHE_TTL_S", "Data API", "float", "10",
+       "How long the app remembers UI text and the language list before asking the data API again (an unchanged answer costs no body). "
+       "0 = ask every time. A translation staff approve reaches customers within this time.", 0, 600),
+    _s("EVA_API_SETTINGS_POLL_SECONDS", "Data API", "float", "5", "How often the data API re-reads these settings from the database.", 1, 300),
+    _s("EVA_API_RATE_CHAT_READ", "Data API", "text", "1200,200", "Data API limit per chat token for reads: requests per minute,burst.",
+       warn="Too low and customers see 'busy' errors; the limit is per API worker."),
+    _s("EVA_API_RATE_CHAT_WRITE", "Data API", "text", "600,100", "Data API limit per chat token for writes: requests per minute,burst."),
+    _s("EVA_API_RATE_ADMIN_READ", "Data API", "text", "600,100", "Data API limit per admin token for reads: requests per minute,burst."),
+    _s("EVA_API_RATE_ADMIN_WRITE", "Data API", "text", "120,30", "Data API limit per admin token for writes: requests per minute,burst."),
+    _s("EVA_API_RATE_DESTRUCTIVE", "Data API", "text", "10,5", "Data API limit for erasures, exports and publications: requests per minute,burst."),
+    _s("EVA_API_CHAT_TOKEN_SHA256", "Data API", "secret", "", "SHA-256 of the chat token the data API accepts (python -m eva_api.mint_token).",
+       warn="Changing it logs the chat out of the API until its EVA_API_TOKEN matches."),
+    _s("EVA_API_CHAT_TOKEN_SHA256_NEXT", "Data API", "secret", "", "A second chat token hash accepted during a rotation. Empty after it."),
+    _s("EVA_API_ADMIN_TOKEN_SHA256", "Data API", "secret", "", "SHA-256 of the admin token the data API accepts.",
+       warn="Changing it logs the staff pages out of the API until their token matches."),
+    _s("EVA_API_ADMIN_TOKEN_SHA256_NEXT", "Data API", "secret", "", "A second admin token hash accepted during a rotation. Empty after it."),
     # --- Locked: shown, never changed here
     _s("STAFF_ADMINS", "Locked", "list", "", "Emails that may change settings here.", lock=RIGHTS),
     _s("STAFF_EDITORS", "Locked", "list", "", "Emails that may change content and lessons.", lock=RIGHTS),
@@ -232,6 +254,14 @@ SETTINGS = {s.name: s for s in [
     _s("DB_LOCK_TIMEOUT_MS", "Locked", "int", "3000", "Longest wait for a row or advisory lock.", lock=RESTART),
     _s("DB_SSLMODE", "Locked", "text", "", "Empty = from the URL. Production: verify-full.", lock=RESTART),
     _s("DB_SSLROOTCERT", "Locked", "text", "", "Path of the server CA file (Cloud SQL server CA).", lock=RESTART),
+    _s("DATA_ACCESS", "Locked", "choice", "direct",
+       "direct = this process reads the database itself; api = through the Eva data API (store/). Routed functions only for now.",
+       choices=("direct", "api"), lock=RESTART),
+    _s("EVA_API_URL", "Locked", "text", "", "Base URL of the Eva data API (DATA_ACCESS=api). https unless it is loopback.",
+       lock=RESTART),
+    _s("EVA_API_TOKEN", "Locked", "secret", "", "Bearer token (chat scope) for the Eva data API.", lock=RESTART),
+    _s("EVA_API_ADMIN_TOKEN", "Locked", "secret", "",
+       "Bearer token for staff-only data API calls. Keep it out of customer requests.", lock=RESTART),
     _s("MAX_CONCURRENT_MODEL_CALLS", "Locked", "int", "6", "Model calls running at once in this process.", lock=RESTART),
     _s("EVAL_JUDGE_MODEL", "Locked", "text", "claude-opus-5-5", "Model that grades the golden set.", lock=RESTART),
     _s("EVAL_DB_PATH", "Locked", "text", "data/evals.db", "Database for eval runs.", lock=RESTART),
@@ -471,15 +501,17 @@ def _clear_clients():
     providers._gemini.cache_clear()
 
 
-def refresh():
+def refresh(on_secrets_changed=None):
     """Apply the database overrides to this process when they changed. True when config was reloaded.
+    on_secrets_changed: called instead of _clear_clients when a secret setting changed (the API passes a no-op: it
+    holds no model clients and must not import chatbot).
     shortcut: per process and not atomic for a reader mid-turn; fine for one Streamlit process, move to a config
     object if the app ever runs several processes."""
     try:
         version = db.settings_version()
     except db.OperationalError:  # database not migrated yet
         return False
-    seen = (dbcore.backend_id(), version)  # which database, at which settings version
+    seen = (db.backend_id(), version)  # which database, at which settings version
     if seen == _STATE["key"] or (version == 0 and not _STATE["active"]):
         _STATE["key"] = seen
         return False
@@ -501,6 +533,6 @@ def refresh():
         for n, v in kept.items():  # locked values (DB_PATH, allowlists, ...) never change while running
             setattr(config, n, v)
         if any(os.environ.get(n) != secrets_before[n] for n in SECRETS):
-            _clear_clients()
+            (on_secrets_changed or _clear_clients)()
         _STATE.update(key=seen, active=bool(overrides))
     return True

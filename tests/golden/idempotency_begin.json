@@ -1,0 +1,30 @@
+{
+ "function": "idempotency_begin",
+ "result": {
+  "first": [
+   "new",
+   null,
+   null
+  ],
+  "in_progress": [
+   "in_progress",
+   null,
+   null
+  ],
+  "mismatch": [
+   "mismatch",
+   null,
+   null
+  ],
+  "other_scope": [
+   "new",
+   null,
+   null
+  ],
+  "replay": [
+   "replay",
+   201,
+   "{\"id\": 7}"
+  ]
+ }
+}

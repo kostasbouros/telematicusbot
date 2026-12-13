@@ -264,18 +264,18 @@ def unused_rules(differences):
 
 @pytest.mark.no_eva_db
 def test_sqlite_model_matches_inventory(sqlite_ref):
-    """docs/postgres/INVENTORY.md section 2: 28 tables, 25 triggers, 17 named indexes and 10 automatic ones."""
+    """docs/postgres/INVENTORY.md section 2: 28 tables, 25 triggers, 17 named indexes and 10 automatic ones, plus migration 30's api_idempotency (API prompt 4): 29, 18, 11."""
     model = sqlite_model(sqlite_ref)
     tables = {t for t in model["tables"] if not t.startswith("sqlite_")}
-    assert len(tables) == 28
+    assert len(tables) == 29
     assert len(model["triggers"]) == 25
-    assert sum(len(t["indexes"]) for t in model["tables"].values()) == 17
+    assert sum(len(t["indexes"]) for t in model["tables"].values()) == 18
     conn = sqlite3.connect(sqlite_ref)
     try:
         auto = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND sql IS NULL").fetchone()[0]
     finally:
         conn.close()
-    assert auto == 10
+    assert auto == 11
     assert all(t["message"] for t in model["triggers"].values())
 
 

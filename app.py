@@ -11,7 +11,7 @@ import streamlit.components.v1 as components
 
 import app_settings
 import config
-import db
+import store as db  # db itself, or the data API when DATA_ACCESS=api
 import limits
 import logs
 import routing
@@ -20,6 +20,8 @@ from chatbot import (DEVICE_COOKIE, DEVICE_COOKIE_HTTPS, UNRESOLVED_LIMIT, ChatB
 from guardrails import clean_image, redact_pii, safe_markdown
 import i18n
 from prompts import business_hours_line, ensure_default_content
+
+db.client.clear_staff()
 
 TITLE = "Eva, virtual support assistant"
 AVATARS = {"assistant": ":material/smart_toy:", "user": ":material/person:"}  # S1: no human-like avatar for Eva
@@ -102,10 +104,11 @@ WIDGET_CSS = """
 @st.cache_resource
 def _init_db():
     logs.setup()
-    db.init_db()
-    ensure_default_content()
-    i18n.ensure_default_ui_text()
-    db.purge_older_than(config.RETENTION_DAYS)
+    if config.DATA_ACCESS == "direct":  # with the API, it owns the schema, the first-run defaults and the retention purge
+        db.init_db()
+        ensure_default_content()
+        i18n.ensure_default_ui_text()
+        db.purge_older_than(config.RETENTION_DAYS)
     for warning in routing.retirement_warnings() + limits.unset_budget_warnings():  # staff-facing (admin page too)
         logging.warning(warning)
 
@@ -288,7 +291,7 @@ def _with_typing_indicator(chunks, label):
 
 _init_db()
 app_settings.refresh()  # admin settings changed on the admin page apply from this run
-st.set_page_config(page_title="Eva · Telematix", page_icon=":material/smart_toy:",
+st.set_page_config(page_title="Eva · G4S Telematix", page_icon=":material/smart_toy:",
                    initial_sidebar_state="collapsed")
 st.markdown(CSS, unsafe_allow_html=True)
 ss = st.session_state

@@ -1,0 +1,5526 @@
+openapi: "3.1.0"
+info:
+  title: "Eva data API"
+  version: "1.0.0-design"
+  description: "Design-time contract (prompt 1). Wraps every public db.* function that crosses a process boundary; see docs/api/DESIGN.md. Body schemas are the request arguments of the db function; response bodies keep the column names db returns (tests/golden/<function>.json is the exact shape source). Prompt 2 exports the running service to docs/api/openapi.json; a contract test keeps the two aligned."
+servers:
+  - url: "http://127.0.0.1:8000"
+    description: "Private interface only (D8)"
+tags:
+  - name: "conversations"
+  - name: "resume-lookups"
+  - name: "device-conversations"
+  - name: "conversation-searches"
+  - name: "verified-customer-lookups"
+  - name: "exports"
+  - name: "erasures"
+  - name: "conversation-outcomes"
+  - name: "grounding-flags"
+  - name: "messages"
+  - name: "tickets"
+  - name: "counts"
+  - name: "ratings"
+  - name: "feedback"
+  - name: "accuracy"
+  - name: "content"
+  - name: "lessons"
+  - name: "lesson-texts"
+  - name: "lesson-usage"
+  - name: "handoffs"
+  - name: "usage-records"
+  - name: "spend"
+  - name: "rate-limit-checks"
+  - name: "rate-limit-resets"
+  - name: "budget-alerts"
+  - name: "analytics"
+  - name: "audit"
+  - name: "reviews"
+  - name: "scores"
+  - name: "score-spend"
+  - name: "settings"
+  - name: "ui-languages"
+  - name: "ui-text"
+  - name: "ui-translations"
+  - name: "ui-strings"
+  - name: "staff-sessions"
+  - name: "ops"
+paths:
+  "/v1/conversations":
+    post:
+      operationId: "post_conversations"
+      tags:
+        - "conversations"
+      summary: "create_conversation"
+      description: "client_ip and user_agent are write-only: accepted here, never returned to chat scope. Location: /v1/conversations/{id}. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "create_conversation"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                title:
+                  type: "string"
+                lesson_ids:
+                  type: "array"
+                content_revision_ids:
+                  type: "array"
+                language:
+                  type: "string"
+                client_ip:
+                  type: "string"
+                user_agent:
+                  type: "string"
+                disclosure_shown_at:
+                  type: "string"
+                publication_id:
+                  type: "integer"
+                seed_renderer_version:
+                  type: "integer"
+                knowledge_tokens:
+                  type: "integer"
+                resume_hash:
+                  type: "string"
+      responses:
+        "201":
+          description: "Result: {conversation_id}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{conversation_id}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+    get:
+      operationId: "get_conversations"
+      tags:
+        - "conversations"
+      summary: "list_conversations"
+      description: "Customer-deleted chats excluded (db). Sidebar list only; no enumeration without ids. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "list_conversations"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - name: "ids"
+          in: "query"
+          required: true
+          description: "csv ints, required, max 200"
+          schema:
+            type: "string"
+        - name: "limit"
+          in: "query"
+          required: false
+          description: "int, default 50, max 200"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Proofs"
+      responses:
+        "200":
+          description: "Result: {items:[ChatConversation]}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items:[ChatConversation]}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/resume-lookups":
+    post:
+      operationId: "post_resume_lookups"
+      tags:
+        - "resume-lookups"
+      summary: "resumable_conversation"
+      description: "A POST so the hash never appears in a URL or access log. 200 with null when none qualifies. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "resumable_conversation"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - name: "X-Eva-Device-Hash"
+          in: "header"
+          required: false
+          description: "Secret capability; never logged."
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                resume_hash:
+                  type: "string"
+                active_within_minutes:
+                  type: "number"
+              required:
+                - "resume_hash"
+      responses:
+        "200":
+          description: "Result: {conversation_id|null}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{conversation_id|null}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/conversations/{id}":
+    get:
+      operationId: "get_conversations_id"
+      tags:
+        - "conversations"
+      summary: "get_conversation"
+      description: "Chat: ChatConversation projection. Staff: StaffConversation; client_ip/user_agent null for viewer. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "get_conversation"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "chat"
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Proofs"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: ChatConversation | StaffConversation"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "ChatConversation | StaffConversation"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    patch:
+      operationId: "patch_conversations_id"
+      tags:
+        - "conversations"
+      summary: "set_conversation_language, set_handoff_reason, end_conversation"
+      description: "Exactly one of the three fields per request (422 otherwise): each is its own db transaction. handoff_reason: first reason wins, still 200. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "set_conversation_language"
+        - "set_handoff_reason"
+        - "end_conversation"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Proofs"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                language:
+                  type: "string"
+                handoff_reason:
+                  type: "string"
+                outcome:
+                  type: "string"
+              required:
+                - "language"
+      responses:
+        "200":
+          description: "Result: {}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+    delete:
+      operationId: "delete_conversations_id"
+      tags:
+        - "conversations"
+      summary: "delete_conversation"
+      description: "Soft delete (db). Repeating it is harmless. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "delete_conversation"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Proofs"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/device-conversations":
+    get:
+      operationId: "get_device_conversations"
+      tags:
+        - "device-conversations"
+      summary: "device_conversations"
+      description: "Device hash in header X-Eva-Device-Hash. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "device_conversations"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - name: "limit"
+          in: "query"
+          required: false
+          description: "int, default 50, max 200"
+          schema:
+            type: "string"
+        - name: "X-Eva-Device-Hash"
+          in: "header"
+          required: true
+          description: "Secret capability; never logged."
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "Result: {conversation_ids:[int]}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{conversation_ids:[int]}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    put:
+      operationId: "put_device_conversations"
+      tags:
+        - "device-conversations"
+      summary: "remember_device"
+      description: "Header X-Eva-Device-Hash. Every id must be authorised by proof. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "remember_device"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - name: "X-Eva-Device-Hash"
+          in: "header"
+          required: true
+          description: "Secret capability; never logged."
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Proofs"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                conversation_ids:
+                  type: "array"
+              required:
+                - "conversation_ids"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+    delete:
+      operationId: "delete_device_conversations"
+      tags:
+        - "device-conversations"
+      summary: "forget_device"
+      description: "Header X-Eva-Device-Hash. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "forget_device"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - name: "X-Eva-Device-Hash"
+          in: "header"
+          required: true
+          description: "Secret capability; never logged."
+          schema:
+            type: "string"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/conversations/{id}/spend":
+    get:
+      operationId: "get_conversations_id_spend"
+      tags:
+        - "conversations"
+      summary: "conversation_spend"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "conversation_spend"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "chat"
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Proofs"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {usd}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{usd}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/conversation-searches":
+    post:
+      operationId: "post_conversation_searches"
+      tags:
+        - "conversation-searches"
+      summary: "find_conversations"
+      description: "A POST because contact (phone, plate, name) is PII and must not be in a URL. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "find_conversations"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                conversation_id:
+                  type: "integer"
+                contact:
+                  type: "string"
+                customer_id:
+                  type: "string"
+      responses:
+        "200":
+          description: "Result: {conversation_ids:[int]}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{conversation_ids:[int]}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/verified-customer-lookups":
+    post:
+      operationId: "post_verified_customer_lookups"
+      tags:
+        - "verified-customer-lookups"
+      summary: "verified_customer_ids"
+      description: "db returns a set; client rebuilds it. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "verified_customer_ids"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                conversation_ids:
+                  type: "array"
+              required:
+                - "conversation_ids"
+      responses:
+        "200":
+          description: "Result: {customer_ids:[str] sorted}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{customer_ids:[str] sorted}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/exports":
+    post:
+      operationId: "post_exports"
+      tags:
+        - "exports"
+      summary: "export_conversations"
+      description: "Reads, but is a POST: ids can be many and the result holds real contact data. Audited; max 50 ids. Not stored, not idempotency-keyed. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "export_conversations"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                conversation_ids:
+                  type: "array"
+      responses:
+        "200":
+          description: "Result: {items:[ExportedConversation]}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items:[ExportedConversation]}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/erasures":
+    get:
+      operationId: "get_erasures"
+      tags:
+        - "staff-portal"
+      summary: "Erasure audit history"
+      description: "Editor-only erasure metadata, capped at 200 rows."
+      x-db-functions:
+        - "list_erasures"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "limit"
+          in: "query"
+          required: false
+          schema:
+            type: "integer"
+            minimum: 0
+            maximum: 200
+            default: 50
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Erasure metadata"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    post:
+      operationId: "post_erasures"
+      tags:
+        - "erasures"
+      summary: "erase_conversations"
+      description: "Irreversible. Actor from header recorded in erasure_log. Replay returns the first counts. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "erase_conversations"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - "$ref": "#/components/parameters/IdempotencyKey"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              required:
+                - "ids"
+              properties:
+                ids:
+                  type: "array"
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: "integer"
+      responses:
+        "201":
+          description: "Erased-row counts only; no erased values."
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{counts}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/conversation-outcomes":
+    get:
+      operationId: "get_conversation_outcomes"
+      tags:
+        - "conversation-outcomes"
+      summary: "outcome_stats"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "outcome_stats"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {outcome:count}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{outcome:count}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/conversations/{id}/messages":
+    get:
+      operationId: "get_conversations_id_messages"
+      tags:
+        - "conversations"
+      summary: "load_messages"
+      description: "Never carries staff_actor (db returns the boolean staff). Unbounded by design: the whole history rebuilds the seed. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "load_messages"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "chat"
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Proofs"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items:[Message]}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items:[Message]}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    post:
+      operationId: "post_conversations_id_messages"
+      tags:
+        - "conversations"
+      summary: "append_messages"
+      description: "Append-only: no PUT/PATCH/DELETE route exists (405). Content blocks are opaque JSON, stored verbatim. Body cap 8 MiB. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "append_messages"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Proofs"
+        - "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                messages:
+                  type: "array"
+                hidden:
+                  type: "boolean"
+                model:
+                  type: "string"
+                safety_category:
+                  type: "string"
+                grounding_flags:
+                  type: "array"
+                output_flags:
+                  type: "array"
+                status:
+                  type: "string"
+                fallback:
+                  type: "boolean"
+                source_ids:
+                  type: "array"
+              required:
+                - "messages"
+      responses:
+        "201":
+          description: "Result: {last_message_id|null}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{last_message_id|null}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/conversations/{id}/timeline":
+    get:
+      operationId: "get_conversations_id_timeline"
+      tags:
+        - "conversations"
+      summary: "message_timeline"
+      description: "Includes staff_actor and cost per message (staff). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "message_timeline"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items:[TimelineMessage]}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items:[TimelineMessage]}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/grounding-flags":
+    get:
+      operationId: "get_grounding_flags"
+      tags:
+        - "grounding-flags"
+      summary: "list_grounding_flags"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "list_grounding_flags"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "limit"
+          in: "query"
+          required: false
+          description: "int, default 100, max 200"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/messages/{id}/grounding-review":
+    post:
+      operationId: "post_messages_id_grounding_review"
+      tags:
+        - "messages"
+      summary: "mark_grounding_reviewed"
+      description: "Metadata only; never touches content. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "mark_grounding_reviewed"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/conversations/{id}/latest-staff-message":
+    get:
+      operationId: "get_conversations_id_latest_staff_message"
+      tags:
+        - "conversations"
+      summary: "last_staff_message_id"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "last_staff_message_id"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Proofs"
+      responses:
+        "200":
+          description: "Result: {message_id:int (0 = none)}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{message_id:int (0 = none)}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/conversations/{id}/tickets":
+    get:
+      operationId: "get_conversations_id_tickets"
+      tags:
+        - "conversations"
+      summary: "list_tickets, ticket_by_key"
+      description: "With idempotency-key: 0 or 1 item (facade turns it into id|None). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "list_tickets"
+        - "ticket_by_key"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "chat"
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - name: "idempotency-key"
+          in: "query"
+          required: false
+          description: "string, optional (ticket_by_key)"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Proofs"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items:[ChatTicket | StaffTicket]}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items:[ChatTicket | StaffTicket]}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    post:
+      operationId: "post_conversations_id_tickets"
+      tags:
+        - "conversations"
+      summary: "create_ticket"
+      description: "Idempotency-Key header is passed to db as idempotency_key (db already dedupes under the conversation row lock). 409 tickets_full when max_tickets reached. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "create_ticket"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Proofs"
+        - "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                kind:
+                  type: "string"
+                fields:
+                  type: "object"
+                max_tickets:
+                  type: "integer"
+              required:
+                - "kind"
+                - "fields"
+      responses:
+        "201":
+          description: "Result: {ticket_id}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{ticket_id}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/tickets":
+    get:
+      operationId: "get_tickets"
+      tags:
+        - "tickets"
+      summary: "list_tickets"
+      description: "Contact fields null for viewer. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "list_tickets"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "limit"
+          in: "query"
+          required: false
+          description: "int, default 50, max 200"
+          schema:
+            type: "string"
+        - name: "cursor"
+          in: "query"
+          required: false
+          description: "opaque"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items:[StaffTicket],next_cursor}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items:[StaffTicket],next_cursor}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/tickets/{id}/request-number":
+    get:
+      operationId: "get_tickets_id_request_number"
+      tags:
+        - "tickets"
+      summary: "request_number"
+      description: "Chat must name the conversation; API checks the ticket is on it. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "request_number"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - name: "conversation-id"
+          in: "query"
+          required: true
+          description: "int, required for chat"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Proofs"
+      responses:
+        "200":
+          description: "Result: {request_number|null}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{request_number|null}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/counts/tickets":
+    get:
+      operationId: "get_counts_tickets"
+      tags:
+        - "counts"
+      summary: "count_tickets"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "count_tickets"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {count}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{count}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/counts/feedback":
+    get:
+      operationId: "get_counts_feedback"
+      tags:
+        - "counts"
+      summary: "count_feedback"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "count_feedback"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "status"
+          in: "query"
+          required: false
+          description: "string, default new"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {count}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{count}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/conversations/{id}/tool-calls":
+    post:
+      operationId: "post_conversations_id_tool_calls"
+      tags:
+        - "conversations"
+      summary: "record_tool_call"
+      description: "Append-only audit row. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "record_tool_call"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Proofs"
+        - "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                tool:
+                  type: "string"
+                args_hash:
+                  type: "string"
+                status:
+                  type: "string"
+                model:
+                  type: "string"
+              required:
+                - "tool"
+                - "args_hash"
+                - "status"
+                - "model"
+      responses:
+        "201":
+          description: "Result: obj"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "obj"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/conversations/{id}/rating":
+    put:
+      operationId: "put_conversations_id_rating"
+      tags:
+        - "conversations"
+      summary: "save_rating"
+      description: "One rating per conversation (upsert), so PUT. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "save_rating"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Proofs"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                value:
+                  type: "integer"
+                comment:
+                  type: "string"
+              required:
+                - "value"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/ratings":
+    get:
+      operationId: "get_ratings"
+      tags:
+        - "ratings"
+      summary: "list_ratings"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "list_ratings"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "limit"
+          in: "query"
+          required: false
+          description: "int, default 50, max 200"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/messages/{id}/feedback":
+    put:
+      operationId: "put_messages_id_feedback"
+      tags:
+        - "messages"
+      summary: "save_feedback"
+      description: "One rating per reply (upsert), back to the review queue. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "save_feedback"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Proofs"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                conversation_id:
+                  type: "integer"
+                question:
+                  type: "string"
+                reply:
+                  type: "string"
+                model:
+                  type: "string"
+                value:
+                  type: "integer"
+                comment:
+                  type: "string"
+              required:
+                - "conversation_id"
+                - "question"
+                - "reply"
+                - "model"
+                - "value"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/feedback":
+    get:
+      operationId: "get_feedback_queue"
+      tags:
+        - "feedback"
+      summary: "list_feedback"
+      description: "client_ip and user_agent null for viewer. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "list_feedback"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "status"
+          in: "query"
+          required: false
+          description: "default new"
+          schema:
+            type: "string"
+        - name: "limit"
+          in: "query"
+          required: false
+          description: "int, default 100, max 200"
+          schema:
+            type: "string"
+        - name: "cursor"
+          in: "query"
+          required: false
+          description: "opaque"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items:[Feedback],next_cursor}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items:[Feedback],next_cursor}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/feedback/{id}":
+    get:
+      operationId: "get_feedback_id"
+      tags:
+        - "feedback"
+      summary: "get_feedback"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "get_feedback"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: Feedback"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "Feedback"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/feedback/{id}/dismissal":
+    post:
+      operationId: "post_feedback_id_dismissal"
+      tags:
+        - "feedback"
+      summary: "dismiss_feedback"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "dismiss_feedback"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/accuracy":
+    get:
+      operationId: "get_accuracy"
+      tags:
+        - "accuracy"
+      summary: "accuracy_stats"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "accuracy_stats"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/content/current":
+    get:
+      operationId: "get_content_current"
+      tags:
+        - "content"
+      summary: "current_content"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "current_content"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "chat"
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items:[ContentItem]}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items:[ContentItem]}"
+        "304":
+          description: "Not modified (If-None-Match matched)."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/content/snapshot":
+    get:
+      operationId: "get_content_snapshot"
+      tags:
+        - "content"
+      summary: "published_snapshot"
+      description: "db returns a tuple; client rebuilds it. Never cached by the client (a new chat freezes it). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "published_snapshot"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      responses:
+        "200":
+          description: "Result: {publication_id,items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{publication_id,items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/content/revisions":
+    get:
+      operationId: "get_content_revisions"
+      tags:
+        - "content"
+      summary: "content_by_revision_ids"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "content_by_revision_ids"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "chat"
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "ids"
+          in: "query"
+          required: true
+          description: "csv ints, required, max 500, order kept"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "304":
+          description: "Not modified (If-None-Match matched)."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/content/categories":
+    get:
+      operationId: "get_content_categories"
+      tags:
+        - "content"
+      summary: "list_categories"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "list_categories"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "include-archived"
+          in: "query"
+          required: false
+          description: "bool, default true"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    post:
+      operationId: "post_content_categories"
+      tags:
+        - "content"
+      summary: "create_category"
+      description: "409 duplicate_category. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "create_category"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - "$ref": "#/components/parameters/IdempotencyKey"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                name:
+                  type: "string"
+                position:
+                  type: "integer"
+              required:
+                - "name"
+      responses:
+        "201":
+          description: "Result: {category_id}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{category_id}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/content/categories/{id}":
+    patch:
+      operationId: "patch_content_categories_id"
+      tags:
+        - "content"
+      summary: "update_category"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "update_category"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                name:
+                  type: "string"
+                position:
+                  type: "integer"
+                active:
+                  type: "boolean"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/content/categories/{id}/items":
+    get:
+      operationId: "get_content_categories_id_items"
+      tags:
+        - "content"
+      summary: "list_items"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "list_items"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - name: "include-archived"
+          in: "query"
+          required: false
+          description: "bool"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    post:
+      operationId: "post_content_categories_id_items"
+      tags:
+        - "content"
+      summary: "create_item"
+      description: "Always a draft over HTTP; status approved is only for the start-up import. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "create_item"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/IdempotencyKey"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                title:
+                  type: "string"
+                body:
+                  type: "string"
+                position:
+                  type: "integer"
+                flags:
+                  type: "array"
+              required:
+                - "title"
+                - "body"
+      responses:
+        "201":
+          description: "Result: {item_id}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{item_id}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/content/items/{id}":
+    patch:
+      operationId: "patch_content_items_id"
+      tags:
+        - "content"
+      summary: "update_item"
+      description: "Archiving applies at once, as today. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "update_item"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                title:
+                  type: "string"
+                position:
+                  type: "integer"
+                active:
+                  type: "boolean"
+                category_id:
+                  type: "integer"
+                language:
+                  type: "string"
+                tags:
+                  type: "array"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/content/items/{id}/revisions":
+    get:
+      operationId: "get_content_items_id_revisions"
+      tags:
+        - "content"
+      summary: "list_revisions"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "list_revisions"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    post:
+      operationId: "post_content_items_id_revisions"
+      tags:
+        - "content"
+      summary: "add_revision"
+      description: "200 with null when the body is unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "add_revision"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/IdempotencyKey"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                body:
+                  type: "string"
+                flags:
+                  type: "array"
+              required:
+                - "body"
+      responses:
+        "201":
+          description: "Result: {revision_id|null}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{revision_id|null}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/content/revisions/{id}/transitions":
+    post:
+      operationId: "post_content_revisions_id_transitions"
+      tags:
+        - "content"
+      summary: "move_revision"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "move_revision"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                action:
+                  type: "string"
+                  description: "submit|send_back|retire"
+              required:
+                - "action"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/content/revisions/{id}/approval":
+    post:
+      operationId: "post_content_revisions_id_approval"
+      tags:
+        - "content"
+      summary: "approve_revision"
+      description: "Two-person rule inside db: 409 self_approval. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "approve_revision"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                review_due:
+                  type: "string"
+                expires_at:
+                  type: "string"
+                confidence:
+                  type: "string"
+                source_ref:
+                  type: "string"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/content/publications":
+    post:
+      operationId: "post_content_publications"
+      tags:
+        - "content"
+      summary: "publish"
+      description: "Advances the pointer for every new chat. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "publish"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - "$ref": "#/components/parameters/IdempotencyKey"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                reason:
+                  type: "string"
+              required:
+                - "reason"
+      responses:
+        "201":
+          description: "Result: {publication_id}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{publication_id}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+    get:
+      operationId: "get_content_publications"
+      tags:
+        - "content"
+      summary: "list_publications"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "list_publications"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "limit"
+          in: "query"
+          required: false
+          schema:
+            type: "integer"
+            minimum: 1
+            maximum: 200
+            default: 20
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/content/publication-preview":
+    get:
+      operationId: "get_content_publication_preview"
+      tags:
+        - "content"
+      summary: "publish_preview"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "publish_preview"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/content/expiring":
+    get:
+      operationId: "get_content_expiring"
+      tags:
+        - "content"
+      summary: "expiry_queue"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "expiry_queue"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "warn-days"
+          in: "query"
+          required: false
+          description: "int, default 14"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/content/unverified":
+    get:
+      operationId: "get_content_unverified"
+      tags:
+        - "content"
+      summary: "unverified_items"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "unverified_items"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/content/never-verified":
+    get:
+      operationId: "get_content_never_verified"
+      tags:
+        - "content"
+      summary: "never_verified"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "never_verified"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/lessons":
+    get:
+      operationId: "get_lessons"
+      tags:
+        - "lessons"
+      summary: "active_lessons, list_lessons"
+      description: "status=active is what a new chat freezes (chat or staff); status=all is list_lessons (staff). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "active_lessons"
+        - "list_lessons"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "chat"
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "status"
+          in: "query"
+          required: false
+          description: "active | all (all = staff only)"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    post:
+      operationId: "post_lessons"
+      tags:
+        - "lessons"
+      summary: "propose_lesson"
+      description: "owner = actor header. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "propose_lesson"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - "$ref": "#/components/parameters/IdempotencyKey"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                text:
+                  type: "string"
+                token_estimate:
+                  type: "integer"
+                source_conversation_id:
+                  type: "integer"
+                feedback_id:
+                  type: "integer"
+              required:
+                - "text"
+                - "token_estimate"
+      responses:
+        "201":
+          description: "Result: {lesson_id}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{lesson_id}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/lesson-texts":
+    get:
+      operationId: "get_lesson_texts"
+      tags:
+        - "lesson-texts"
+      summary: "lessons_by_ids"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "lessons_by_ids"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - name: "ids"
+          in: "query"
+          required: false
+          description: "csv ints, order kept"
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "Result: {texts:[str]}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{texts:[str]}"
+        "304":
+          description: "Not modified (If-None-Match matched)."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/lesson-usage":
+    get:
+      operationId: "get_lesson_usage"
+      tags:
+        - "lesson-usage"
+      summary: "lesson_usage"
+      description: "db returns a tuple. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "lesson_usage"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {active,tokens}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{active,tokens}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/lessons/{id}/case":
+    put:
+      operationId: "put_lessons_id_case"
+      tags:
+        - "lessons"
+      summary: "link_lesson_case"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "link_lesson_case"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                case_id:
+                  type: "string"
+              required:
+                - "case_id"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/lessons/{id}/approval":
+    post:
+      operationId: "post_lessons_id_approval"
+      tags:
+        - "lessons"
+      summary: "approve_lesson"
+      description: "409 lesson_no_case / lesson_self_approval. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "approve_lesson"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/lessons/{id}/activation":
+    post:
+      operationId: "post_lessons_id_activation"
+      tags:
+        - "lessons"
+      summary: "activate_lesson"
+      description: "409 business_rule_refused when a cap would be exceeded. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "activate_lesson"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/lessons/{id}/retirement":
+    post:
+      operationId: "post_lessons_id_retirement"
+      tags:
+        - "lessons"
+      summary: "retire_lesson"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "retire_lesson"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/lessons/{id}/promotion":
+    post:
+      operationId: "post_lessons_id_promotion"
+      tags:
+        - "lessons"
+      summary: "promote_lesson"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "promote_lesson"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/IdempotencyKey"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                category_id:
+                  type: "integer"
+              required:
+                - "category_id"
+      responses:
+        "201":
+          description: "Result: {revision_id}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{revision_id}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/handoffs":
+    get:
+      operationId: "get_handoffs"
+      tags:
+        - "handoffs"
+      summary: "open_handoffs"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "open_handoffs"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/conversations/{id}/takeover":
+    get:
+      operationId: "get_conversations_id_takeover"
+      tags:
+        - "conversations"
+      summary: "takeover_holder"
+      description: "Chat scope never sees the staff email. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "takeover_holder"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "chat"
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Proofs"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {holder: email|null (chat: \"staff\"|null)}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{holder: email|null (chat: \"staff\"|null)}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/conversations/{id}/takeover-events":
+    get:
+      operationId: "get_conversations_id_takeover_events"
+      tags:
+        - "conversations"
+      summary: "takeover_events"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "takeover_events"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/conversations/{id}/takeover-claims":
+    post:
+      operationId: "post_conversations_id_takeover_claims"
+      tags:
+        - "conversations"
+      summary: "pickup"
+      description: "409 takeover_held when someone else holds the chat. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "pickup"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {held:true}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{held:true}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/conversations/{id}/staff-replies":
+    post:
+      operationId: "post_conversations_id_staff_replies"
+      tags:
+        - "conversations"
+      summary: "staff_reply"
+      description: "409 not_holder. Text redacted by the portal before it is sent, as today. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "staff_reply"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/IdempotencyKey"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                text:
+                  type: "string"
+              required:
+                - "text"
+      responses:
+        "201":
+          description: "Result: {message_id}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{message_id}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/conversations/{id}/handbacks":
+    post:
+      operationId: "post_conversations_id_handbacks"
+      tags:
+        - "conversations"
+      summary: "handback"
+      description: "409 not_holder. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "handback"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/usage-records":
+    post:
+      operationId: "post_usage_records"
+      tags:
+        - "usage-records"
+      summary: "record_usage"
+      description: "Max 50 rows. Append-only. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "record_usage"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                rows:
+                  type: "array"
+              required:
+                - "rows"
+      responses:
+        "201":
+          description: "Result: obj"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "obj"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/spend":
+    get:
+      operationId: "get_spend"
+      tags:
+        - "spend"
+      summary: "spend_between"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "spend_between"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "chat"
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "start"
+          in: "query"
+          required: false
+          description: "date or datetime string"
+          schema:
+            type: "string"
+        - name: "end"
+          in: "query"
+          required: false
+          description: "same"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {usd}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{usd}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/rate-limit-checks":
+    post:
+      operationId: "post_rate_limit_checks"
+      tags:
+        - "rate-limit-checks"
+      summary: "take_token"
+      description: "Takes a token. Not retried. Chat scope: key prefix session: or ip: only. Admin scope: login: only (so a chat token cannot lock staff out). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "take_token"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "chat"
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                key:
+                  type: "string"
+                capacity:
+                  type: "number"
+                per_second:
+                  type: "number"
+                now:
+                  type: "number"
+              required:
+                - "key"
+                - "capacity"
+                - "per_second"
+      responses:
+        "200":
+          description: "Result: {allowed}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{allowed}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/rate-limit-resets":
+    post:
+      operationId: "post_rate_limit_resets"
+      tags:
+        - "rate-limit-resets"
+      summary: "reset_bucket"
+      description: "Login buckets only; the key is never logged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "reset_bucket"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                key:
+                  type: "string"
+                  pattern: "^login:.+$"
+                  maxLength: 200
+              required:
+                - "key"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/budget-alerts":
+    post:
+      operationId: "post_budget_alerts"
+      tags:
+        - "budget-alerts"
+      summary: "record_budget_alert"
+      description: "created is true only the first time (db). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "record_budget_alert"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                period:
+                  type: "string"
+                level:
+                  type: "string"
+                spend_usd:
+                  type: "number"
+                cap_usd:
+                  type: "number"
+              required:
+                - "period"
+                - "level"
+                - "spend_usd"
+                - "cap_usd"
+      responses:
+        "200":
+          description: "Result: {created}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{created}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+    get:
+      operationId: "get_budget_alerts"
+      tags:
+        - "budget-alerts"
+      summary: "list_budget_alerts"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "list_budget_alerts"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "limit"
+          in: "query"
+          required: false
+          schema:
+            type: "integer"
+            minimum: 0
+            maximum: 200
+            default: 20
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/analytics/usage-by-model":
+    get:
+      operationId: "get_analytics_usage_by_model"
+      tags:
+        - "analytics"
+      summary: "usage_by_model"
+      description: "Unbounded db result: the window cap is the bound (422 window_too_large). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "usage_by_model"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "start"
+          in: "query"
+          required: false
+          description: "date string"
+          schema:
+            type: "string"
+        - name: "end"
+          in: "query"
+          required: false
+          description: "date string (window max 93 days)"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/analytics/usage-by-day":
+    get:
+      operationId: "get_analytics_usage_by_day"
+      tags:
+        - "analytics"
+      summary: "usage_by_day"
+      description: "Unbounded db result: the window cap is the bound (422 window_too_large). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "usage_by_day"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "start"
+          in: "query"
+          required: false
+          description: "date string"
+          schema:
+            type: "string"
+        - name: "end"
+          in: "query"
+          required: false
+          description: "date string (window max 93 days)"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/analytics/usage-rows":
+    get:
+      operationId: "get_analytics_usage_rows"
+      tags:
+        - "analytics"
+      summary: "usage_rows"
+      description: "Unbounded db result: the window cap is the bound (422 window_too_large). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "usage_rows"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "start"
+          in: "query"
+          required: false
+          description: "date string"
+          schema:
+            type: "string"
+        - name: "end"
+          in: "query"
+          required: false
+          description: "date string (window max 93 days)"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/analytics/usage-breakdown":
+    get:
+      operationId: "get_analytics_usage_breakdown"
+      tags:
+        - "analytics"
+      summary: "usage_breakdown"
+      description: "Unbounded db result: the window cap is the bound (422 window_too_large). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "usage_breakdown"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "start"
+          in: "query"
+          required: false
+          description: "date string"
+          schema:
+            type: "string"
+        - name: "end"
+          in: "query"
+          required: false
+          description: "date string (window max 93 days)"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/analytics/thinking-billing":
+    get:
+      operationId: "get_analytics_thinking_billing"
+      tags:
+        - "analytics"
+      summary: "thinking_billing_stats"
+      description: "Unbounded db result: the window cap is the bound (422 window_too_large). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "thinking_billing_stats"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "start"
+          in: "query"
+          required: false
+          description: "date string"
+          schema:
+            type: "string"
+        - name: "end"
+          in: "query"
+          required: false
+          description: "date string (window max 93 days)"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/analytics/tool-counts":
+    get:
+      operationId: "get_analytics_tool_counts"
+      tags:
+        - "analytics"
+      summary: "tool_counts"
+      description: "Unbounded db result: the window cap is the bound (422 window_too_large). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "tool_counts"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "start"
+          in: "query"
+          required: false
+          description: "date string"
+          schema:
+            type: "string"
+        - name: "end"
+          in: "query"
+          required: false
+          description: "date string (window max 93 days)"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/analytics/reply-sources":
+    get:
+      operationId: "get_analytics_reply_sources"
+      tags:
+        - "analytics"
+      summary: "reply_sources"
+      description: "Unbounded db result: the window cap is the bound (422 window_too_large). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "reply_sources"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "start"
+          in: "query"
+          required: false
+          description: "date string"
+          schema:
+            type: "string"
+        - name: "end"
+          in: "query"
+          required: false
+          description: "date string (window max 93 days)"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/analytics/conversation-facts":
+    get:
+      operationId: "get_analytics_conversation_facts"
+      tags:
+        - "analytics"
+      summary: "conversation_facts"
+      description: "Unbounded db result: the window cap is the bound (422 window_too_large). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "conversation_facts"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "start"
+          in: "query"
+          required: false
+          description: "date string"
+          schema:
+            type: "string"
+        - name: "end"
+          in: "query"
+          required: false
+          description: "date string (window max 93 days)"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/analytics/repeat-contacts":
+    get:
+      operationId: "get_analytics_repeat_contacts"
+      tags:
+        - "analytics"
+      summary: "repeat_contacts, repeat_contacts_by_device"
+      description: "db returns a tuple. by=device is the [COUNSEL] variant. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "repeat_contacts"
+        - "repeat_contacts_by_device"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "start"
+          in: "query"
+          required: false
+          description: ""
+          schema:
+            type: "string"
+        - name: "end"
+          in: "query"
+          required: false
+          description: ""
+          schema:
+            type: "string"
+        - name: "days"
+          in: "query"
+          required: false
+          schema:
+            type: "integer"
+            minimum: 0
+            maximum: 365
+            default: 30
+        - name: "by"
+          in: "query"
+          required: false
+          description: "contact | device"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {repeats,base}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{repeats,base}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/audit/conversations":
+    get:
+      operationId: "get_audit_conversations"
+      tags:
+        - "audit"
+      summary: "admin_conversations"
+      description: "client_ip and user_agent null for viewer. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "admin_conversations"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "start"
+          in: "query"
+          required: false
+          description: ""
+          schema:
+            type: "string"
+        - name: "end"
+          in: "query"
+          required: false
+          description: ""
+          schema:
+            type: "string"
+        - name: "limit"
+          in: "query"
+          required: false
+          description: "int, default 500, max 500"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/reviews":
+    post:
+      operationId: "post_reviews"
+      tags:
+        - "reviews"
+      summary: "add_review"
+      description: "409 on a second correction of the same finding. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "add_review"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - "$ref": "#/components/parameters/IdempotencyKeyOptional"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                row:
+                  type: "object"
+              required:
+                - "row"
+      responses:
+        "201":
+          description: "Result: {review_id}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{review_id}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+    get:
+      operationId: "get_reviews"
+      tags:
+        - "reviews"
+      summary: "current_reviews"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "current_reviews"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "conversation-ids"
+          in: "query"
+          required: false
+          description: "csv ints, optional"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/conversations/{id}/reviews":
+    get:
+      operationId: "get_conversations_id_reviews"
+      tags:
+        - "conversations"
+      summary: "review_history"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "review_history"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/scores":
+    get:
+      operationId: "get_scores"
+      tags:
+        - "scores"
+      summary: "latest_scores"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "latest_scores"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/score-spend":
+    get:
+      operationId: "get_score_spend"
+      tags:
+        - "score-spend"
+      summary: "score_spend_since"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "score_spend_since"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "start"
+          in: "query"
+          required: false
+          description: "date string"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {usd}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{usd}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/settings/version":
+    get:
+      operationId: "get_settings_version"
+      tags:
+        - "settings"
+      summary: "settings_version"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "settings_version"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "chat"
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {version:int}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{version:int}"
+        "304":
+          description: "Not modified (If-None-Match matched)."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/settings/overrides":
+    get:
+      operationId: "get_settings_overrides"
+      tags:
+        - "settings"
+      summary: "settings_overrides"
+      description: "Chat scope: secret settings are left out entirely. Admin scope read: secret values masked (null) with a secret_set list. Raw secrets only for admin:write + role admin. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "settings_overrides"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "chat"
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {values:{name:value}}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{values:{name:value}}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/settings/{name}":
+    put:
+      operationId: "put_settings_name"
+      tags:
+        - "settings"
+      summary: "set_setting"
+      description: "Role admin re-checked against the API own STAFF_ADMINS. Locked settings: 403 setting_locked. The API refuses a display text that contains the raw value of a secret. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "set_setting"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "name"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                value:
+                  type: "string"
+                old_display:
+                  type: "string"
+                new_display:
+                  type: "string"
+                reason:
+                  type: "string"
+              required:
+                - "value"
+                - "old_display"
+                - "new_display"
+                - "reason"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+    delete:
+      operationId: "delete_settings_name"
+      tags:
+        - "settings"
+      summary: "set_setting"
+      description: "Removes the override (db value None). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "set_setting"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "name"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                old_display:
+                  type: "string"
+                new_display:
+                  type: "string"
+                reason:
+                  type: "string"
+              required:
+                - "old_display"
+                - "new_display"
+                - "reason"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/settings/history":
+    get:
+      operationId: "get_settings_history"
+      tags:
+        - "settings"
+      summary: "settings_history"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "settings_history"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "limit"
+          in: "query"
+          required: false
+          description: "int, default 200, max 200"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/ui-languages":
+    get:
+      operationId: "get_ui_languages"
+      tags:
+        - "ui-languages"
+      summary: "ui_languages"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "ui_languages"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "chat"
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "enabled-only"
+          in: "query"
+          required: false
+          description: "bool"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "304":
+          description: "Not modified (If-None-Match matched)."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    post:
+      operationId: "post_ui_languages"
+      tags:
+        - "ui-languages"
+      summary: "add_ui_language"
+      description: "Translation admin only (i18n.can_review). Starts disabled. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "add_ui_language"
+      x-min-role: "translator"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - "$ref": "#/components/parameters/IdempotencyKey"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                code:
+                  type: "string"
+                label:
+                  type: "string"
+                name_en:
+                  type: "string"
+              required:
+                - "code"
+                - "label"
+                - "name_en"
+      responses:
+        "201":
+          description: "Result: obj"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "obj"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/ui-languages/{code}":
+    patch:
+      operationId: "patch_ui_languages_code"
+      tags:
+        - "ui-languages"
+      summary: "set_ui_language_enabled"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "set_ui_language_enabled"
+      x-min-role: "translator"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "code"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                enabled:
+                  type: "boolean"
+              required:
+                - "enabled"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/ui-text/{lang}":
+    get:
+      operationId: "get_ui_text_lang"
+      tags:
+        - "ui-text"
+      summary: "ui_text"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "ui_text"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - name: "lang"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "Result: {texts:{key:text}}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{texts:{key:text}}"
+        "304":
+          description: "Not modified (If-None-Match matched)."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/ui-translations":
+    get:
+      operationId: "get_ui_translations"
+      tags:
+        - "ui-translations"
+      summary: "ui_translation_rows"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "ui_translation_rows"
+      x-min-role: "translator"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "lang"
+          in: "query"
+          required: true
+          description: "string, required"
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/ui-translations/{id}":
+    get:
+      operationId: "get_ui_translations_id"
+      tags:
+        - "ui-translations"
+      summary: "ui_translation"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "ui_translation"
+      x-min-role: "translator"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: UiTranslation"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "UiTranslation"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    patch:
+      operationId: "patch_ui_translations_id"
+      tags:
+        - "ui-translations"
+      summary: "set_ui_translation_status"
+      description: "Approved is final (trigger): 409. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "set_ui_translation_status"
+      x-min-role: "translator"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                status:
+                  type: "string"
+              required:
+                - "status"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/ui-strings/{key}/translations":
+    post:
+      operationId: "post_ui_strings_key_translations"
+      tags:
+        - "ui-strings"
+      summary: "add_ui_translation"
+      description: "Never an edit: a new revision. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "add_ui_translation"
+      x-min-role: "translator"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "key"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/IdempotencyKey"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                lang:
+                  type: "string"
+                text:
+                  type: "string"
+                status:
+                  type: "string"
+              required:
+                - "lang"
+                - "text"
+      responses:
+        "201":
+          description: "Result: {translation_id}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{translation_id}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+  "/v1/staff-sessions/current":
+    put:
+      operationId: "put_staff_sessions_current"
+      tags:
+        - "staff-sessions"
+      summary: "staff_seen"
+      description: "Actor from header. Records activity; when idle, forgets the user and returns active:false. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "staff_seen"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "idle-minutes"
+          in: "query"
+          required: false
+          schema:
+            type: "number"
+            minimum: 1
+            maximum: 1440
+            default: 30
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {active:bool}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{active:bool}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
+    get:
+      operationId: "get_staff_sessions_current"
+      tags:
+        - "staff-sessions"
+      summary: "staff_idle"
+      description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "staff_idle"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "email"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+        - name: "idle-minutes"
+          in: "query"
+          required: false
+          schema:
+            type: "number"
+            minimum: 1
+            maximum: 1440
+            default: 30
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {idle:bool}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{idle:bool}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/ops/health":
+    get:
+      operationId: "get_ops_health"
+      tags:
+        - "ops"
+      summary: "health_report"
+      description: "Deferred design target; not implemented by the current service. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-implementation-status: "deferred"
+      x-db-functions:
+        - "health_report"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: object"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "object"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/eval-runs":
+    get:
+      operationId: "get_eval_runs"
+      tags:
+        - "staff-portal"
+      summary: "Stored evaluation runs"
+      description: "Cursor pagination, maximum 200 per page and 1,000 rows deep."
+      x-db-functions:
+        - "list_eval_runs"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "limit"
+          in: "query"
+          required: false
+          schema:
+            type: "integer"
+            minimum: 1
+            maximum: 200
+            default: 100
+        - name: "cursor"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Evaluation runs"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/eval-results/{key}":
+    get:
+      operationId: "get_eval_results_key"
+      tags:
+        - "staff-portal"
+      summary: "Cached evaluation result"
+      x-db-functions:
+        - "get_eval_result"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "key"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 200
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Cached result, or null"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/retention/purges":
+    post:
+      operationId: "post_retention_purges"
+      tags:
+        - "staff-portal"
+      summary: "Run the configured retention purge"
+      description: "Admin-write only. Audited with action, actor hash and count. The response contains the purge count only."
+      x-db-functions:
+        - "purge_older_than"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+        - "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              required:
+                - "days"
+              properties:
+                days:
+                  type: "integer"
+                  minimum: 1
+                  maximum: 3650
+      responses:
+        "200":
+          description: "Purged conversation count"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/healthz":
+    get:
+      operationId: "get_healthz"
+      tags:
+        - "health"
+      summary: "Liveness: the process answers"
+      description: "Unauthenticated; returns only {\"status\": ...}."
+      security: []
+      x-db-functions: []
+      responses:
+        "200":
+          description: "ok"
+  "/readyz":
+    get:
+      operationId: "get_readyz"
+      tags:
+        - "health"
+      summary: "Readiness: the database answers and the schema is not older than the code"
+      description: "Unauthenticated; returns only {\"status\": ...}."
+      security: []
+      x-db-functions: []
+      responses:
+        "200":
+          description: "ok"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: "http"
+      scheme: "bearer"
+      description: "Service token. Scopes: chat, admin:read, admin:write. Only the SHA-256 of a token is configured on the API."
+  parameters:
+    Actor:
+      name: "X-Eva-Actor"
+      in: "header"
+      required: false
+      description: "Admin scope: the signed-in staff email. Required on every admin write; checked against the API own allowlists. Chat scope: forbidden (403)."
+      schema:
+        type: "string"
+    Proofs:
+      name: "X-Eva-Proofs"
+      in: "header"
+      required: false
+      description: "Chat scope: comma list of at most 50 hashes (resume hashes of this browser session chats, plus the device hash) that authorise access to the conversations named in the request. Never logged."
+      schema:
+        type: "string"
+    IdempotencyKey:
+      name: "Idempotency-Key"
+      in: "header"
+      required: true
+      description: "8-128 chars [A-Za-z0-9_-]. Same key + same body replays the first response (header Idempotent-Replayed: true); same key + different body is 422."
+      schema:
+        type: "string"
+        minLength: 8
+        maxLength: 128
+        pattern: "^[A-Za-z0-9_-]{8,128}$"
+    IdempotencyKeyOptional:
+      name: "Idempotency-Key"
+      in: "header"
+      required: false
+      schema:
+        type: "string"
+  schemas:
+    Problem:
+      type: "object"
+      required:
+        - "type"
+        - "title"
+        - "status"
+        - "code"
+        - "request_id"
+      properties:
+        type:
+          type: "string"
+          description: "urn:eva:problem:<code>"
+        title:
+          type: "string"
+        status:
+          type: "integer"
+        code:
+          type: "string"
+          description: "Stable; the client maps it back to a db exception"
+        detail:
+          type: "string"
+          description: "The db message for ValueError / IntegrityError (trigger text) / OperationalError, else the exception class name only"
+        request_id:
+          type: "string"
+        retryable:
+          type: "boolean"
+        errors:
+          type: "array"
+          items:
+            type: "object"
+            properties:
+              field:
+                type: "string"
+              message:
+                type: "string"
+  responses:
+    P400:
+      description: "Malformed request"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    P401:
+      description: "Missing or invalid token"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    P403:
+      description: "Wrong scope, role or locked setting"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    P404:
+      description: "Not found (also: not authorised for this conversation)"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    P409:
+      description: "Refused by a business rule or a trigger (code says which)"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    P413:
+      description: "Body too large"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    P422:
+      description: "Validation failed, or idempotency key reused with a different body"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    P429:
+      description: "API rate limit (Retry-After)"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    P500:
+      description: "Unexpected error (generic text only)"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    P503:
+      description: "Database busy or unreachable (Retry-After when retryable)"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"

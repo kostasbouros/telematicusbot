@@ -6,7 +6,7 @@ Rates use kpi.rate, so every one carries its numerator, denominator and a low-sa
 from collections import Counter
 from datetime import timedelta
 
-import db
+import store as db
 import kpi
 
 _FMT = "%Y-%m-%d 00:00:00"

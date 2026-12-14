@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 TOKEN = "perf-chat-token-" + "p" * 24
 HASH = "perf-resume-hash-0001"
+SCRATCH = "eva_perf_api"
 
 
 def percentile(values, q):
@@ -40,16 +41,30 @@ def turn(db, cid):
     db.last_staff_message_id(cid)
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--turns", type=int, default=300)
-    turns = parser.parse_args(argv).turns
-    folder = tempfile.mkdtemp(prefix="eva-perf-")
+def run(turns, folder, postgres=False):
     os.environ.update(DB_PATH=str(Path(folder) / "perf.db"), DATABASE_URL="", EVA_API_CHAT_TOKEN_SHA256=hashlib.sha256(TOKEN.encode()).hexdigest(),
                       EVA_API_RATE_CHAT_READ="6000000,1000000", EVA_API_RATE_CHAT_WRITE="6000000,1000000")
     import config
     import db
     config.DB_PATH = os.environ["DB_PATH"]
+    scratch = None
+    if postgres:  # a throw-away database on the perf container (DATABASE_URL_PERF): the seeded eva_perf is never touched
+        import common
+        scratch = common.server()
+        scratch.drop(SCRATCH)
+        scratch.create_database(SCRATCH)
+        config.DATABASE_URL = scratch.conninfo(SCRATCH, "eva_app")
+        config.DATABASE_MIGRATOR_URL = scratch.conninfo(SCRATCH, "eva_migrator")
+    try:
+        _measure(turns, db, config)
+    finally:
+        if scratch is not None:
+            import dbcore
+            dbcore.close_all()
+            scratch.drop(SCRATCH)
+
+
+def _measure(turns, db, config):
     db.init_db()
     from fastapi.testclient import TestClient
 
@@ -78,6 +93,19 @@ def main(argv=None):
     for name, values in (("direct ms", direct), ("api ms", api), ("added by API ms", extra)):
         print(f"{name:>16}: p50={statistics.median(values):.1f} p95={percentile(values, .95):.1f} p99={percentile(values, .99):.1f}")
     print(f"{'per call ms':>16}: p50={statistics.median(extra) / per_call:.2f} p95={percentile(extra, .95) / per_call:.2f}")
+    print(f"{'throughput':>16}: direct={turns / (sum(direct) / 1000):.1f} turns/s api={turns / (sum(api) / 1000):.1f} turns/s")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--turns", type=int, default=300)
+    parser.add_argument("--postgres", action="store_true", help="use the perf container (needs DATABASE_URL_PERF) instead of SQLite")
+    args = parser.parse_args(argv)
+    turns = args.turns
+    if turns < 2:
+        parser.error("--turns must be at least 2")
+    with tempfile.TemporaryDirectory(prefix="eva-perf-") as folder:
+        run(turns, folder, args.postgres)
 
 
 if __name__ == "__main__":

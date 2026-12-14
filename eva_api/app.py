@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import app_settings
+import config
 import db
 import dbcore
 import store
@@ -22,6 +23,7 @@ from eva_api.routes import settings as settings_routes
 
 log = logging.getLogger("eva_api")
 JSON_PROBLEM = "application/problem+json"
+_BACKGROUND = anyio.CapacityLimiter(1)  # the settings poll and the daily purge must not take a request's thread token
 
 
 def _startup():
@@ -51,7 +53,7 @@ async def _daily_retention():
     while True:
         await asyncio.sleep(24 * 3600)
         with store.direct():
-            await anyio.to_thread.run_sync(_first_run_and_retention)
+            await anyio.to_thread.run_sync(_first_run_and_retention, limiter=_BACKGROUND)
 
 
 def _refresh_direct():
@@ -63,7 +65,7 @@ async def _poll_settings():
     while True:
         await asyncio.sleep(settings.settings_poll_seconds())
         try:
-            await anyio.to_thread.run_sync(_refresh_direct)
+            await anyio.to_thread.run_sync(_refresh_direct, limiter=_BACKGROUND)
         except Exception as exc:  # noqa: BLE001  keep polling; the class name is enough
             log.warning("settings refresh failed: %s", type(exc).__name__)
 
@@ -71,6 +73,8 @@ async def _poll_settings():
 @asynccontextmanager
 async def _lifespan(app):
     await anyio.to_thread.run_sync(_startup)
+    limiter = anyio.to_thread.current_default_thread_limiter()
+    limiter.total_tokens = max(1, config.DB_POOL_MAX)
     poller, retention = asyncio.create_task(_poll_settings()), asyncio.create_task(_daily_retention())
     try:
         yield

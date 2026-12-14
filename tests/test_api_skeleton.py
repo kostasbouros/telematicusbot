@@ -148,8 +148,123 @@ def test_scopes_chat_and_admin_read_the_version_but_chat_cannot_read_the_contrac
 
 def test_two_tokens_valid_at_once_for_rotation(api, monkeypatch):
     monkeypatch.setenv("EVA_API_CHAT_TOKEN_SHA256_NEXT", _sha("the-next-chat-token-" + "c" * 20))
+    monkeypatch.setenv("EVA_API_ADMIN_TOKEN_SHA256_NEXT", _sha("the-next-admin-token-" + "d" * 20))
     assert api.get("/v1/settings/version", headers=_auth(CHAT)).status_code == 200
     assert api.get("/v1/settings/version", headers=_auth("the-next-chat-token-" + "c" * 20)).status_code == 200
+    assert api.get("/v1/settings/version", headers=_auth(ADMIN)).status_code == 200
+    assert api.get("/v1/settings/version", headers=_auth("the-next-admin-token-" + "d" * 20)).status_code == 200
+
+
+def _schema_value(schema, spec):
+    while "$ref" in schema:
+        schema = spec["components"]["schemas"][schema["$ref"].rsplit("/", 1)[1]]
+    for key in ("anyOf", "oneOf"):
+        if key in schema:
+            choices = [item for item in schema[key] if item.get("type") != "null"]
+            return _schema_value(choices[0], spec) if choices else None
+    if "allOf" in schema:
+        merged = {"type": "object", "properties": {}, "required": []}
+        for item in schema["allOf"]:
+            value = _schema_value(item, spec)
+            merged["properties"].update(value if isinstance(value, dict) else {})
+            merged["required"].extend(item.get("required", []))
+        schema = merged
+    if "default" in schema:
+        return schema["default"]
+    if "enum" in schema:
+        return schema["enum"][0]
+    kind = schema.get("type", "object")
+    if kind == "object":
+        properties = schema.get("properties", {})
+        return {name: _schema_value(properties[name], spec) for name in schema.get("required", [])
+                if name in properties}
+    if kind == "array":
+        return []
+    if kind == "integer":
+        return schema.get("minimum", 1)
+    if kind == "number":
+        return schema.get("minimum", 1.0)
+    if kind == "boolean":
+        return False
+    if kind == "string":
+        return "2026-01-01T00:00:00Z" if schema.get("format") == "date-time" else "test"
+    return None
+
+
+def _path_value(name):
+    if name.endswith("_id") or name in ("id", "revision"):
+        return "1"
+    if name in ("code", "language", "lang"):
+        return "en"
+    if name == "key":
+        return "MAX_TOKENS"
+    return "test"
+
+
+def _parameter_value(parameter, spec):
+    if "$ref" in parameter:
+        parameter = spec["components"]["parameters"][parameter["$ref"].rsplit("/", 1)[1]]
+    schema = parameter.get("schema", {})
+    if "default" in schema:
+        return schema["default"]
+    if parameter["name"].lower() == "idempotency-key":
+        return "scope-test-idempotency-key-0001"
+    return _schema_value(schema, spec)
+
+
+def test_every_openapi_route_rejects_each_token_with_the_wrong_scope(api, monkeypatch):
+    monkeypatch.setenv("EVA_API_RATE_CHAT_READ", "1000000,1000000")
+    monkeypatch.setenv("EVA_API_RATE_CHAT_WRITE", "1000000,1000000")
+    monkeypatch.setenv("EVA_API_RATE_ADMIN_READ", "1000000,1000000")
+    monkeypatch.setenv("EVA_API_RATE_ADMIN_WRITE", "1000000,1000000")
+    spec = json.loads((Path(__file__).resolve().parents[1] / "docs" / "api" / "openapi.json").read_text(encoding="utf-8"))
+    token_scopes = {CHAT: {"chat"}, ADMIN: {"admin:read", "admin:write"}}
+    checked = 0
+    for path, path_item in spec["paths"].items():
+        if not path.startswith("/v1/"):
+            continue
+        for method, operation in path_item.items():
+            if not isinstance(operation, dict) or "operationId" not in operation:
+                continue
+            requirements = operation.get("security", [])
+            assert requirements, (method, path)
+            permitted = {
+                token for token, scopes in token_scopes.items()
+                if any(all(scope in scopes for scope in requirement.get("bearerAuth", []))
+                       for requirement in requirements)
+            }
+            denied = set(token_scopes) - permitted
+            if not denied:
+                continue
+            url = path
+            for name in re.findall(r"{([^}]+)}", path):
+                url = url.replace("{" + name + "}", _path_value(name))
+            params, headers = {}, {}
+            for parameter in operation.get("parameters", []):
+                if "$ref" in parameter:
+                    parameter = spec["components"]["parameters"][parameter["$ref"].rsplit("/", 1)[1]]
+                if not parameter.get("required"):
+                    continue
+                value = _parameter_value(parameter, spec)
+                if parameter["in"] == "query":
+                    params[parameter["name"]] = value
+                elif parameter["in"] == "header":
+                    headers[parameter["name"]] = value
+            body = None
+            request_body = operation.get("requestBody", {})
+            if request_body.get("required"):
+                schema = request_body.get("content", {}).get("application/json", {}).get("schema", {})
+                body = _schema_value(schema, spec)
+            for token in denied:
+                auth_headers = _auth(token)
+                auth_headers.update(headers)
+                response = api.request(method.upper(), url, params=params, headers=auth_headers, json=body)
+                assert response.status_code == 403, (method, path, response.status_code)
+                assert response.headers["content-type"].startswith("application/problem+json")
+                assert response.json()["code"] == "forbidden_scope"
+                assert CHAT not in response.text and ADMIN not in response.text
+                checked += 1
+    assert checked > 0
 
 
 def test_a_token_that_is_not_configured_never_matches_an_empty_hash(api, monkeypatch):
@@ -487,6 +602,21 @@ def test_lifespan_runs_init_db_once_and_applies_settings_without_model_clients(m
         pass
     assert calls[0] == "init_db" and calls[1][0] == "refresh" and calls.count("init_db") == 1
     assert callable(calls[1][1]) and calls[1][1]() is None  # the API passes a no-op, so chatbot is never imported
+
+
+def test_request_thread_pool_uses_the_effective_database_pool_setting(monkeypatch):
+    import anyio
+
+    monkeypatch.setattr(config, "DB_POOL_MAX", 8)
+    monkeypatch.setattr(aps, "refresh", lambda **kwargs: setattr(config, "DB_POOL_MAX", 3))
+    app = create_app()
+
+    async def thread_pool_limit():
+        return {"limit": anyio.to_thread.current_default_thread_limiter().total_tokens}
+
+    app.add_api_route("/t/thread-pool-limit", thread_pool_limit, methods=["GET"])
+    with TestClient(app) as client:
+        assert client.get("/t/thread-pool-limit").json() == {"limit": 3}
 
 
 def test_lifespan_purges_idempotency_records(monkeypatch):

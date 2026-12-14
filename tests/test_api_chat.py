@@ -156,6 +156,17 @@ def test_stored_history_equals_what_was_sent_byte_for_byte(api):
     assert json.loads(texts[1][1])[2]["input"]["a"][0] == 1.0 and isinstance(json.loads(texts[1][1])[2]["input"]["a"][0], float)
 
 
+def test_sql_injection_style_message_is_stored_verbatim_as_data(api):
+    cid = new_chat()
+    value = "x'); DROP TABLE messages; --"
+    response = api.http.post(f"/v1/conversations/{cid}/messages", headers=headers(key=key()),
+                             json={"messages": [{"role": "user", "content": value}]})
+    assert response.status_code == 201
+    messages = db.load_messages(cid)
+    if len(messages) != 1 or messages[0]["content"] != value:
+        raise AssertionError("SQL-injection-style message was not stored verbatim")
+
+
 # --- idempotency ------------------------------------------------------------------------------------------------------
 
 def test_a_repeat_with_the_same_key_replays_the_first_answer_and_writes_nothing_more(api):

@@ -88,6 +88,12 @@ def require_translation_actor(actor):
         raise PermissionError("forbidden_role")
 
 
+# uvicorn closes an idle connection after 5 s (--timeout-keep-alive) and httpx's own default is also 5 s: a request that meets the
+# close in flight fails with RemoteProtocolError, and an unkeyed write (the rate-limit check that starts every turn) is never
+# retried. The client lets go first.
+KEEPALIVE_EXPIRY_S = 2.0
+
+
 def _check_url(url):
     parts = urlsplit(url)
     loopback = parts.hostname in ("127.0.0.1", "localhost", "::1")
@@ -107,8 +113,9 @@ class Client:
         if http is None:
             if not config.EVA_API_URL or not self._token:
                 raise db.DBError("data API is not configured")
-            http = httpx.Client(base_url=_check_url(config.EVA_API_URL), follow_redirects=False,
-                                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10))
+            http = httpx.Client(base_url=_check_url(config.EVA_API_URL), follow_redirects=False, verify=True,
+                                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10,
+                                                    keepalive_expiry=KEEPALIVE_EXPIRY_S))
         self.http = http
 
     def request(self, method, path, *, params=None, body=None, key=None, long=False, never_retry=False, absent=None,

@@ -98,8 +98,8 @@ Rows: SQLite keeps `sqlite3.Row`. Postgres uses a row factory (1.6) that returns
 | `DB_POOL_MAX` | int | RESTART | `10` | Most PostgreSQL connections this process opens (section 6.1). |
 | `DB_STATEMENT_TIMEOUT_MS` | int | RESTART | `15000` | Longest single query before PostgreSQL cancels it. |
 | `DB_LOCK_TIMEOUT_MS` | int | RESTART | `3000` | Longest wait for a row or advisory lock. |
-| `DB_SSLMODE` | text | RESTART | `""` | Empty = from the URL. Production: verify-full (prompt 7 enforces it). |
-| `DB_SSLROOTCERT` | text | RESTART | `""` | Path of the server CA file (Cloud SQL server CA). |
+| `DB_SSLMODE` | text | RESTART | `""` | Empty = from the URL. Non-local and production connections: verify-full (prompt 7 enforces it). |
+| `DB_SSLROOTCERT` | text | RESTART | `""` | Path of the server CA file (Cloud SQL server CA); required for non-local and production connections. |
 | `DB_PATH` | text | RESTART | as today | Help text gains "(SQLite only; ignored when DATABASE_URL is set)". |
 
 All of these are locked (the CLAUDE.md rule for settings that touch the guard rails). Secrets are shown only as
@@ -610,7 +610,7 @@ Set by the pool's `configure` callback, or by `options` in the connect string:
 | `idle_in_transaction_session_timeout` | 30 s | 0 | a stuck thread cannot hold row locks |
 | `application_name` | `eva-app` / `eva-ops` | `eva-migrate` | pg_stat_activity and logs |
 | `client_encoding` | `UTF8` | `UTF8` | |
-| TLS | `sslmode` from `DB_SSLMODE` or the URL; `verify-full` with `DB_SSLROOTCERT` in production (prompt 7 refuses anything weaker when not local) | same | |
+| TLS | `sslmode` from `DB_SSLMODE` or the URL; non-local connections require `verify-full` and a CA file. Production requires it even for loopback. | same | |
 
 ### 6.3 Isolation per class of function
 

@@ -1,5 +1,5 @@
-"""PostgreSQL security (prompt 7; docs/postgres/DESIGN.md 4, 6.2, 9, risk R10): TLS in production, secrets only from the
-environment, no DSN or customer text in exceptions or logs, and the app only ever connects as eva_app."""
+"""PostgreSQL security (prompt 7; docs/postgres/DESIGN.md 4, 6.2, 9, risk R10): TLS for non-local connections and all
+production connections, secrets only from the environment, and no DSN or customer text in exceptions or logs."""
 import logging
 import os
 
@@ -35,9 +35,27 @@ def test_production_requires_verify_full_with_a_ca_file(monkeypatch):
         pg_backend.check_tls("postgresql://[bad host secret")
 
 
-def test_other_environments_are_not_checked(monkeypatch):
+def test_nonproduction_allows_tls_bypass_only_for_local_connections(monkeypatch):
     monkeypatch.setattr(config, "ENVIRONMENT", "local")
-    pg_backend.check_tls("postgresql://eva_app:pw@db.example/eva?sslmode=disable")
+    pg_backend.check_tls("postgresql://eva_app:pw@127.0.0.1/eva?sslmode=disable")
+    pg_backend.check_tls("postgresql://eva_app:pw@localhost/eva?sslmode=disable")
+    with pytest.raises(db.OperationalError, match="verify-full with a CA file"):
+        pg_backend.check_tls("postgresql://eva_app:pw@db.example/eva?sslmode=disable")
+    with pytest.raises(db.OperationalError, match="verify-full with a CA file"):
+        pg_backend.check_tls("postgresql://eva_app:pw@db.example/eva?sslmode=verify-full")
+    pg_backend.check_tls("postgresql://eva_app:pw@db.example/eva?sslmode=verify-full&sslrootcert=/ca.pem")
+    with pytest.raises(db.OperationalError, match="verify-full with a CA file"):
+        pg_backend.check_tls("postgresql://eva_app:pw@localhost,db.example/eva?sslmode=disable")
+    with pytest.raises(db.OperationalError, match="verify-full with a CA file"):
+        pg_backend.check_tls("postgresql://eva_app:pw@/eva?hostaddr=203.0.113.8&sslmode=disable")
+    pg_backend.check_tls("postgresql://eva_app:pw@/eva?hostaddr=127.0.0.1&sslmode=disable")
+    with pytest.raises(db.OperationalError, match="verify-full with a CA file"):
+        pg_backend.check_tls("service=remote sslmode=disable")
+    monkeypatch.setenv("PGHOST", "db.remote.example")  # no host in the URL: libpq would use this one
+    with pytest.raises(db.OperationalError, match="verify-full with a CA file"):
+        pg_backend.check_tls("postgresql://eva_app@/eva?sslmode=disable")
+    monkeypatch.setenv("PGHOST", "127.0.0.1")
+    pg_backend.check_tls("postgresql://eva_app@/eva?sslmode=disable")
 
 
 def test_a_production_pool_is_never_opened_without_tls(monkeypatch):

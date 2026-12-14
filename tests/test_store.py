@@ -118,6 +118,26 @@ def test_api_mode_without_configuration_fails_like_a_lost_database_without_echoi
     assert str(raised.value) == "data API is not configured" and TOKEN not in str(raised.value)
 
 
+def test_remote_api_requires_https_and_the_client_keeps_certificate_verification_enabled(monkeypatch):
+    from store import client as client_module
+
+    api_url = "https://api.example.test:8000"
+    with pytest.raises(db.DBError, match="data API is not configured"):
+        client_module._check_url(api_url.replace("https:", "http:"))
+    client_module._check_url(api_url)
+    monkeypatch.setattr(config, "EVA_API_URL", api_url)
+    captured = {}
+
+    class StubHttp:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setattr(client_module.httpx, "Client", StubHttp)
+    client_module.Client(token=TOKEN)
+    assert captured["verify"] is True
+    assert captured["limits"].keepalive_expiry == client_module.KEEPALIVE_EXPIRY_S < 5.0  # below uvicorn's 5 s keep-alive
+
+
 def test_https_and_loopback_urls_are_accepted(monkeypatch):
     monkeypatch.setattr(config, "EVA_API_TOKEN", TOKEN)
     for url in ("https://api.example.com", "http://127.0.0.1:8000", "http://localhost:8000/"):

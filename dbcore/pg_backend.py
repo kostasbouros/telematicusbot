@@ -2,6 +2,7 @@
 that read like sqlite3.Row with today's value formats, and errors mapped to db.* classes.
 
 Used when config.DATABASE_URL is set. Nothing here logs or raises a connection string."""
+import os
 import threading
 from contextlib import contextmanager
 from datetime import timezone
@@ -161,15 +162,22 @@ class Conn:
 
 
 def check_tls(url):
-    """Production (config.ENVIRONMENT) refuses a connection that is not TLS verify-full with a CA file (DESIGN 6.2)."""
-    if config.ENVIRONMENT != "production":
-        return
+    """Non-local connections, and every production connection, require TLS verify-full and a CA file."""
     try:
         parts = psycopg.conninfo.conninfo_to_dict(url)
     except psycopg.Error:
         raise OperationalError("database URL is invalid") from None
+    hosts = [item.strip().strip("[]").lower()
+             for key in ("host", "hostaddr") for item in (parts.get(key) or "").split(",") if item.strip()]
+    if not hosts:  # libpq then takes the target from these variables: judge the real one, not the empty URL
+        hosts = [item.strip().strip("[]").lower() for key in ("PGHOST", "PGHOSTADDR")
+                 for item in os.environ.get(key, "").split(",") if item.strip()]
+    local_hosts = {"localhost", "127.0.0.1", "::1"}
+    local = not parts.get("service") and (not hosts or all(item.startswith("/") or item in local_hosts for item in hosts))
+    if config.ENVIRONMENT != "production" and local:
+        return
     if (config.DB_SSLMODE or parts.get("sslmode")) != "verify-full" or not (config.DB_SSLROOTCERT or parts.get("sslrootcert")):
-        raise OperationalError("database TLS must be verify-full with a CA file in production")
+        raise OperationalError("database TLS must be verify-full with a CA file for non-local connections")
 
 
 def _options():

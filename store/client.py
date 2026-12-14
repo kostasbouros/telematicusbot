@@ -246,13 +246,17 @@ def _retry_after(response):
 
 
 _CLIENT = None
+_CLIENT_LOCK = threading.Lock()
 
 
 def get():
-    """The process-wide client, made on first use from config (DATA_ACCESS=api)."""
+    """The process-wide client, made on first use from config (DATA_ACCESS=api). Locked: Streamlit sessions run in
+    threads, and two first calls at once would each build a pool, leaving one never closed."""
     global _CLIENT
     if _CLIENT is None:
-        _CLIENT = Client()
+        with _CLIENT_LOCK:
+            if _CLIENT is None:
+                _CLIENT = Client()
     return _CLIENT
 
 

@@ -104,6 +104,26 @@ def test_direct_mode_is_db_itself(monkeypatch):
     assert store.list_categories() == db.list_categories()
 
 
+def test_concurrent_first_calls_build_one_client(monkeypatch):
+    import threading
+    import time
+    built = []
+
+    class Slow:
+        def __init__(self):
+            built.append(self)
+            time.sleep(0.05)  # widen the window two unlocked first calls would both get through
+    monkeypatch.setattr(sc, "_CLIENT", None)
+    monkeypatch.setattr(sc, "Client", Slow)
+    got = []
+    threads = [threading.Thread(target=lambda: got.append(sc.get())) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(built) == 1 and all(g is built[0] for g in got)
+
+
 def test_api_mode_without_configuration_fails_like_a_lost_database_without_echoing_anything(monkeypatch):
     monkeypatch.setattr(config, "DATA_ACCESS", "api")
     monkeypatch.setattr(sc, "_CLIENT", None)

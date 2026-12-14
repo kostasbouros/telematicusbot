@@ -6,6 +6,11 @@
 data/
 backups/
 reports/
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.db-journal
+logs/
 
 # Local tooling
 .git/
@@ -20,3 +25,7 @@ __pycache__/
 *.pyc
 tests/
 evals/results/
+
+# Not needed at run time (nothing outside tests reads docs/); local docs may hold audit notes.
+docs/
+CLAUDE.local.md

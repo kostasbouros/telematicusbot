@@ -58,7 +58,7 @@ What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI
 
 | Data | Today | Decision |
 |---|---|---|
-| Conversations and everything tied to them | Deleted after `RETENTION_DAYS` (default 90) by `db.purge_older_than`. In direct mode it runs at app start; in API mode it runs at API startup and daily. Staff-triggered API purges are idempotency-keyed and audited. | **[COUNSEL]: retention period per class** |
+| Conversations and everything tied to them | Deleted after `RETENTION_DAYS` (default 90) by `db.purge_older_than`. In direct mode it runs on the first app run of each UTC day; in API mode it runs at API startup and daily. Staff-triggered API purges are idempotency-keyed and audited. | **[COUNSEL]: retention period per class** |
 | Usage log, tool audit, erasure log | Kept indefinitely, no text | **[COUNSEL]** |
 | Lessons, knowledge content | Kept indefinitely (needed to rebuild old chats exactly) | **[COUNSEL]** |
 | Backups | `python ops.py backup` (nightly, cron) writes `backups/eva-YYYY-MM-DD.db` and deletes dated files older than `BACKUP_RETENTION_DAYS` (default 30). An erased or purged chat therefore survives in backups for at most that many days, then ages out. The off-host copy follows the same retention (README "Operations") | Decided 2026-12-06: 30 days, daily only, off-host encrypted in the EU with the same expiry. **[COUNSEL]: confirm; [CONFIRM]: the off-host provider** |

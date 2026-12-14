@@ -167,8 +167,8 @@ SETTINGS = {s.name: s for s in [
        "A new chat from the same contact within this many days counts as a repeat contact.", 1, 90),
     # --- Privacy and operations
     _s("RETENTION_DAYS", "Privacy & operations", "int", "90",
-       "Chats older than this are deleted at the next app start.", 1, 3650,
-       warn="Lowering it deletes older conversations for good at the next app start."),
+       "Chats older than this are deleted once a day.", 1, 3650,
+       warn="Lowering it deletes older conversations for good at the next daily purge."),
     _s("BACKUP_RETENTION_DAYS", "Privacy & operations", "int", "30", "Dated backups older than this are deleted.", 1, 3650,
        warn="Lowering it deletes older backups at the next backup run."),
     _s("HEALTH_MIN_FREE_MB", "Privacy & operations", "int", "500", "Health check: least free disk at the database folder, MB.",
@@ -213,9 +213,11 @@ SETTINGS = {s.name: s for s in [
     _s("EVA_API_CHAT_TOKEN_SHA256", "Data API", "secret", "", "SHA-256 of the chat token the data API accepts (python -m eva_api.mint_token).",
        warn="Changing it logs the chat out of the API until its EVA_API_TOKEN matches."),
     _s("EVA_API_CHAT_TOKEN_SHA256_NEXT", "Data API", "secret", "", "A second chat token hash accepted during a rotation. Empty after it."),
+    # Environment-only: the admin token may act as any staff email, so a hash set here would grant API access past sign-in.
     _s("EVA_API_ADMIN_TOKEN_SHA256", "Data API", "secret", "", "SHA-256 of the admin token the data API accepts.",
-       warn="Changing it logs the staff pages out of the API until their token matches."),
-    _s("EVA_API_ADMIN_TOKEN_SHA256_NEXT", "Data API", "secret", "", "A second admin token hash accepted during a rotation. Empty after it."),
+       lock=RIGHTS),
+    _s("EVA_API_ADMIN_TOKEN_SHA256_NEXT", "Data API", "secret", "", "A second admin token hash accepted during a rotation. Empty after it.",
+       lock=RIGHTS),
     # --- Locked: shown, never changed here
     _s("STAFF_ADMINS", "Locked", "list", "", "Emails that may change settings here.", lock=RIGHTS),
     _s("STAFF_EDITORS", "Locked", "list", "", "Emails that may change content and lessons.", lock=RIGHTS),
@@ -285,7 +287,7 @@ def current(name, overrides=None):
     """(value, source): source is 'override', '.env' or 'default'. Locked values come from config itself."""
     s = SETTINGS[name]
     if s.lock:
-        value = getattr(config, name, None)
+        value = getattr(config, name, None) if hasattr(config, name) else _raw(name)  # API-only names live in the env
         if isinstance(value, dict):  # password hashes: only which emails have one
             value = ", ".join(sorted(value))
         value = ", ".join(sorted(value)) if isinstance(value, set) else "" if value is None else str(value)

@@ -517,9 +517,9 @@ def test_timeouts_and_api_limits_are_database_managed_settings(monkeypatch):
     import app_settings
     names = ("STORE_CONNECT_TIMEOUT_S", "STORE_READ_TIMEOUT_S", "STORE_LONG_READ_TIMEOUT_S", "EVA_API_SETTINGS_POLL_SECONDS",
              "EVA_API_RATE_CHAT_READ", "EVA_API_RATE_CHAT_WRITE", "EVA_API_RATE_ADMIN_READ", "EVA_API_RATE_ADMIN_WRITE",
-             "EVA_API_RATE_DESTRUCTIVE", "EVA_API_CHAT_TOKEN_SHA256", "EVA_API_CHAT_TOKEN_SHA256_NEXT",
-             "EVA_API_ADMIN_TOKEN_SHA256", "EVA_API_ADMIN_TOKEN_SHA256_NEXT")
+             "EVA_API_RATE_DESTRUCTIVE", "EVA_API_CHAT_TOKEN_SHA256", "EVA_API_CHAT_TOKEN_SHA256_NEXT")
     assert all(n in app_settings.EDITABLE for n in names)
+    assert not {"EVA_API_ADMIN_TOKEN_SHA256", "EVA_API_ADMIN_TOKEN_SHA256_NEXT"} & set(app_settings.EDITABLE)  # environment-only
     assert all(app_settings.SETTINGS[n].kind == "secret" for n in names if n.endswith(("SHA256", "SHA256_NEXT")))
     # a stored value reaches the client and the API's limiter without a restart
     db.set_setting("STORE_READ_TIMEOUT_S", "4", "10", "4", "boss@example.com", "test")

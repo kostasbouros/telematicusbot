@@ -104,6 +104,26 @@ def test_direct_mode_is_db_itself(monkeypatch):
     assert store.list_categories() == db.list_categories()
 
 
+def test_concurrent_first_calls_build_one_client(monkeypatch):
+    import threading
+    import time
+    built = []
+
+    class Slow:
+        def __init__(self):
+            built.append(self)
+            time.sleep(0.05)  # widen the window two unlocked first calls would both get through
+    monkeypatch.setattr(sc, "_CLIENT", None)
+    monkeypatch.setattr(sc, "Client", Slow)
+    got = []
+    threads = [threading.Thread(target=lambda: got.append(sc.get())) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(built) == 1 and all(g is built[0] for g in got)
+
+
 def test_api_mode_without_configuration_fails_like_a_lost_database_without_echoing_anything(monkeypatch):
     monkeypatch.setattr(config, "DATA_ACCESS", "api")
     monkeypatch.setattr(sc, "_CLIENT", None)
@@ -517,9 +537,9 @@ def test_timeouts_and_api_limits_are_database_managed_settings(monkeypatch):
     import app_settings
     names = ("STORE_CONNECT_TIMEOUT_S", "STORE_READ_TIMEOUT_S", "STORE_LONG_READ_TIMEOUT_S", "EVA_API_SETTINGS_POLL_SECONDS",
              "EVA_API_RATE_CHAT_READ", "EVA_API_RATE_CHAT_WRITE", "EVA_API_RATE_ADMIN_READ", "EVA_API_RATE_ADMIN_WRITE",
-             "EVA_API_RATE_DESTRUCTIVE", "EVA_API_CHAT_TOKEN_SHA256", "EVA_API_CHAT_TOKEN_SHA256_NEXT",
-             "EVA_API_ADMIN_TOKEN_SHA256", "EVA_API_ADMIN_TOKEN_SHA256_NEXT")
+             "EVA_API_RATE_DESTRUCTIVE", "EVA_API_CHAT_TOKEN_SHA256", "EVA_API_CHAT_TOKEN_SHA256_NEXT")
     assert all(n in app_settings.EDITABLE for n in names)
+    assert not {"EVA_API_ADMIN_TOKEN_SHA256", "EVA_API_ADMIN_TOKEN_SHA256_NEXT"} & set(app_settings.EDITABLE)  # environment-only
     assert all(app_settings.SETTINGS[n].kind == "secret" for n in names if n.endswith(("SHA256", "SHA256_NEXT")))
     # a stored value reaches the client and the API's limiter without a restart
     db.set_setting("STORE_READ_TIMEOUT_S", "4", "10", "4", "boss@example.com", "test")

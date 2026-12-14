@@ -26,9 +26,11 @@ def rate_limit(name):
     raw = _env("EVA_API_RATE_" + name.upper().replace("-", "_"))
     try:
         per_minute, burst = (float(x) for x in raw.split(","))
-        return per_minute, burst
     except ValueError:
         return RATE_DEFAULTS[name]
+    if per_minute > 0 and burst >= 1:  # 0 or negative would divide by zero in ratelimit.take; NaN fails too
+        return per_minute, burst
+    return RATE_DEFAULTS[name]
 
 
 def settings_poll_seconds():

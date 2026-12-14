@@ -108,9 +108,14 @@ def _init_db():
         db.init_db()
         ensure_default_content()
         i18n.ensure_default_ui_text()
-        db.purge_older_than(config.RETENTION_DAYS)
     for warning in routing.retirement_warnings() + limits.unset_budget_warnings():  # staff-facing (admin page too)
         logging.warning(warning)
+
+
+@st.cache_resource(max_entries=1)
+def _purge_once(day):
+    """Direct mode's retention purge: keyed by the UTC date, so it runs on the first run of each day (the API has its own loop)."""
+    db.purge_older_than(config.RETENTION_DAYS)
 
 
 def _save_reply_feedback(entry, question):
@@ -290,6 +295,8 @@ def _with_typing_indicator(chunks, label):
 
 
 _init_db()
+if config.DATA_ACCESS == "direct":
+    _purge_once(datetime.now(timezone.utc).date().isoformat())
 app_settings.refresh()  # admin settings changed on the admin page apply from this run
 st.set_page_config(page_title="Eva · G4S Telematix", page_icon=":material/smart_toy:",
                    initial_sidebar_state="collapsed")
@@ -562,8 +569,9 @@ if shown or retry:
             if bot.last_reply:
                 ss.display.append({"role": "assistant", "content": bot.last_reply,
                                    "partial": isinstance(exc, PartialReply), "model": bot.last_model})
-        except Exception:
+        except Exception as exc:
             # Failed before the message was stored (e.g. the database): undo the displayed user turn.
+            logging.warning("customer turn failed: %s", type(exc).__name__)  # class only: a message may hold data
             if shown:
                 ss.display.pop()
             ss.pop("announce_reply", None)  # no reply to announce; the error box is shown instead

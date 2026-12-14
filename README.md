@@ -492,7 +492,8 @@ staff-portal routes; `health_report` is the only coverage-debt function, so the 
 
 Create separate chat and admin service tokens with `python -m eva_api.mint_token` (run it twice). The raw token is
 shown once: place it in the app process secret store as `EVA_API_TOKEN` or `EVA_API_ADMIN_TOKEN`; configure its
-SHA-256 in the API's `EVA_API_CHAT_TOKEN_SHA256` or `EVA_API_ADMIN_TOKEN_SHA256` setting. Do not copy raw tokens
+SHA-256 in the API's `EVA_API_CHAT_TOKEN_SHA256` setting (Admin > Settings) or, for the admin token, in
+`EVA_API_ADMIN_TOKEN_SHA256` in the API's environment (locked in the UI; restart the API after a change). Do not copy raw tokens
 into source, logs, shell history, or tickets. The API also needs the database connection (`DB_PATH` or
 `DATABASE_URL`) and its own locked `STAFF_*` configuration.
 

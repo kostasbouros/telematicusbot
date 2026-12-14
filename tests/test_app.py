@@ -515,3 +515,24 @@ def test_a_failed_reply_in_a_chat_with_a_request_still_says_so(monkeypatch):
     assert not at.exception
     assert TEXT["en"]["unavailable_saved"] in [w.value for w in at.warning]
     assert at.button(key="retry_turn")
+
+
+def test_a_turn_that_fails_before_storing_is_logged_by_class_only(monkeypatch, caplog):
+    def broken(self, prompt):
+        raise db.OperationalError("secret detail 6912345678")
+    monkeypatch.setattr(chatbot.ChatBot, "gate", broken)
+    at = AppTest.from_file(APP).run(timeout=30)
+    at.chat_input[0].set_value("hello").run(timeout=30)
+    assert [e.value for e in at.error] == [TEXT["el"]["unavailable"]]  # the default language
+    assert "customer turn failed: OperationalError" in caplog.text
+    assert "6912345678" not in caplog.text
+
+
+def test_direct_mode_purges_once_a_day_not_on_every_rerun(monkeypatch):
+    import streamlit as st
+    calls = []
+    monkeypatch.setattr(db, "purge_older_than", lambda days: calls.append(days))
+    st.cache_resource.clear()  # another test may already have run today's purge in this process
+    at = AppTest.from_file(APP).run(timeout=30)
+    at.run(timeout=30)
+    assert calls == [config.RETENTION_DAYS]

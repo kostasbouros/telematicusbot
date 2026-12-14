@@ -403,6 +403,13 @@ def test_rate_limit_gives_429_with_retry_after_per_token_and_class(api, monkeypa
     assert api.get("/v1/settings/version", headers=_auth(ADMIN)).status_code == 200  # another token, another bucket
 
 
+@pytest.mark.parametrize("raw", ["0,5", "-1,5", "60,0", "nan,5"])
+def test_a_zero_or_negative_rate_setting_falls_back_to_the_default(api, monkeypatch, raw):
+    monkeypatch.setenv("EVA_API_RATE_CHAT_READ", raw)
+    assert ratelimit.settings.rate_limit("chat-read") == (1200, 200)
+    assert [api.get("/v1/settings/version", headers=_auth(CHAT)).status_code for _ in range(10)] == [200] * 10
+
+
 def test_a_failed_login_attempt_still_costs_nothing_on_other_tokens(api, monkeypatch):
     monkeypatch.setenv("EVA_API_RATE_ADMIN_READ", "60,1")
     assert api.get("/v1/settings/version", headers=_auth(ADMIN)).status_code == 200
@@ -638,7 +645,7 @@ def test_lifespan_purges_idempotency_records(monkeypatch):
 def test_refresh_calls_the_hook_instead_of_clearing_clients_when_a_secret_changes(monkeypatch):
     for name in aps.SECRETS:
         monkeypatch.setenv(name, "")
-    db.set_setting("EVA_API_ADMIN_TOKEN_SHA256", "synthetic-token-hash", "", "set", EDITOR, "test")
+    db.set_setting("EVA_API_CHAT_TOKEN_SHA256", "synthetic-token-hash", "", "set", EDITOR, "test")
     seen = []
     monkeypatch.setattr(aps, "_clear_clients", lambda: seen.append("cleared"))
     assert aps.refresh(on_secrets_changed=lambda: seen.append("hook")) is True

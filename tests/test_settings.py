@@ -92,9 +92,23 @@ def test_provider_keys_are_environment_only():
             aps.save(name, KEY, "boss@example.com", "rotated", is_admin=True)
 
 
+def test_admin_token_hashes_are_environment_only_and_a_stored_row_is_ignored(monkeypatch):
+    """The admin token may act as any staff email: a hash planted in the database must never reach the API."""
+    monkeypatch.setenv("EVA_API_ADMIN_TOKEN_SHA256", "from-env")
+    for name in ("EVA_API_ADMIN_TOKEN_SHA256", "EVA_API_ADMIN_TOKEN_SHA256_NEXT"):
+        assert name not in aps.EDITABLE
+        with pytest.raises(ValueError, match="Locked"):
+            aps.save(name, KEY, "boss@example.com", "planted", is_admin=True)
+    db.set_setting("EVA_API_ADMIN_TOKEN_SHA256_NEXT", KEY, "", "set", "boss@example.com", "planted")
+    db.set_setting("RETENTION_DAYS", "60", "90", "60", "boss@example.com", "forces a reload")
+    aps.refresh(on_secrets_changed=lambda: None)
+    assert os.environ.get("EVA_API_ADMIN_TOKEN_SHA256_NEXT", "") != KEY
+    assert aps.current("EVA_API_ADMIN_TOKEN_SHA256") == ("from-env", ".env")
+
+
 def test_api_secret_hashes_are_masked_in_history_and_reach_the_environment():
-    aps.save("EVA_API_ADMIN_TOKEN_SHA256", KEY, "boss@example.com", "rotated", is_admin=True)
-    assert os.environ["EVA_API_ADMIN_TOKEN_SHA256"] == KEY
+    aps.save("EVA_API_CHAT_TOKEN_SHA256", KEY, "boss@example.com", "rotated", is_admin=True)
+    assert os.environ["EVA_API_CHAT_TOKEN_SHA256"] == KEY
     assert db.settings_history()[0]["new_display"] == "set, ends …ab12"
     with db.connect() as conn:
         dumped = "\n".join(str(tuple(r)) for r in conn.execute("SELECT * FROM settings_revisions"))

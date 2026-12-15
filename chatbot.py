@@ -24,6 +24,7 @@ import store as db  # the data API: the app has no other way to its data (docs/a
 import escalation
 import limits
 import logs
+import products
 import providers
 import routing
 import tools
@@ -264,9 +265,17 @@ class ChatBot:
 
     # --- conversation state -------------------------------------------------------------
 
-    def new_conversation(self):
+    def new_conversation(self, product=None):
+        """A fresh chat. With product scoping on (config.PRODUCTS), `product` is the customer's pick (products.UNSURE =
+        shared content only); None = not picked yet (app.py shows the picker and re-seeds once it is). A product given
+        while scoping is off, or one no longer listed, is ignored: the chat gets all content, as before."""
+        self.ss.product = product if products.enabled() and product is not None and products.valid(product) else None
+        self.ss.continued_from = None
         lessons = db.active_lessons()
-        self.ss.publication_id, content = db.published_snapshot()  # K1: frozen with the revision ids
+        if self.ss.product is None:
+            self.ss.publication_id, content = db.published_snapshot()  # K1: frozen with the revision ids
+        else:  # the shared items plus that product's (none of its own for UNSURE)
+            self.ss.publication_id, content = db.product_snapshot(self.ss.product)
         self.ss.lesson_ids = [lesson["id"] for lesson in lessons]
         self.ss.content_revision_ids = [c["revision_id"] for c in content]
         self.ss.seed_renderer_version = SEED_RENDERER_VERSION
@@ -290,6 +299,8 @@ class ChatBot:
         if conversation is None:
             return self.new_conversation()
         rows = db.load_messages(conversation_id)
+        self.ss.product = conversation.get("product")  # the frozen content below already is that product's
+        self.ss.continued_from = conversation.get("continued_from")
         self.ss.lesson_ids = conversation["lesson_ids"]
         # Conversations from before staff-managed content froze nothing: they get today's content.
         self.ss.content_revision_ids = conversation["content_revision_ids"] or [
@@ -350,7 +361,8 @@ class ChatBot:
                 getattr(self.ss, "client_ip", None), getattr(self.ss, "user_agent", None),
                 getattr(self.ss, "disclosure_shown_at", None),  # set by app.py when the AI notice renders
                 getattr(self.ss, "publication_id", None), getattr(self.ss, "seed_renderer_version", 1),
-                getattr(self.ss, "knowledge_tokens", None), _resume_hash(token))
+                getattr(self.ss, "knowledge_tokens", None), _resume_hash(token),
+                product=getattr(self.ss, "product", None), continued_from=getattr(self.ss, "continued_from", None))
             self.ss.resume_tokens[self.ss.conversation_id] = token
             self._bind_proofs()
             log.info("knowledge block", extra={"knowledge_tokens": getattr(self.ss, "knowledge_tokens", None)})

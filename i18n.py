@@ -7,8 +7,9 @@ back to English line by line. A new key added here becomes translatable on the n
 import re
 
 import config
-import store as db
 import machine_translate
+import products
+import store as db
 
 DEFAULT_LANGUAGE = "el"
 STATUSES = ("pending", "under_review", "approved")
@@ -42,6 +43,14 @@ TEXT = {
         "new": "Νέα",
         "new_help": "Νέα συνομιλία",
         "new_chat": "Νέα συνομιλία",
+        # Product-scoped chat (MVP). [CONFIRM] Greek wording, docs/OPEN_ITEMS.md
+        "product_pick_title": "Για ποιο προϊόν θέλετε βοήθεια;",
+        "product_pick_body": "Διαλέξτε το προϊόν σας, ώστε η Eva να απαντά από τις σωστές οδηγίες.",
+        "product_unsure": "Δεν είμαι σίγουρος/η",
+        "product_pick_first": "Διαλέξτε πρώτα προϊόν. Η ερώτησή σας θα σταλεί αμέσως μετά.",
+        "product_current": "Προϊόν: {name}",
+        "product_change": "Αλλαγή προϊόντος",
+        "product_change_help": "Ξεκινά νέα συνομιλία για άλλο προϊόν. Η τρέχουσα μένει στο Ιστορικό.",
         "history": "Ιστορικό",
         "history_empty": "Οι συνομιλίες σας σε αυτή τη σύνδεση θα εμφανίζονται εδώ.",
         "remember_device": "Να θυμάται τις συνομιλίες μου σε αυτή τη συσκευή",  # F12
@@ -140,6 +149,14 @@ TEXT = {
         "new": "New",
         "new_help": "Start a new chat",
         "new_chat": "New chat",
+        # Product-scoped chat (MVP)
+        "product_pick_title": "Which product do you need help with?",
+        "product_pick_body": "Pick your product so Eva answers from the right guide.",
+        "product_unsure": "I'm not sure",
+        "product_pick_first": "Pick a product first. Your question is sent right after.",
+        "product_current": "Product: {name}",
+        "product_change": "Change product",
+        "product_change_help": "Starts a new chat for another product. This one stays in History.",
         "history": "History",
         "history_empty": "Your chats from this visit will appear here.",
         "remember_device": "Remember my chats on this device",  # F12
@@ -230,7 +247,14 @@ def defaults():
     out = {key: {lang: TEXT[lang][key] for lang in TEXT if key in TEXT[lang]} for key in TEXT["en"]}
     for i in range(len(SUGGESTIONS["en"])):
         out[f"suggest_{i + 1}"] = {lang: SUGGESTIONS[lang][i][1] for lang in SUGGESTIONS}
+    for product in products.ids():  # customer-facing product names: staff rename them on the Translations page
+        out[products.name_key(product)] = {"en": products.default_name(product)}
     return out
+
+
+def product_name(t, product):
+    """The name customers see for a product id (t = texts(lang)); the id's default name before the key exists."""
+    return t.get(products.name_key(product)) or products.default_name(product)
 
 
 def ensure_default_ui_text():

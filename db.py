@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 import config
 import dbcore
 import guardrails
+import products
 from dbcore import DBError, IntegrityError, OperationalError  # noqa: F401  (db.DBError, ... for callers)
 
 # Append new migrations; never edit an old one. Each ends by setting its own user_version.
@@ -1425,9 +1426,7 @@ def list_categories(include_archived=True):
 
 DUPLICATE_CATEGORY = "A category with that name already exists."
 # Product-scoped chat: ids come from config.PRODUCTS. PRODUCT_UNSURE ("I'm not sure") gets the shared content only.
-PRODUCT_UNSURE = "unsure"
-PRODUCT_ID = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$")
-PRODUCT_ID_RULE = "A product id is 1-40 lowercase letters, digits or hyphens."
+PRODUCT_UNSURE, PRODUCT_ID, PRODUCT_ID_RULE = products.UNSURE, products.ID, products.ID_RULE
 STARTER_LIMIT = 4
 
 

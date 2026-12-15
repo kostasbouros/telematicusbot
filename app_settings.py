@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import config
+import products
 import store as db  # the data API (in the API process itself: the database, inside store.direct())
 
 RIGHTS = "Locked: decides who can sign in or change things. Set it in .env, so nobody can grant themselves rights."
@@ -159,6 +160,11 @@ SETTINGS = {s.name: s for s in [
     _s("LESSON_MAX_CHARS", "Content & lessons", "int", "500", "Longest lesson text, in characters.", 50, 5000),
     _s("LESSON_VERBATIM_WORDS", "Content & lessons", "int", "8",
        "A lesson repeating this many consecutive customer words is refused.", 3, 50),
+    _s("PRODUCTS", "Content & lessons", "list", "product-a,product-b",
+       "Product ids customers pick from before their first question (lowercase letters, digits, hyphens; picker order). "
+       "Each chat then gets the shared content plus that product's. Names are on the Translations page "
+       "(product_name_<id>). Empty = no picker: every chat gets all content.",
+       warn="Tag content items by product in Admin > Content before customers see a new product."),
     _s("REVIEW_RANDOM_SAMPLE", "Content & lessons", "int", "12", "Random chats added to each weekly review sample.", 0, 100),
     _s("KPI_MIN_N", "Content & lessons", "int", "10", "Rates with fewer cases than this are greyed as low sample.", 1, 1000),
     _s("ABANDON_AFTER_HOURS", "Content & lessons", "float", "24",
@@ -338,6 +344,9 @@ def validate(name, raw):
         if text and not text.startswith(("http://", "https://")):
             return None, f"Needs a full address starting with http:// or https://, e.g. http://localhost:11434; you typed “{text}”."
         return text.rstrip("/"), None
+    if name == "PRODUCTS":
+        ids, problem = products.check_list([p.strip() for p in text.split(",") if p.strip()])
+        return (None, problem) if problem else (",".join(ids), None)
     if s.kind == "list":
         return ",".join(p.strip() for p in text.split(",") if p.strip()), None
     if name == "LIVE_CHAT_HOURS":

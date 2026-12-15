@@ -186,6 +186,9 @@ def _pin_config(monkeypatch):
     monkeypatch.setenv("FAST_MODEL", "claude-haiku-5-5")
     monkeypatch.setenv("MODEL", "claude-sonnet-5-5")
     monkeypatch.setattr(config, "GEMINI_PAID_TIER_CONFIRMED", False)
+    # Product scoping off unless a test turns it on (tests/test_products*.py): the chat behaves as before the picker.
+    monkeypatch.setattr(config, "PRODUCTS", [])
+    monkeypatch.setenv("PRODUCTS", "")
     # Staff sign-in: OIDC with empty allowlists unless a test signs someone in (tests/test_security.py).
     monkeypatch.setattr(config, "STAFF_AUTH", "oidc")
     monkeypatch.setattr(config, "STAFF_EDITORS", set())

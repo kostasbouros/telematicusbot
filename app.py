@@ -18,6 +18,7 @@ import app_settings  # noqa: E402
 import store as db  # noqa: E402  the data API: the app has no other way to its data
 import limits
 import logs
+import products
 import routing
 from chatbot import (DEVICE_COOKIE, DEVICE_COOKIE_HTTPS, UNRESOLVED_LIMIT, ChatBot, PartialReply, ReplyFailed,
                      device_cookie_name)
@@ -179,11 +180,27 @@ def _end_chat(outcome):
     ss = st.session_state
     db.end_conversation(ss.conversation_id, outcome)
     ss.ending = None
-    ChatBot(ss).new_conversation()
+    ChatBot(ss).new_conversation(ss.get("product"))
     st.rerun()
 
 
 def _new_chat():
+    ss = st.session_state
+    ChatBot(ss).new_conversation(ss.get("product"))  # a new chat keeps the product (a widget on a product page)
+
+
+def _pick_product(product):
+    """The customer picked a product (or "I'm not sure"): re-seed the unsent chat with that product's content; a question
+    typed before the pick is sent now."""
+    ss = st.session_state
+    ChatBot(ss).new_conversation(product)
+    pending = ss.pop("pick_pending", None)
+    if pending:
+        ss.pending_prompt, ss.pending_image = pending["prompt"], pending["image"]
+
+
+def _change_product():
+    """A new chat with the picker: the history is append-only, so a chat never changes product. This one stays in History."""
     ChatBot(st.session_state).new_conversation()
 
 
@@ -319,6 +336,13 @@ if "device_checked" not in ss:  # F12: an opted-in device's cookie lists its cha
     if config.REMEMBER_DEVICE and not WIDGET and bot.restore_device(
             st.context.cookies.get(device_cookie_name(st.context.url))):
         ss.device_cookie = ss.device_token  # written again with a fresh expiry
+if "product_checked" not in ss:  # the host page's product (widget data-product / ?product=), first visit only
+    ss.product_checked = True
+    wanted = st.query_params.get("product")
+    if wanted and products.enabled() and products.valid(wanted) and ss.conversation_id is None and not ss.display:
+        bot.new_conversation(wanted)
+# Product scoping on and nothing picked yet: the picker replaces the hero, and nothing is sent until a pick.
+picking = products.enabled() and ss.get("product") is None and ss.conversation_id is None and not ss.display
 # Every state change ends in a rerun or an on_click callback, so syncing here keeps the URL on the current chat.
 resume_token = ss.resume_tokens.get(ss.conversation_id) if config.RESUME_MINUTES else None
 if resume_token:
@@ -344,6 +368,9 @@ with lang_col:
                          on_change=_change_language, label_visibility="collapsed")
 if ss.display:
     new_col.button(t["new"], icon=":material/add:", key="new_chat_top", on_click=_new_chat, help=t["new_help"])
+if products.enabled() and ss.get("product") is not None:
+    new_col.button(t["product_change"], icon=":material/swap_horiz:", key="product_change", on_click=_change_product,
+                   help=t["product_change_help"])
 # Always on screen and a native button, so it is reachable with Tab and Enter.
 new_col.button(t["talk_to_person"], icon=":material/person:", key="talk_to_person", on_click=_talk_to_person,
                help=t["talk_to_person_help"], disabled=bool(ss.handoff_ticket))
@@ -400,7 +427,7 @@ with st.sidebar:
                 db.delete_conversation(cid)
                 mine.remove(cid)
                 if cid == ss.conversation_id:
-                    bot.new_conversation()
+                    bot.new_conversation(ss.get("product"))
             st.rerun()
 
     if config.REMEMBER_DEVICE and not WIDGET:  # F12: opt-in, off until the customer ticks it
@@ -446,14 +473,41 @@ if config.IMAGE_UPLOADS:
             prompt = None  # nothing from this message is sent or stored; the customer sends it again
 else:
     prompt = st.chat_input(t["input"], max_chars=config.MAX_INPUT_CHARS)
+if not prompt and not image:  # a question with an image, typed before the product was picked
+    image = ss.pop("pending_image", None)
 prompt = (prompt or "").strip() or ("" if image else ss.pop("pending_prompt", None))  # blank input is no message
+if picking and (prompt or image):  # kept until the customer picks a product; nothing is sent or stored before
+    ss.pick_pending = {"prompt": prompt, "image": image}
+    prompt, image = "", None
 shown = " ".join(filter(None, [prompt, image and t["image_attached"]]))  # the image itself is never echoed
 
-if not ss.display and not shown:
-    st.markdown(f'<div class="eva-hero"><h2>{escape(t["hero_title"], quote=False)}</h2><p>{escape(t["hero_body"], quote=False)}</p></div>',
+def _hero(title, body):
+    """The welcome card: i18n text only (approved, staff-edited), escaped before it becomes HTML."""
+    st.markdown(f'<div class="eva-hero"><h2>{escape(title, quote=False)}</h2><p>{escape(body, quote=False)}</p></div>',
                 unsafe_allow_html=True)
+
+
+if picking:
+    _hero(t["product_pick_title"], t["product_pick_body"])
+    if ss.get("pick_pending"):
+        st.info(t["product_pick_first"], icon=":material/touch_app:")
+    choices = [(product, i18n.product_name(t, product)) for product in products.ids()]
+    with st.container(key="product_picker"):
+        per_row = 1 if WIDGET else 2
+        for offset in range(0, len(choices), per_row):
+            for col, (product, name) in zip(st.columns(per_row), choices[offset:offset + per_row]):
+                col.button(name, key=f"product_{product}", use_container_width=True, type="primary",
+                           on_click=_pick_product, args=(product,))
+        st.button(t["product_unsure"], key="product_unsure", icon=":material/help:", use_container_width=True,
+                  on_click=_pick_product, args=(products.UNSURE,))
+elif not ss.display and not shown:
+    _hero(t["hero_title"], t["hero_body"])
+    if ss.get("product") not in (None, products.UNSURE):
+        st.caption(t["product_current"].format(name=i18n.product_name(t, ss.product)))
     st.markdown(f'<div class="eva-hint">{escape(t["try"], quote=False)}</div>', unsafe_allow_html=True)
-    suggestions = [(icon, t[f"suggest_{i + 1}"]) for i, icon in enumerate(i18n.SUGGESTION_ICONS)]
+    starters = db.starter_questions(ss.product, ss.lang) if ss.get("product") is not None else []
+    suggestions = ([(":material/help:", row["text"]) for row in starters] if starters  # staff-approved, per product
+                   else [(icon, t[f"suggest_{i + 1}"]) for i, icon in enumerate(i18n.SUGGESTION_ICONS)])
     with st.container(key="suggestions"):
         per_row = 1 if WIDGET else 2  # the chat panel is narrow: one chip per line
         for offset in range(0, len(suggestions), per_row):

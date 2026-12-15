@@ -114,7 +114,10 @@ never on the app.
 - One VM: `docker exec eva-api python ops.py backup --dir data/backups`. Copy every backup off the machine, for
   example to a Cloud Storage bucket.
 - PostgreSQL: backup uses `DATABASE_BACKUP_URL` (the read-only `eva_backup` role) and `pg_dump`. The image ships
-  `postgresql-client`. restore-test needs `DATABASE_ADMIN_URL`.
+  `postgresql-client-16` from the PostgreSQL apt repository, the server's major version (`ARG PG_MAJOR` in the
+  Dockerfile; tests/test_image_versions.py). Change both together: pg_restore 17 cannot restore into a 16 server.
+  restore-test needs `DATABASE_ADMIN_URL`: a role with LOGIN CREATEDB only (on the compose VM: `eva_restore`). Its
+  index check reports `amcheck: unavailable` unless the role is a superuser; the restore and row counts still run.
 - `python ops.py migrate` brings the schema to the code's version. The api also does this at start-up.
 
 ## 6. Rollback

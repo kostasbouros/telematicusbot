@@ -442,6 +442,25 @@ def c_active_lessons(w, tmp):
 
 
 @case
+def c_product_lessons(w, tmp):
+    def active(text, product, tokens=5):
+        lid = db.propose_lesson(text, synth.EDITOR, tokens, product=product)
+        db.link_lesson_case(lid, f"case-{lid}")
+        db.approve_lesson(lid, synth.REVIEWER)
+        db.activate_lesson(lid, synth.REVIEWER, now="2050-01-01 00:00:00")
+        return lid
+    active("Shared lesson.", None)
+    active("Only for A.", "product-a")
+    active("Only for B.", "product-b")
+    now = "2050-02-01 00:00:00"
+    return {"a": db.product_lessons("product-a", now=now), "b": db.product_lessons("product-b", now=now),
+            "unsure": db.product_lessons(db.PRODUCT_UNSURE, now=now), "none": db.product_lessons(None, now=now),
+            "bad": attempt(db.product_lessons, "Not A Product", now=now),
+            "bad_propose": attempt(db.propose_lesson, "x", synth.EDITOR, 1, product="NO!"),
+            "tagged": [x["product"] for x in db.list_lessons()[:3]]}
+
+
+@case
 def c_list_lessons(w, tmp):
     return db.list_lessons()
 

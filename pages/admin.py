@@ -132,7 +132,7 @@ def _overview():
     if budget != limits.OK:
         st.warning(f"Spend budget: {budget}. See the Usage & audit page.", icon=":material/savings:")
     if products.enabled():
-        _product_sizes(lessons)
+        _product_sizes()
     with st.expander("Preview what a new conversation receives (published knowledge and active lessons)"):
         scope = (st.selectbox("For", ["(every product)"] + products.ids() + [products.UNSURE], key="preview_scope",
                               help="With product scoping on, a chat gets the shared items plus its product's.")
@@ -142,12 +142,12 @@ def _overview():
         st.code(seed_text(seed[0]), language="markdown", wrap_lines=True)
 
 
-def _product_sizes(lessons):
+def _product_sizes():
     """K3 per product: what one product-scoped chat receives (shared items plus that product's)."""
     rows = []
     for product in products.ids() + [products.UNSURE]:
         content = db.product_snapshot(product)[1]
-        tokens = knowledge_tokens(seed_messages(content, lessons))
+        tokens = knowledge_tokens(seed_messages(content, [x["text"] for x in db.product_lessons(product)]))
         rows.append({"Product": "not sure (shared only)" if product == products.UNSURE else product,
                      "Items": len(content), "Knowledge block (tokens)": tokens})
         if tokens > config.KNOWLEDGE_WARN_TOKENS:

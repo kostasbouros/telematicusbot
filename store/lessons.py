@@ -17,11 +17,12 @@ def list_lessons():
     return codec.field(body, "items", list)
 
 
-def propose_lesson(text, owner, token_estimate, source_conversation_id=None, feedback_id=None):
+def propose_lesson(text, owner, token_estimate, source_conversation_id=None, feedback_id=None, product=None):
     client.require_staff_actor(owner)
     result = client.get().request(
         "POST", "/v1/lessons", body={"text": text, "token_estimate": token_estimate,
-                                    "source_conversation_id": source_conversation_id, "feedback_id": feedback_id},
+                                    "source_conversation_id": source_conversation_id, "feedback_id": feedback_id,
+                                    "product": product},
         key=uuid.uuid4().hex, admin=True)
     return codec.field(result, "lesson_id", int)
 

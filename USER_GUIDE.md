@@ -606,7 +606,10 @@ Choose **Analytics** in the admin page. Pick a period (last 7, 30 or 90 days, or
    and browser, the tokens and estimated cost, and **Why this model** (how Eva picked it).
 2. If an answer was wrong, write a short instruction in your own words, for example "We do not sell dashcams;
    pass the lead to Sales", and click **Propose lesson**. Do not paste the customer's text or personal data:
-   the page refuses both. A proposed lesson reaches no customer yet.
+   the page refuses both. A proposed lesson reaches no customer yet. When Products are set, **Lesson applies to**
+   offers *All products* or one product, starting with the product of the chat that was rated. A product lesson
+   reaches only chats about that product (and never "I'm not sure" chats). The choice cannot be changed after
+   approval: retire the lesson and propose a new one.
 3. Better still, fix the knowledge itself on the Content tab. When a lesson and the knowledge disagree, Eva
    follows the knowledge.
 4. **Unsupported figures** (also on `/feedback`) lists replies that stated an amount or duration found in neither
@@ -615,8 +618,9 @@ Choose **Analytics** in the admin page. Pick a period (last 7, 30 or 90 days, or
 **Taking a lesson live** (`/lessons`):
 1. Pick the test case from the golden set that checks it, and click **Link case**.
 2. A **different** editor clicks **Approve**. You cannot approve your own lesson, whatever the settings.
-3. Click **Activate**. Only 5 lessons (about 400 tokens) can be active at once. If the page refuses, retire one
-   first.
+3. Click **Activate**. Only 5 lessons (about 400 tokens) can be active at once. With Products set, the limit is
+   checked on what **one chat** would receive (the shared lessons plus that product's), so two products can each have
+   5. A lesson for all products counts against every product. If the page refuses, retire one first.
 4. An active lesson leaves new conversations 90 days after activation. To keep it, propose it again.
 
 **Retire** takes a lesson out of new conversations. Chats already started keep it. Lessons are kept forever,

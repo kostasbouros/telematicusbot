@@ -833,6 +833,17 @@
             ],
             "title": "Feedback Id"
           },
+          "product": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product"
+          },
           "source_conversation_id": {
             "anyOf": [
               {
@@ -10288,6 +10299,22 @@
               "description": "db's own `now` argument ('YYYY-MM-DD HH:MM:SS'); for tests and replays",
               "title": "Now"
             }
+          },
+          {
+            "in": "query",
+            "name": "product",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product"
+            }
           }
         ],
         "responses": {
@@ -10381,7 +10408,8 @@
         ],
         "x-db-functions": [
           "active_lessons",
-          "list_lessons"
+          "list_lessons",
+          "product_lessons"
         ],
         "x-min-role": "none (chat) / viewer (admin)"
       },

@@ -1269,18 +1269,26 @@ LESSON_SELF_APPROVAL = "Someone other than the lesson's author must approve it."
 LESSON_NO_CASE = "Link a regression case from the golden set before approving."
 
 
-def propose_lesson(text, owner, token_estimate, source_conversation_id=None, feedback_id=None):
+def propose_lesson(text, owner, token_estimate, source_conversation_id=None, feedback_id=None, product=None):
     """A new lesson in 'proposed': it reaches no conversation until approved and activated. Marks the source
-    feedback item as handled. Returns the lesson id."""
+    feedback item as handled. Returns the lesson id. product: a product id when the lesson applies to that
+    product's chats only; None = every product. Fixed once approved (a trigger enforces it)."""
     if not owner:
         raise ValueError("Proposing a lesson needs a signed-in editor.")
+    if product is not None and not PRODUCT_ID.fullmatch(product):
+        raise ValueError(PRODUCT_ID_RULE)
     with connect(write=True) as conn:
         if feedback_id is not None:
             conn.execute("UPDATE feedback SET status = 'approved' WHERE id = ?", (feedback_id,))
+        if product is None:  # the same statement as before migration 31
+            return conn.insert_returning_id(
+                "INSERT INTO lessons (text, status, owner, token_estimate, source_conversation_id) "
+                "VALUES (?, 'proposed', ?, ?, ?)",
+                (text, owner.lower(), int(token_estimate), source_conversation_id))
         return conn.insert_returning_id(
-            "INSERT INTO lessons (text, status, owner, token_estimate, source_conversation_id) "
-            "VALUES (?, 'proposed', ?, ?, ?)",
-            (text, owner.lower(), int(token_estimate), source_conversation_id))
+            "INSERT INTO lessons (text, status, owner, token_estimate, source_conversation_id, product) "
+            "VALUES (?, 'proposed', ?, ?, ?, ?)",
+            (text, owner.lower(), int(token_estimate), source_conversation_id, product))
 
 
 def _lesson(conn, lesson_id, lock=False):
@@ -1338,15 +1346,42 @@ def activate_lesson(lesson_id, actor, now=None):
         row = _lesson(conn, lesson_id, lock=True)
         if row["status"] != "approved":
             raise ValueError("Only an approved lesson can be activated.")
-        count, tokens = conn.execute("SELECT COUNT(*), COALESCE(SUM(token_estimate), 0) FROM lessons "
-                                     "WHERE status = 'active'").fetchone()
-        if count + 1 > config.LESSON_MAX_ACTIVE:
+        active = conn.execute("SELECT product, token_estimate FROM lessons WHERE status = 'active'").fetchall()
+        count, tokens = _worst_lesson_view(active, row["product"], row["token_estimate"] or 0)
+        if count > config.LESSON_MAX_ACTIVE:
             raise ValueError(f"At most {config.LESSON_MAX_ACTIVE} active lessons: retire one to add one.")
-        if tokens + (row["token_estimate"] or 0) > config.LESSON_MAX_TOKENS:
+        if tokens > config.LESSON_MAX_TOKENS:
             raise ValueError(f"Active lessons would exceed {config.LESSON_MAX_TOKENS} tokens: retire one first.")
         conn.execute(
             "UPDATE lessons SET status = 'active', activated_at = ?, expires_at = ? WHERE id = ?",
             (now, _shift(now, -int(config.LESSON_REVIEW_DAYS)), lesson_id))
+
+
+def _worst_lesson_view(active, product, tokens):
+    """(count, tokens) of the largest set of lessons one chat would receive once this lesson is added. A chat gets the
+    shared lessons (product NULL) plus its own product's, so a product-tagged lesson is counted against its product's
+    view, and a shared one against every view that exists. With no product tags this is the plain total, as before."""
+    rows = [(r["product"], r["token_estimate"] or 0) for r in active] + [(product, tokens)]
+    shared = [t for p, t in rows if p is None]
+    views = {p for p, _ in rows if p is not None} or {None}
+    worst = max(((len(shared) + sum(1 for p, _ in rows if p == v and v is not None),
+                  sum(shared) + sum(t for p, t in rows if p == v and v is not None)) for v in views))
+    return worst
+
+
+def product_lessons(product, now=None):
+    """What a new product-scoped chat freezes: active, unexpired lessons that are shared or tagged with this product,
+    oldest first. products.UNSURE (or None) = the shared lessons only."""
+    scoped = product not in (None, PRODUCT_UNSURE)
+    if scoped and not PRODUCT_ID.fullmatch(product):
+        raise ValueError(PRODUCT_ID_RULE)
+    sql = ("SELECT id, text FROM lessons WHERE status = 'active' AND expires_at > ? "
+           "AND (product IS NULL OR product = ?) ORDER BY id") if scoped else (
+          "SELECT id, text FROM lessons WHERE status = 'active' AND expires_at > ? AND product IS NULL ORDER BY id")
+    params = (now or _utcnow(), product) if scoped else (now or _utcnow(),)
+    with connect() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return [dict(r) for r in rows]
 
 
 def active_lessons(now=None):

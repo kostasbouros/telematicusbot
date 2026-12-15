@@ -2816,11 +2816,12 @@ paths:
       operationId: "get_lessons"
       tags:
         - "lessons"
-      summary: "active_lessons, list_lessons"
-      description: "status=active is what a new chat freezes (chat or staff); status=all is list_lessons (staff). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      summary: "active_lessons, list_lessons, product_lessons"
+      description: "status=active is what a new chat freezes (chat or staff); with `product` only the shared lessons plus that product's (\"unsure\" = shared only); status=all is list_lessons (staff). Scope/role and projection rules: DESIGN.md sections 3 and 4."
       x-db-functions:
         - "active_lessons"
         - "list_lessons"
+        - "product_lessons"
       x-min-role: "viewer"
       security:
         - bearerAuth:
@@ -2832,6 +2833,12 @@ paths:
           in: "query"
           required: false
           description: "active | all (all = staff only)"
+          schema:
+            type: "string"
+        - name: "product"
+          in: "query"
+          required: false
+          description: "A product id, or \"unsure\" (only with status=active); db words the error for a bad id"
           schema:
             type: "string"
         - "$ref": "#/components/parameters/Actor"
@@ -2887,6 +2894,9 @@ paths:
                   type: "integer"
                 feedback_id:
                   type: "integer"
+                product:
+                  type: "string"
+                  description: "The product the lesson is for; omitted = all products. Fixed once approved. db validates the id."
               required:
                 - "text"
                 - "token_estimate"

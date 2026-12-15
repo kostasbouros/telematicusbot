@@ -1,0 +1,50 @@
+{
+ "function": "product_lessons",
+ "result": {
+  "a": [
+   {
+    "id": 5,
+    "text": "Shared lesson."
+   },
+   {
+    "id": 6,
+    "text": "Only for A."
+   }
+  ],
+  "b": [
+   {
+    "id": 5,
+    "text": "Shared lesson."
+   },
+   {
+    "id": 7,
+    "text": "Only for B."
+   }
+  ],
+  "bad": {
+   "message": "A product id is 1-40 lowercase letters, digits or hyphens.",
+   "raises": "ValueError"
+  },
+  "bad_propose": {
+   "message": "A product id is 1-40 lowercase letters, digits or hyphens.",
+   "raises": "ValueError"
+  },
+  "none": [
+   {
+    "id": 5,
+    "text": "Shared lesson."
+   }
+  ],
+  "tagged": [
+   "product-b",
+   "product-a",
+   null
+  ],
+  "unsure": [
+   {
+    "id": 5,
+    "text": "Shared lesson."
+   }
+  ]
+ }
+}

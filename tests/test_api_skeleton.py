@@ -490,6 +490,23 @@ def test_chat_token_gets_runtime_secrets_but_not_token_hashes(api):
     assert "EVA_API_CHAT_TOKEN_SHA256" not in body["overrides"] and body["secret_set"] == []
 
 
+def test_lessons_route_scopes_by_product_and_refuses_product_with_all(api):
+    for text, product in (("Shared.", None), ("Only A.", "product-a")):
+        lid = db.propose_lesson(text, EDITOR, 3, product=product)
+        db.link_lesson_case(lid, f"c{lid}")
+        db.approve_lesson(lid, BOSS)
+        db.activate_lesson(lid, BOSS)
+    texts = lambda r: [x["text"] for x in r.json()["items"]]
+    chat = _auth(CHAT)
+    assert texts(api.get("/v1/lessons?product=product-a", headers=chat)) == ["Shared.", "Only A."]
+    assert texts(api.get("/v1/lessons?product=unsure", headers=chat)) == ["Shared."]
+    assert texts(api.get("/v1/lessons", headers=chat)) == ["Shared.", "Only A."]  # no product: every lesson, as before
+    _problem(api.get("/v1/lessons?status=all&product=product-a", headers=_auth(ADMIN, actor=BOSS)),
+             "validation_failed", 422)
+    body = _problem(api.get("/v1/lessons?product=Bad%20Id", headers=chat), "business_rule_refused", 409)  # db words it
+    assert "lowercase" in body["detail"]
+
+
 def test_read_heavy_settings_content_lessons_and_translation_routes_support_304(api):
     admin_headers = _auth(ADMIN, actor=BOSS)
     translator_headers = _auth(ADMIN, actor=TRANS)

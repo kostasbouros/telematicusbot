@@ -147,6 +147,13 @@ def active_lessons(now=None):
     return codec.field(client.get().request("GET", "/v1/lessons", params={"status": "active", **_now(now)}), "items", list)
 
 
+def product_lessons(product, now=None):
+    # None means "shared only", the same as "unsure"; an absent query parameter would mean every lesson.
+    product = "unsure" if product is None else product
+    return codec.field(client.get().request("GET", "/v1/lessons", params={"status": "active", "product": product,
+                                                                          **_now(now)}), "items", list)
+
+
 def lessons_by_ids(ids):
     ids = list(ids)
     return codec.field(client.get().request("GET", "/v1/lesson-texts", params={"ids": ",".join(str(i) for i in ids)}),

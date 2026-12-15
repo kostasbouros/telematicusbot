@@ -40,6 +40,8 @@ def _act(action, *args, done):
 def _header(lesson):
     st.markdown(f"**L{lesson['id']}** · {safe_markdown(lesson['text'])}")
     parts = [f"author {lesson['owner'] or 'unknown'}", f"~{lesson['token_estimate'] or 0} tokens"]
+    if lesson.get("product"):
+        parts.append(f"product {lesson['product']}")
     if lesson["linked_case_id"]:
         parts.append(f"case {lesson['linked_case_id']}")
     if lesson["approved_by"]:

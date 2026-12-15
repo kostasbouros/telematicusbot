@@ -50,8 +50,9 @@ def flags(text):
     return instruction_flags(text, known)
 
 
-def propose(text, owner, feedback_id=None):
-    """Check and store a proposal. Raises ValueError with every problem found. Returns the lesson id."""
+def propose(text, owner, feedback_id=None, product=None):
+    """Check and store a proposal. Raises ValueError with every problem found. Returns the lesson id. product: the
+    product id the lesson is for, None = all products (it is fixed once approved)."""
     feedback = db.get_feedback(feedback_id) if feedback_id is not None else None
     customer = (feedback["question"], feedback["comment"]) if feedback else ()
     found = problems(text, customer)
@@ -60,7 +61,7 @@ def propose(text, owner, feedback_id=None):
     text = text.strip()
     return db.propose_lesson(text, owner, routing.estimate_tokens(text),
                              source_conversation_id=feedback["conversation_id"] if feedback else None,
-                             feedback_id=feedback_id)
+                             feedback_id=feedback_id, product=product)
 
 
 def link_case(lesson_id, case_id):

@@ -580,8 +580,15 @@ production TTL). conftest's `real_main_module` puts pytest's `__main__` back aft
   the snapshot.
 - **Setting** `PRODUCTS` (Admin > Settings > Content & lessons); empty switches the feature off. A change re-runs
   `ensure_default_ui_text` in the API so `product_name_<id>` appears on the Translations page.
-- **Not built yet** (plan: product lessons, keyword detection with customer confirmation, moving a chat via
-  `suggest_product_switch`, evals per product).
+- **Product lessons (step 4).** `propose_lesson(..., product=None)` (fixed once approved by the migration-31 trigger);
+  `product_lessons(product, now)` = shared plus that product's active, unexpired lessons (`unsure`/None = shared only),
+  routed as `GET /v1/lessons?status=active&product=` (the store client sends `unsure` for None, because an absent
+  parameter means every lesson). `activate_lesson` checks `LESSON_MAX_ACTIVE` / `LESSON_MAX_TOKENS` on the largest set
+  one chat would receive (`_worst_lesson_view`); with no product tags it is the old plain total. The product id is
+  validated by db (a bad id is `business_rule_refused` 409 with db's text), not by a route pattern, so the API and
+  the direct call give the same error.
+- **Not built yet** (plan: keyword detection with customer confirmation, moving a chat via `suggest_product_switch`,
+  evals per product).
 - **Handoff email and portal-managed keys (2026-12-15).** `escalation.create_handoff` calls `handoff_mail.notify` in the
   app process (the chat-scope ticket projection hides contact fields, so the mail is built from the values the app
   already holds). `/v1/settings/overrides` returns `app_settings.RUNTIME_SECRETS` raw to the chat scope (D10 reversed).

@@ -271,7 +271,7 @@ class ChatBot:
         while scoping is off, or one no longer listed, is ignored: the chat gets all content, as before."""
         self.ss.product = product if products.enabled() and product is not None and products.valid(product) else None
         self.ss.continued_from = None
-        lessons = db.active_lessons()
+        lessons = db.active_lessons() if self.ss.product is None else db.product_lessons(self.ss.product)
         if self.ss.product is None:
             self.ss.publication_id, content = db.published_snapshot()  # K1: frozen with the revision ids
         else:  # the shared items plus that product's (none of its own for UNSURE)

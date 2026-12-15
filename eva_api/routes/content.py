@@ -55,20 +55,23 @@ def content_by_revisions(request: Request, ids: str, _=Depends(CHAT)):
 @router.get("/v1/lessons", operation_id="get_lessons", tags=["lessons"],
             summary="Active lessons for chat; the complete list for staff",
             responses={**ERRORS, 304: {"description": "Not modified (If-None-Match matched)."}},
-            openapi_extra={"x-db-functions": ["active_lessons", "list_lessons"],
+            openapi_extra={"x-db-functions": ["active_lessons", "list_lessons", "product_lessons"],
                            "x-min-role": "none (chat) / viewer (admin)",
                            "security": [{"bearerAuth": ["chat"]}, {"bearerAuth": ["admin:read"]}]})
-def lessons(request: Request, status: str = "active", now: Now = None,
+def lessons(request: Request, status: str = "active", now: Now = None, product: str | None = None,
             principal=Depends(access(("chat", "admin:read")))):
+    if product is not None and status != "active":
+        raise ProblemError("validation_failed", errors=[{"field": "product", "message": "only with status=active"}])
     if principal.kind == "chat":
         if status != "active":
             raise ProblemError("forbidden_scope")
-        rows = dbcall.call(db.active_lessons, now)
+        rows = dbcall.call(db.product_lessons if product else db.active_lessons, *([product, now] if product else [now]))
     else:
         if not principal.actor or principal.role not in ("viewer", "editor", "admin"):
             raise ProblemError("forbidden_role")
         if status == "active":
-            rows = dbcall.call(db.active_lessons, now)
+            rows = dbcall.call(db.product_lessons if product else db.active_lessons,
+                               *([product, now] if product else [now]))
         elif status == "all":
             rows = dbcall.call(db.list_lessons)
         else:

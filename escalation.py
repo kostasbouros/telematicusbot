@@ -1,5 +1,5 @@
 """Support requests and human handoffs: a ticket in SQLite."""
-import store as db  # db itself, or the data API when DATA_ACCESS=api
+import store as db  # the data API: the app has no other way to its data
 from guardrails import redact_pii
 
 

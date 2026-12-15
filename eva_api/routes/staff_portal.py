@@ -16,6 +16,8 @@ from eva_api.problems import ProblemError
 router = APIRouter()
 VIEWER = access(("admin:read",), role="viewer")
 EDITOR = access(("admin:write",), role="editor")
+STAFF_SELF = access(("admin:read",), role="staff")  # any staff role; the route acts on the caller's own row only
+STAFF_SELF_WRITE = access(("admin:write",), role="staff")  # same, for a write about the caller themselves
 EDITOR_DESTRUCTIVE = access(("admin:write",), role="editor", destructive=True)
 MAX_PAGE = 200
 MAX_CURSOR_ROWS = 1000
@@ -26,8 +28,9 @@ REDACTED_FIELDS = frozenset({
 ERRORS = problems_for(401, 403, 404, 409, 422, 429, 503, 500)
 
 
-def _route(method, path, functions, operation_id, summary, role="viewer", *, destructive=False, status_code=None):
-    scope = "admin:read" if role == "viewer" else "admin:write"
+def _route(method, path, functions, operation_id, summary, role="viewer", *, destructive=False, status_code=None,
+           scope=None):
+    scope = scope or ("admin:read" if role == "viewer" else "admin:write")
     responses = dict(ERRORS)
     options = {
         "operation_id": operation_id,
@@ -480,8 +483,8 @@ def retention_purge(request: Request, body: RetentionPurge, principal: Principal
 
 
 @_route("get", "/v1/staff-sessions/current", ["staff_idle"], "get_staff_sessions_current",
-        "Whether the signed-in staff member is idle")
-def staff_idle(principal: Principal = Depends(VIEWER), email: str | None = None,
+        "Whether the signed-in staff member is idle", role="staff", scope="admin:read")
+def staff_idle(principal: Principal = Depends(STAFF_SELF), email: str | None = None,
                idle_minutes: Annotated[float, Query(alias="idle-minutes", ge=1, le=1440)] = 30.0):
     target = email or ""
     if target and target.lower() != principal.actor:
@@ -491,16 +494,20 @@ def staff_idle(principal: Principal = Depends(VIEWER), email: str | None = None,
 
 
 @_route("put", "/v1/staff-sessions/current", ["staff_seen"], "put_staff_sessions_current",
-        "Record activity and enforce the idle timeout", status_code=200)
-def staff_seen(principal: Principal = Depends(VIEWER),
+        "Record activity and enforce the idle timeout", status_code=200, role="staff", scope="admin:read")
+def staff_seen(principal: Principal = Depends(STAFF_SELF),
                idle_minutes: Annotated[float, Query(alias="idle-minutes", ge=1, le=1440)] = 30.0):
     active = dbcall.call(db.staff_seen, principal.actor, idle_minutes)
     return JSONResponse({"active": active})
 
 
 @_route("post", "/v1/rate-limit-resets", ["reset_bucket"], "post_rate_limit_resets",
-        "Reset a rate-limit bucket", role="editor", status_code=204)
-def reset_bucket(body: RateBucketReset, request: Request, _=Depends(EDITOR)):
+        "Reset a rate-limit bucket", role="staff", status_code=204)
+def reset_bucket(body: RateBucketReset, request: Request, principal: Principal = Depends(STAFF_SELF_WRITE)):
+    # The portal clears the signed-in person's own failed-login counter after a successful password sign-in, whatever their
+    # role (a viewer or translator was refused here before API prompt 8). Any other login: bucket needs an editor.
+    if body.key.lower() != f"login:{principal.actor}" and principal.role not in ("editor", "admin"):
+        raise ProblemError("forbidden_role")
     dbcall.call(db.reset_bucket, body.key)
     request.state.audit_action = "rate_bucket_reset"
     request.state.audit_count = 1

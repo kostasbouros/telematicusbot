@@ -89,8 +89,9 @@ def ticket_by_key(conversation_id, idempotency_key):
 
 
 def list_tickets(conversation_id=None, limit=-1):
-    if conversation_id is None:  # every ticket is a staff list (GET /v1/tickets, admin scope): still db until the portal moves
-        return db.list_tickets(conversation_id, limit)
+    if conversation_id is None:  # every ticket is the staff list (GET /v1/tickets, admin scope)
+        from store import staff_portal
+        return staff_portal.list_tickets(None, limit)
     body = _call("GET", f"/v1/conversations/{conversation_id}/tickets", absent={"not_found": {"items": []}})
     return codec.field(body, "items", list)
 

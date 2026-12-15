@@ -27,6 +27,7 @@ import i18n  # noqa: E402
 from evalset import (HANDOFF_RUBRIC, JUDGE_PROMPT, cache_key, check_balance, check_reply, code_hash,  # noqa: E402
                      gate, judge_hash, load_cases, parse_verdict, prompt_hash, validate_set)
 from prompts import SEED_RENDERER_VERSION, ensure_default_content, seed_messages  # noqa: E402
+import store as data_store  # noqa: E402
 
 # Estimate assumptions (not measured): share of answered cases routed to tier 2, model rounds per case,
 # output tokens per round, judge input/output tokens besides the reply. Safety cases need no model answer.
@@ -198,6 +199,13 @@ def selected(cases, args):
 
 
 def main(argv=None):
+    """D9: an operator tool owns its database. The app modules it uses (chatbot, prompts, app_settings) reach db in this
+    process inside store.local_process(); the chat and the portal never can (store/__init__.py)."""
+    with data_store.local_process():
+        return _main(argv)
+
+
+def _main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     cases = load_cases()
     errors = validate_set(cases) or check_balance(cases)

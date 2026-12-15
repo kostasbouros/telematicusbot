@@ -3,7 +3,9 @@ import os
 
 from dotenv import load_dotenv
 
-load_dotenv()
+# EVA_ENV_FILE picks the file (API prompt 8): the app and the data API run from one folder with separate files, because the
+# app may hold no database variable (boot_guard). Unset = the usual .env search.
+load_dotenv(os.getenv("EVA_ENV_FILE") or None)
 
 
 def _env(name, default):
@@ -55,9 +57,8 @@ DATABASE_BACKUP_URL = _env("DATABASE_BACKUP_URL", "")  # eva_backup (read-only):
 DATABASE_ADMIN_URL = _env("DATABASE_ADMIN_URL", "")  # CREATEDB role: ops.py restore-test's throw-away database only
 PG_TOOLS_PREFIX = _env("PG_TOOLS_PREFIX", "")  # runs pg_dump/pg_restore elsewhere, e.g. "docker exec -i -e PGHOST ... eva-pg"
 PG_TOOLS_HOST = _env("PG_TOOLS_HOST", "")  # host[:port] as seen from where the tools run (empty = the URL's own)
-# API prompt 3 (docs/api/DESIGN.md 9.1): how the app reaches the data. direct = db.py in this process (today);
-# api = HTTP to eva_api through store/ (only the routed functions; the rest still call db). EVA_API_TOKEN is the chat token.
-DATA_ACCESS = _env("DATA_ACCESS", "direct").lower()
+# How the app reaches the data (API prompt 8: the only way): HTTP to eva_api through store/. EVA_API_TOKEN is the chat token.
+# The app process has no database variable at all (boot_guard.refuse_database_env).
 EVA_API_URL = _env("EVA_API_URL", "")
 EVA_API_TOKEN = _env("EVA_API_TOKEN", "")  # secret: never logged, never in an error text
 EVA_API_ADMIN_TOKEN = _env("EVA_API_ADMIN_TOKEN", "")  # secret: staff portal only; never logged or returned

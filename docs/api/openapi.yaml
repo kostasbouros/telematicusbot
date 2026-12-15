@@ -3589,10 +3589,10 @@ paths:
       tags:
         - "rate-limit-resets"
       summary: "reset_bucket"
-      description: "Login buckets only; the key is never logged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      description: "Login buckets only; the key is never logged. Any staff role may reset its own login:<actor> bucket (after a successful sign-in); any other login bucket needs an editor (API prompt 8). Scope/role and projection rules: DESIGN.md sections 3 and 4."
       x-db-functions:
         - "reset_bucket"
-      x-min-role: "editor"
+      x-min-role: "staff"
       security:
         - bearerAuth:
             - "admin:write"
@@ -5101,7 +5101,7 @@ paths:
       description: "Actor from header. Records activity; when idle, forgets the user and returns active:false. Scope/role and projection rules: DESIGN.md sections 3 and 4."
       x-db-functions:
         - "staff_seen"
-      x-min-role: "viewer"
+      x-min-role: "staff"  # any staff role, translator included; own row only (API prompt 8)
       security:
         - bearerAuth:
             - "admin:read"
@@ -5148,7 +5148,7 @@ paths:
       description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
       x-db-functions:
         - "staff_idle"
-      x-min-role: "viewer"
+      x-min-role: "staff"  # any staff role, translator included; own row only (API prompt 8)
       security:
         - bearerAuth:
             - "admin:read"

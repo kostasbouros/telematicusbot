@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import config
-import store as db  # the database, or the data API when DATA_ACCESS=api (store routes what the API implements)
+import store as db  # the data API (in the API process itself: the database, inside store.direct())
 
 RIGHTS = "Locked: decides who can sign in or change things. Set it in .env, so nobody can grant themselves rights."
 RESTART = "Read once when the app starts. Change it in .env and restart the app."
@@ -256,10 +256,7 @@ SETTINGS = {s.name: s for s in [
     _s("DB_LOCK_TIMEOUT_MS", "Locked", "int", "3000", "Longest wait for a row or advisory lock.", lock=RESTART),
     _s("DB_SSLMODE", "Locked", "text", "", "Empty = from the URL. Production: verify-full.", lock=RESTART),
     _s("DB_SSLROOTCERT", "Locked", "text", "", "Path of the server CA file (Cloud SQL server CA).", lock=RESTART),
-    _s("DATA_ACCESS", "Locked", "choice", "direct",
-       "direct = this process reads the database itself; api = through the Eva data API (store/). Routed functions only for now.",
-       choices=("direct", "api"), lock=RESTART),
-    _s("EVA_API_URL", "Locked", "text", "", "Base URL of the Eva data API (DATA_ACCESS=api). https unless it is loopback.",
+    _s("EVA_API_URL", "Locked", "text", "", "Base URL of the Eva data API (the app's only way to its data). https unless it is loopback.",
        lock=RESTART),
     _s("EVA_API_TOKEN", "Locked", "secret", "", "Bearer token (chat scope) for the Eva data API.", lock=RESTART),
     _s("EVA_API_ADMIN_TOKEN", "Locked", "secret", "",

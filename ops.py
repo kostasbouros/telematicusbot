@@ -21,6 +21,7 @@ import app_settings
 import config
 import db
 import dbcore
+import store as data_store
 
 PREFIX = "eva-"
 EXTENSIONS = (".db", ".dump")  # SQLite file backups, PostgreSQL pg_dump files (a .counts.json file goes with each dump)
@@ -46,7 +47,7 @@ def _backups(folder):
 
 
 def backup(folder, today=None):
-    today = today or date.today()
+    today = today or datetime.now(timezone.utc).date()  # UTC, like every other date in Eva
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"{PREFIX}{today.isoformat()}{'.dump' if _postgres() else '.db'}")
     if os.path.exists(path):
@@ -211,6 +212,16 @@ def migrate():
 
 
 def main(argv=None):
+    """D9: an operator tool owns its database. The app modules it uses (chatbot, prompts, app_settings) reach db in this
+    process inside store.local_process(); the chat and the portal never can (store/__init__.py)."""
+    try:
+        with data_store.local_process():
+            return _main(argv)
+    finally:
+        dbcore.close_all()  # close a PostgreSQL pool before interpreter shutdown (its __del__ then printed an error)
+
+
+def _main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("backup").add_argument("--dir", default="backups")

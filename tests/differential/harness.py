@@ -25,6 +25,7 @@ and error mapping. A function with no route yet still calls db (store's fall-thr
 byte, and `target.requests` lists what really travelled over HTTP.
 """
 import contextlib
+import functools
 import hashlib
 import importlib
 import itertools
@@ -206,7 +207,7 @@ ADMIN_TOKEN = "admin-token-for-differential-" + "d" * 20
 
 
 class ApiSession:
-    """The eva_api app in this process (test client), store/ pointed at it with DATA_ACCESS=api. start() / stop().
+    """The eva_api app in this process (test client), store/ pointed at it. start() / stop().
     The API shares config and the database with the test, exactly like the two-process deployment shares one .env."""
 
     def __init__(self, monkeypatch):
@@ -241,15 +242,95 @@ class ApiSession:
         self._stack.callback(store.client.install, previous)
         self.monkeypatch.setattr(config, "EVA_API_ADMIN_TOKEN", ADMIN_TOKEN, raising=False)
         self.http = http
-        self.monkeypatch.setattr(config, "DATA_ACCESS", "api")
         return http
 
     def stop(self):
         if self._stack is not None:
             self._stack.close()
             self._stack = None
-        self.monkeypatch.setattr(config, "DATA_ACCESS", "direct")
         self._restore_settings_state()
+
+    def bind_staff_for(self, name, args, kwargs):
+        """Sign in, for this one call, the staff member the call names (its actor/owner/email argument; a fixed admin when it
+        names none), on the allowlist the route needs: what staff.require_staff does in the portal before such a call.
+        Returns the token for store.client.reset_staff."""
+        import inspect
+
+        import store
+        bound = inspect.signature(getattr(store.db, name)).bind_partial(*args, **kwargs).arguments
+        actor_key = ("actor" if "actor" in bound else "owner" if "owner" in bound else
+                     "email" if name in ("staff_seen", "staff_idle") else None)
+        actor = bound.get(actor_key) if actor_key else None
+        if name == "add_review":
+            actor = bound["row"].get("reviewer")
+        if actor is None and name not in _REQUIRED_ACTOR_FUNCTIONS:
+            actor = "api-admin@example.com"
+        if isinstance(actor, str) and actor.startswith("mt:google for "):
+            actor = actor.removeprefix("mt:google for ")
+        if actor is None:
+            return None  # nobody to sign in: the API refuses the call (actor_required), as it would refuse the portal
+        actor = actor.lower()
+        role = "admin" if name in _ADMIN_FUNCTIONS else "translator" if name in _TRANSLATION_FUNCTIONS else "editor"
+        allowlist = {"admin": "STAFF_ADMINS", "editor": "STAFF_EDITORS", "translator": "STAFF_TRANSLATORS"}[role]
+        self.monkeypatch.setattr(config, allowlist, set(getattr(config, allowlist)) | {actor})
+        if name in _TRANSLATION_FUNCTIONS:
+            self.monkeypatch.setattr(config, "STAFF_TRANSLATION_ADMINS", set(config.STAFF_TRANSLATION_ADMINS) | {actor})
+        return store.client.bind_staff(actor, role)
+
+    def sign_in_staff_per_call(self):
+        """Every staff function called with nobody signed in first signs in the staff member it names, as staff.require_staff
+        does in the portal. Someone on an allowlist is signed in with the role the test configured, and no list changes, so
+        rights tests keep their meaning (the API refuses what the role may not do). Only an actor on NO list (a test of db
+        rules that never set up staff) is put on the list the route needs, for that one call only. A test that binds an
+        identity itself is left alone; the API's own identity rules are tested with explicit identities."""
+        import inspect
+
+        import store
+
+        def configured_role(actor):
+            for role, names in (("admin", config.STAFF_ADMINS), ("editor", config.STAFF_EDITORS),
+                                ("translator", config.STAFF_TRANSLATORS), ("viewer", config.STAFF_VIEWERS)):
+                if actor in {n.lower() for n in names}:
+                    return role
+            return None
+
+        def actor_of(name, args, kwargs):
+            bound = inspect.signature(getattr(db, name)).bind_partial(*args, **kwargs).arguments
+            key = ("actor" if "actor" in bound else "owner" if "owner" in bound else
+                   "email" if name in ("staff_seen", "staff_idle") else None)
+            actor = bound["row"].get("reviewer") if name == "add_review" else bound.get(key) if key else None
+            if actor is None and name not in _REQUIRED_ACTOR_FUNCTIONS:
+                actor = "api-admin@example.com"
+            if isinstance(actor, str) and actor.startswith("mt:google for "):
+                actor = actor.removeprefix("mt:google for ")
+            return actor.lower() if isinstance(actor, str) else None
+
+        for name in _STAFF_FUNCTIONS & set(store.ROUTED):
+            routed = store.ROUTED[name]
+
+            def call(*args, __name=name, __routed=routed, **kwargs):
+                if store.client.staff_identity() is not None or (
+                        __name == "list_tickets" and (args[:1] or [kwargs.get("conversation_id")])[0] is not None):
+                    return __routed(*args, **kwargs)
+                actor = actor_of(__name, args, kwargs)
+                if actor is None:
+                    return __routed(*args, **kwargs)  # nobody named: the API refuses, as it would refuse the portal
+                role, lent = configured_role(actor), []
+                if role is None:
+                    role = "admin" if __name in _ADMIN_FUNCTIONS else "translator" if __name in _TRANSLATION_FUNCTIONS else "editor"
+                    lists = [{"admin": "STAFF_ADMINS", "editor": "STAFF_EDITORS", "translator": "STAFF_TRANSLATORS"}[role]]
+                    lists += ["STAFF_TRANSLATION_ADMINS"] if __name in _TRANSLATION_FUNCTIONS else []
+                    for attr in lists:
+                        lent.append((attr, getattr(config, attr)))
+                        setattr(config, attr, set(getattr(config, attr)) | {actor})
+                token = store.client.bind_staff(actor, role)
+                try:
+                    return __routed(*args, **kwargs)
+                finally:
+                    store.client.reset_staff(token)
+                    for attr, previous in reversed(lent):
+                        setattr(config, attr, previous)
+            self.monkeypatch.setitem(store.ROUTED, name, functools.wraps(routed)(call))
 
     def function(self, name):
         """store.<name> as the chat would call it: with the proofs of the conversation it names (see _proof)."""
@@ -267,29 +348,7 @@ class ApiSession:
                         name not in _STAFF_FUNCTIONS or name == "list_tickets" and args and args[0] is not None):
                     proof_token = store.client.bind_proofs(self._proof(name, args, kwargs))
                 if name in _STAFF_FUNCTIONS:
-                    bound = inspect.signature(getattr(store.db, name)).bind_partial(*args, **kwargs).arguments
-                    actor_key = ("actor" if "actor" in bound else "owner" if "owner" in bound else
-                                 "email" if name in ("staff_seen", "staff_idle") else None)
-                    actor = bound.get(actor_key) if actor_key else None
-                    if name == "add_review":
-                        actor = bound["row"].get("reviewer")
-                    if actor is None and name not in _REQUIRED_ACTOR_FUNCTIONS:
-                        actor = "api-admin@example.com"
-                    if isinstance(actor, str) and actor.startswith("mt:google for "):
-                        actor = actor.removeprefix("mt:google for ")
-                    if actor is not None:
-                        actor = actor.lower()
-                        role = "admin" if name in _ADMIN_FUNCTIONS else "translator" if name in _TRANSLATION_FUNCTIONS else "editor"
-                        allowlist = {"admin": "STAFF_ADMINS", "editor": "STAFF_EDITORS",
-                                     "translator": "STAFF_TRANSLATORS"}[role]
-                        current = set(getattr(config, allowlist))
-                        current.add(actor)
-                        self.monkeypatch.setattr(config, allowlist, current)
-                        if name in _TRANSLATION_FUNCTIONS:
-                            admins = set(config.STAFF_TRANSLATION_ADMINS)
-                            admins.add(actor)
-                            self.monkeypatch.setattr(config, "STAFF_TRANSLATION_ADMINS", admins)
-                        staff_token = store.client.bind_staff(actor, role)
+                    staff_token = self.bind_staff_for(name, args, kwargs)
                 return routed(*args, **kwargs)
             finally:
                 if staff_token is not None:

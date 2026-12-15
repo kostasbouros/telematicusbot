@@ -1,5 +1,9 @@
-# Eva in one container: Streamlit on port 8501. One instance only: SQLite (DB_PATH) and the in-process breakers and
-# model-call limit need a single long-running process with a persistent disk mounted at /app/data.
+# One image, two roles (API prompt 8; docker-compose.yml, docs/api/RUNBOOK.md):
+#   app (default CMD): Streamlit chat + staff portal on 8501. It holds NO database variable: boot_guard refuses to start
+#       it when DB_PATH (with data) or any DATABASE_*URL is set. It reaches its data only through EVA_API_URL + tokens.
+#   api: `python -m uvicorn eva_api.app:create_app --factory --host 0.0.0.0 --port 8000 --workers 1` (2+ on PostgreSQL).
+#       The only role with DB_PATH (persistent disk at /app/data) or DATABASE_URL. With SQLite: exactly one API container.
+# The app keeps in-process breakers and the model-call limit: one app instance.
 # Secrets (.env, .streamlit/secrets.toml) are never baked in: pass them at run time (README "Deploy with Docker").
 FROM python:3.14-slim
 
@@ -8,7 +12,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# postgresql-client: pg_dump and pg_restore for `python ops.py backup` and `restore-test` when DATABASE_URL is set.
+# postgresql-client: pg_dump and pg_restore for `python ops.py backup` and `restore-test` in the api role (DATABASE_URL).
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 
@@ -33,9 +37,10 @@ RUN useradd --create-home --uid 10001 eva \
     && chown -R eva /app/data
 
 USER eva
-EXPOSE 8501
+EXPOSE 8501 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=4)"
 
-CMD ["streamlit", "run", "app.py", "--server.address=0.0.0.0", "--server.port=8501", "--server.headless=true"]
+# The pre-check stops the container before Streamlit starts; app.py checks again on every run (Streamlit secrets too).
+CMD ["sh", "-c", "python -m boot_guard && exec streamlit run app.py --server.address=0.0.0.0 --server.port=8501 --server.headless=true"]

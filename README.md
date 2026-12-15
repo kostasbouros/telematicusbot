@@ -2,8 +2,9 @@
 
 A customer-support chatbot built on the architecture in Anthropic's "Customer support agent" guide, plus
 streaming. Claude by default, with optional Gemini and local Ollama models, routed per message by cost.
-Python 3.11+, Streamlit, the Anthropic SDK (plus `google-genai` and `ollama`), SQLite by default, and optional PostgreSQL
-or the separate Eva data API for deployments that keep database access off the Streamlit host.
+Python 3.11+, Streamlit, the Anthropic SDK (plus `google-genai` and `ollama`). Two processes: the Eva data API
+(`eva_api/`, the only process with database access; SQLite by default, PostgreSQL optional) and the Streamlit app (chat
+and staff portal), which reaches its data only through the API and refuses to start with database settings.
 
 ## Setup
 1. Get API access in the Claude Console: `ant auth login` (browser sign-in), or create an API key and
@@ -14,16 +15,26 @@ or the separate Eva data API for deployments that keep database access off the S
    py -m venv .venv            # Windows; python3 -m venv .venv elsewhere
    .venv\Scripts\activate      # source .venv/bin/activate elsewhere
    pip install -r requirements.txt
-   copy .env.example .env      # cp on macOS/Linux; then paste your key yourself
+   copy .env.api.example .env.api   # cp on macOS/Linux: the data API's settings (database, token hashes)
+   copy .env.app.example .env.app   # the app's settings (API URL and tokens, provider keys); paste keys yourself
    ```
+   The app and the API need **separate** files: the app refuses to start when its environment holds `DB_PATH`
+   (naming a file with data) or any `DATABASE_*URL`. `EVA_ENV_FILE` tells each process which file to read.
+   `.env.example` remains the full list of settings; put each one in the file of the process that uses it.
    Dependencies (`requirements.txt`, minimums) include Streamlit, Anthropic, Google GenAI, Ollama, FastAPI,
    httpx/Uvicorn/Pydantic for the data API, psycopg for PostgreSQL, Authlib, Pillow, PDF/Word readers, and pytest.
    `.env.example` lists most settings but not all; the admin **Settings** tab and the configuration reference below cover every one.
 
 ## Run
+Mint the two service tokens once: `python -m eva_api.mint_token`, run twice. Put each raw token in `.env.app`
+(`EVA_API_TOKEN`, `EVA_API_ADMIN_TOKEN`) and each sha256 in `.env.api` (`EVA_API_CHAT_TOKEN_SHA256`,
+`EVA_API_ADMIN_TOKEN_SHA256`). Then start two terminals, API first:
 ```
-streamlit run app.py
+EVA_ENV_FILE=.env.api python -m uvicorn eva_api.app:create_app --factory --host 127.0.0.1 --port 8000 --workers 1
+EVA_ENV_FILE=.env.app streamlit run app.py
 ```
+PowerShell: `$env:EVA_ENV_FILE=".env.api"` before the first command, and `$env:EVA_ENV_FILE=".env.app"` before the
+second. Or use Docker Compose: `docker compose up -d --build` (docs/api/RUNBOOK.md section 1).
 Try: "My tracker on IKX-1234 stopped updating, call me on 6912345678 after 5pm" or the same in Greek.
 Eva replies in the customer's language.
 
@@ -394,7 +405,7 @@ and are deleted with the conversation after `RETENTION_DAYS`. Mention them in yo
 `ops.py` uses the standard library only and makes no model calls. Each command prints JSON and exits 1 on failure,
 so cron or a monitor can alert on it.
 ```
-python ops.py backup --dir backups        # backups/eva-YYYY-MM-DD.db, integrity-checked; older than BACKUP_RETENTION_DAYS deleted
+python ops.py backup --dir backups        # backups/eva-YYYY-MM-DD.db (UTC date), integrity-checked; older than BACKUP_RETENTION_DAYS deleted
 python ops.py restore-test --dir backups  # opens a copy of the newest backup: integrity_check + row counts
 python ops.py health                      # DB write, free disk (HEALTH_MIN_FREE_MB), last successful call per enabled
                                           #   provider from usage_log (HEALTH_STALE_HOURS)
@@ -420,7 +431,7 @@ conversation numbers in `erasure_log` since that date (Usage & audit page) and e
 ### Operations on PostgreSQL (`DATABASE_URL` set)
 The same three commands work on PostgreSQL; with `DATABASE_URL` empty nothing above changes.
 ```
-python ops.py backup --dir backups        # pg_dump -Fc as eva_backup -> backups/eva-YYYY-MM-DD.dump (+ .dump.counts.json)
+python ops.py backup --dir backups        # pg_dump -Fc as eva_backup -> backups/eva-YYYY-MM-DD.dump (UTC date; + .dump.counts.json)
 python ops.py restore-test --dir backups  # restore the newest dump into a throw-away database, amcheck, compare counts
 python ops.py health --dir backups        # adds schema version, connections, replicas, log flags, newest backup age
 ```
@@ -480,46 +491,36 @@ Recommendations only (not built, need approval): Litestream for a recovery point
 reverse proxy with WebSocket upgrade and long read timeouts in front of Streamlit; an FTS5 keyword-answer tier when
 no model is available.
 
-## Data API (`eva_api/` and `store/`, API prompts 2-6)
+## Data API (`eva_api/` and `store/`, API prompts 2-8)
 
-The optional FastAPI service owns database access when `DATA_ACCESS=api`. `store/` keeps the public `db.*` function
-signatures for the app and staff portal; routed calls go over HTTP to `eva_api/`, which calls `db.py`/`dbcore/`.
-The default remains `DATA_ACCESS=direct`. The API implements the chat, content, lesson, translation, settings and
-staff-portal routes; `health_report` is the only coverage-debt function, so the planned admin
-`GET /v1/ops/health` is not exposed yet. `list_tool_calls` remains internal.
+Since the cutover (API prompt 8) the data API is the **only** way to the database. `store/` keeps the public `db.*`
+function signatures for the app and the staff portal and sends every call over HTTP to `eva_api/`, which calls
+`db.py`/`dbcore/`. There is no direct mode (`DATA_ACCESS` is gone). A `db` function without a route cannot be called
+from the app. `health_report` is the only function without a route (coverage debt), so `GET /v1/ops/health` is not
+exposed: run `python ops.py health` on the API host instead. `list_tool_calls` remains internal.
 
-### Local two-process run
+The API runs the schema migrations, the first-run defaults (knowledge and screen texts) and the retention purge, at
+start-up and then daily, including cleanup of expired idempotency records. The operator tools that need the database
+(`ops.py`, `evals/`, `tools/`) run on the API host with the API's environment (decision D9).
 
-Create separate chat and admin service tokens with `python -m eva_api.mint_token` (run it twice). The raw token is
-shown once: place it in the app process secret store as `EVA_API_TOKEN` or `EVA_API_ADMIN_TOKEN`; configure its
-SHA-256 in the API's `EVA_API_CHAT_TOKEN_SHA256` setting (Admin > Settings) or, for the admin token, in
-`EVA_API_ADMIN_TOKEN_SHA256` in the API's environment (locked in the UI; restart the API after a change). Do not copy raw tokens
-into source, logs, shell history, or tickets. The API also needs the database connection (`DB_PATH` or
-`DATABASE_URL`) and its own locked `STAFF_*` configuration.
+### Tokens and the two environments
+Create separate chat and admin service tokens with `python -m eva_api.mint_token` (run it twice). Each raw token is
+shown once: place it in the app's secret store as `EVA_API_TOKEN` or `EVA_API_ADMIN_TOKEN`. Configure its SHA-256 in
+the API's `EVA_API_CHAT_TOKEN_SHA256` (environment, or Admin > Settings > Data API) or, for the admin token,
+`EVA_API_ADMIN_TOKEN_SHA256` in the API's environment (locked in the UI; restart the API after a change). Never copy
+raw tokens into source, logs, shell history or tickets. Rotation with two valid tokens at once: docs/api/RUNBOOK.md
+section 4.
 
-Start the API first:
-```bash
-# API process: keep the database variables and token hashes on this host.
-python -m uvicorn eva_api.app:create_app --factory --host 127.0.0.1 --port 8000 --workers 1
-```
+| | API (`.env.api`) | app (`.env.app`) |
+|---|---|---|
+| database | `DB_PATH` or `DATABASE_URL` (+ `DATABASE_MIGRATOR_URL`, `DATABASE_BACKUP_URL`, `DATABASE_ADMIN_URL`) | **none**: the app refuses to start (`boot_guard.py`, exit code 78; the message names the variable, never its value) |
+| tokens | `EVA_API_CHAT_TOKEN_SHA256`, `EVA_API_ADMIN_TOKEN_SHA256` (+ `_NEXT`) | `EVA_API_URL`, `EVA_API_TOKEN`, `EVA_API_ADMIN_TOKEN` |
+| provider keys | none | `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_TRANSLATE_API_KEY` |
+| both, identical | `STAFF_AUTH`, `STAFF_*` allowlists, `CONTENT_TWO_PERSON`, `REDACT_STORED` | same |
 
-In the app host's untracked `.env` or secret manager, set:
-```dotenv
-DATA_ACCESS=api
-EVA_API_URL=http://127.0.0.1:8000
-EVA_API_TOKEN=<chat-token>
-EVA_API_ADMIN_TOKEN=<admin-token>
-```
-Then start Streamlit:
-```bash
-streamlit run app.py
-```
-
-SQLite requires one API worker. PostgreSQL can use multiple workers within the pool/connection limits documented in
-[docs/api/DESIGN.md](docs/api/DESIGN.md#8-deployment-d8). In API mode the Streamlit process does not initialize the
-database, seed defaults or run retention purges; the API handles these at startup and runs them daily, including
-cleanup of expired idempotency records. Keep database credentials on the API host. `ops.py` backup, migration and
-restore commands run where the DB credentials and PostgreSQL client tools are available.
+`EVA_API_URL` must be `https://` unless the API is on loopback (`127.0.0.1` / `localhost`). SQLite requires one API
+worker. PostgreSQL can use several, within the pool and connection limits in
+[docs/api/DESIGN.md](docs/api/DESIGN.md#8-deployment-d8).
 
 ### Routes and security
 
@@ -540,14 +541,14 @@ restore commands run where the DB credentials and PostgreSQL client tools are av
 
 Health/readiness probes are `GET /healthz` and `GET /readyz`. `/docs` and `/redoc` are disabled. The live contract is
 [`docs/api/openapi.json`](docs/api/openapi.json), exported with
-`python -m eva_api.export_openapi > docs/api/openapi.json`; `docs/api/openapi.yaml` describes the design. Run
-`EVA_TEST_DATA_ACCESS=api pytest -q` to replay the contract through HTTP, or `bash tools/test_all.sh` for both database
-backends. The standard test runner includes conditional skips for backend-specific cases and the optional 1M-message
-rehearsal.
+`python -m eva_api.export_openapi > docs/api/openapi.json`; `docs/api/openapi.yaml` describes the design.
+Operations (fresh install, upgrade, switch to PostgreSQL, token rotation, backups, rollback, incidents):
+[docs/api/RUNBOOK.md](docs/api/RUNBOOK.md).
 
 ## Test
 ```
-pytest -q                       # Anthropic client is always mocked; each test gets its own SQLite file
+pytest -q                       # Anthropic client is always mocked; each test gets its own SQLite file and
+                                #   reaches it, like the app, through an in-process data API
                                 #   (includes the golden set's schema, balance and deterministic checks)
 python evals/run_evals.py       # free: validates evals/cases.jsonl and prints the estimated cost of a live run
 python evals/run_evals.py --yes # live, costs money: answers every case, EVAL_JUDGE_MODEL grades it
@@ -632,7 +633,7 @@ Defaults come from `config.py`. Most app settings can be initialized in `.env` a
 | Operations | `BACKUP_RETENTION_DAYS` (30), `HEALTH_MIN_FREE_MB` (500), `HEALTH_STALE_HOURS` (24), `BACKUP_MAX_AGE_HOURS` (36, PostgreSQL) |
 | PostgreSQL | `DATABASE_URL`, `DATABASE_MIGRATOR_URL`, `DATABASE_BACKUP_URL`, `DATABASE_ADMIN_URL` (secrets, 🔒), `ENVIRONMENT` (local; `production` requires TLS verify-full) 🔒, `PG_TOOLS_PREFIX`, `PG_TOOLS_HOST` 🔒, `DB_POOL_MAX` (10), `DB_STATEMENT_TIMEOUT_MS` (15000), `DB_LOCK_TIMEOUT_MS` (3000), `DB_SSLMODE`, `DB_SSLROOTCERT` 🔒 |
 | Staff | `STAFF_AUTH` (oidc) 🔒, `STAFF_ADMINS/EDITORS/VIEWERS/TRANSLATORS/TRANSLATION_ADMINS` 🔒, `STAFF_PASSWORD_HASHES` 🔒, `STAFF_IDLE_MINUTES` (30) |
-| Data API | `DATA_ACCESS` (direct) 🔒, `EVA_API_URL`, `EVA_API_TOKEN`, `EVA_API_ADMIN_TOKEN` 🔒; API token hashes, rate limits and client timeouts are managed in Admin > Settings when API mode is active |
+| Data API | `EVA_API_URL`, `EVA_API_TOKEN`, `EVA_API_ADMIN_TOKEN` 🔒 (app); `EVA_API_ADMIN_TOKEN_SHA256[_NEXT]` 🔒 (API environment); chat token hashes, rate limits and client timeouts in Admin > Settings > Data API. `EVA_ENV_FILE` (environment only) picks each process's env file |
 | Translations | `GOOGLE_TRANSLATE_API_KEY` (environment-only secret; empty hides the Pre-translate button) |
 | Evals | `EVAL_JUDGE_MODEL` (claude-opus-5-5; must differ from `MODEL` and `FAST_MODEL`), `EVAL_DB_PATH` (data/evals.db), `EVAL_MAX_REPLY_CHARS` (1500), all 🔒 |
 
@@ -641,53 +642,30 @@ for the widget, light theme with the brand red and Poppins font. Staff OIDC secr
 `.streamlit/secrets.toml`.
 
 ## Deploy to Streamlit Community Cloud
-1. Push the repo to GitHub (`.env` and `data/` are git-ignored).
-2. At share.streamlit.io create an app from the repo with `app.py` as the entry point.
-3. In the app's Settings > Secrets, add `ANTHROPIC_API_KEY = "sk-ant-..."` and any other settings
-   from `.env.example`. Streamlit exposes top-level secrets as environment variables.
-4. Community Cloud's disk is ephemeral: `data/eva.db` is lost when the app restarts or redeploys.
-   For lasting history, point `DB_PATH` at persistent storage on a host that has it.
+Community Cloud runs only the app. The data API must run on a host of yours with a persistent disk (or PostgreSQL),
+reachable over **https** (the app refuses plain HTTP beyond loopback).
+1. Push the repo to GitHub (`.env*` files and `data/` are git-ignored).
+2. Run the API on your host (docs/DEPLOY_GCP.md, part B, or docs/api/RUNBOOK.md), behind HTTPS.
+3. At share.streamlit.io create an app from the repo with `app.py` as the entry point.
+4. In the app's Settings > Secrets add `EVA_API_URL = "https://..."`, `EVA_API_TOKEN`, `EVA_API_ADMIN_TOKEN`,
+   `ANTHROPIC_API_KEY` and the app settings from `.env.app.example`. **No** `DB_PATH` or `DATABASE_*URL`: the app
+   refuses to start with them.
 
-## Deploy with Docker (Google Cloud)
-Run Eva as **one** container on a Compute Engine VM with a persistent disk. SQLite (`data/eva.db`), the provider
-breakers and the model-call limit live in one process, so do not scale it out, and do not use Cloud Run: its disk
-is wiped on every restart, and network file systems (Cloud Storage FUSE, Filestore) are not safe for SQLite in WAL
-mode. The image holds no secrets and no database (`.dockerignore`); both are mounted at run time.
+## Deploy on Google Cloud
+Step by step: **[docs/DEPLOY_GCP.md](docs/DEPLOY_GCP.md)**. It covers two layouts:
+- **A. Cloud Run + Cloud SQL** (recommended): one Cloud Run service with two containers from the one image, the
+  Streamlit app (public, port 8501) and the data API as a sidecar on `127.0.0.1:8000` (never exposed), PostgreSQL 16
+  on Cloud SQL over private IP with TLS verify-full, secrets in Secret Manager. Template: `deploy/cloudrun-service.yaml`.
+- **B. One VM + `docker-compose.yml`** (cheaper): api + app + postgres on one Compute Engine VM, Caddy for HTTPS.
 
-1. Build and push the image to Artifact Registry (replace `PROJECT_ID` and the region):
-   ```bash
-   gcloud artifacts repositories create eva --repository-format=docker --location=europe-west1
-   gcloud auth configure-docker europe-west1-docker.pkg.dev
-   docker build -t europe-west1-docker.pkg.dev/PROJECT_ID/eva/eva:1 .
-   docker push europe-west1-docker.pkg.dev/PROJECT_ID/eva/eva:1
-   ```
-   Or let Cloud Build do it: a trigger on this repo with configuration `cloudbuild.yaml` builds the image and
-   pushes it as `:COMMIT_SHA` and `:latest` (set `_REGION` / `_REPOSITORY` on the trigger if yours differ).
-   If the build machine's antivirus or proxy re-signs HTTPS (for example Avast's HTTPS scanning), `pip` fails with
-   `CERTIFICATE_VERIFY_FAILED`. Export that product's root certificate as a PEM file and pass it as a build
-   secret: `docker build --secret id=extra_ca,src=root.pem -t ... .` It is trusted only while packages install and
-   is never stored in the image. Running such a build on the same machine also needs it at run time:
-   `-v /path/root.pem:/certs/extra.pem:ro -e SSL_CERT_FILE=/certs/extra.pem`.
-2. Create a VM (an e2-small is enough to start) with a persistent disk, Docker installed, and a service account
-   that can read the registry. Put `.env` and `.streamlit/secrets.toml` (staff sign-in) under `/srv/eva`:
-   ```bash
-   docker run -d --restart=always --name eva -p 127.0.0.1:8501:8501 \
-     --env-file /srv/eva/.env \
-     -v /srv/eva/data:/app/data \
-     -v /srv/eva/secrets.toml:/app/.streamlit/secrets.toml:ro \
-     europe-west1-docker.pkg.dev/PROJECT_ID/eva/eva:1
-   ```
-   The container runs as uid 10001: `sudo chown -R 10001 /srv/eva/data` once before the first start.
-3. Serve it over HTTPS. Staff sign-in and the device cookie (`__Host-eva_device`) need it. The simplest is Caddy on
-   the same VM, which fetches the certificate itself; its whole config is
-   `eva.example.com { reverse_proxy localhost:8501 }`. A Google Cloud HTTPS load balancer also works.
-   Then set `TRUSTED_PROXY_HOPS=1` in `.env` and add `https://eva.example.com/oauth2callback` as the
-   redirect URI at your OIDC provider.
-4. Backups and health checks: run the `ops.py` commands from "Operations" inside the container, for example
-   `docker exec eva python ops.py backup --dir data/backups`, and copy each backup off the VM (for example to a
-   Cloud Storage bucket).
-5. To update: build and push a new tag, then `docker pull` it, `docker rm -f eva` and run step 2 again with the
-   new tag. Migrations run on the next start; take a backup first.
+Either way the image is built by `cloudbuild.yaml` (which also proves the app refuses database settings), the app
+container never gets `DB_PATH` / `DATABASE_*URL`, and backups and `ops.py` run on the API side. Do not run the api on
+Cloud Run with SQLite: its disk is wiped on every restart. Procedures (upgrade, PostgreSQL switch, token rotation,
+rollback, incidents): [docs/api/RUNBOOK.md](docs/api/RUNBOOK.md).
+
+If the build machine's antivirus or proxy re-signs HTTPS (for example Avast's HTTPS scanning), `pip` fails with
+`CERTIFICATE_VERIFY_FAILED`: export that product's root certificate as a PEM file and pass it as a build secret,
+`docker build --secret id=extra_ca,src=root.pem -t ... .` (trusted only while packages install, never stored in the image).
 
 ## Before go-live
 - **Content verification pass** (decided 2026-12-06): Admin > Content > **Never verified** lists every published

@@ -126,6 +126,17 @@ def published_snapshot(now=None):
     return body["publication_id"], codec.field(body, "items", list)
 
 
+def product_snapshot(product, now=None):
+    # None and db.PRODUCT_UNSURE mean the same (shared items only); the route reads a missing product as "every product"
+    body = client.get().request("GET", "/v1/content/snapshot", params={"product": product or "unsure", **_now(now)})
+    return body["publication_id"], codec.field(body, "items", list)
+
+
+def starter_questions(product, language, now=None):
+    params = {"language": language, **({"product": product} if product is not None else {}), **_now(now)}
+    return codec.field(client.get().request("GET", "/v1/starter-questions", params=params), "items", list)
+
+
 def content_by_revision_ids(ids):
     ids = list(ids)
     return codec.field(client.get().request("GET", "/v1/content/revisions", params={"ids": ",".join(str(i) for i in ids)}),

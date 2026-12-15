@@ -12,6 +12,7 @@
     "id": 1,
     "linked_case_id": "42",
     "owner": "author@example.com",
+    "product": null,
     "promoted_revision_id": null,
     "retired_at": null,
     "retired_by": null,

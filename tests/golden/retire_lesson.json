@@ -16,6 +16,7 @@
     "id": 2,
     "linked_case_id": "case-7",
     "owner": "author@example.com",
+    "product": null,
     "promoted_revision_id": null,
     "retired_at": "<now:ts>",
     "retired_by": "boss@example.com",

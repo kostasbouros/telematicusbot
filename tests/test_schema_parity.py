@@ -57,7 +57,7 @@ def _sqlite_default(value):
     if value is None:
         return None
     text = value.strip()
-    if "now" in text.lower():
+    if re.search(r"\b(?:datetime|strftime)\s*\(.*'now'", text, re.IGNORECASE | re.DOTALL):  # not 'knowledge'
         return "now:ms" if "%f" in text else "now:s"
     return text.strip("()")
 
@@ -264,12 +264,13 @@ def unused_rules(differences):
 
 @pytest.mark.no_eva_db
 def test_sqlite_model_matches_inventory(sqlite_ref):
-    """docs/postgres/INVENTORY.md section 2: 28 tables, 25 triggers, 17 named indexes and 10 automatic ones, plus migration 30's api_idempotency (API prompt 4): 29, 18, 11."""
+    """docs/postgres/INVENTORY.md section 2: 28 tables, 25 triggers, 17 named indexes and 10 automatic ones, plus migration 30's api_idempotency (API prompt 4): 29, 18, 11; plus migration 31 (product MVP): trigger
+    lessons_product_locked and index idx_conversations_continued_from: 29 tables, 26 triggers, 19 named indexes."""
     model = sqlite_model(sqlite_ref)
     tables = {t for t in model["tables"] if not t.startswith("sqlite_")}
     assert len(tables) == 29
-    assert len(model["triggers"]) == 25
-    assert sum(len(t["indexes"]) for t in model["tables"].values()) == 18
+    assert len(model["triggers"]) == 26
+    assert sum(len(t["indexes"]) for t in model["tables"].values()) == 19
     conn = sqlite3.connect(sqlite_ref)
     try:
         auto = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND sql IS NULL").fetchone()[0]

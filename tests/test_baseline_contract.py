@@ -118,7 +118,9 @@ def c_schema_version(w, tmp):  # PostgreSQL prompt 4: the same logical version o
 def c_create_conversation(w, tmp):
     cid = db.create_conversation("Νέα", lesson_ids=[w["l_active"]], content_revision_ids=[5, 1], language="en",
                                  resume_hash="rh-new")
-    return {"id": cid, "row": db.get_conversation(cid), "default": db.get_conversation(db.create_conversation())}
+    moved = db.create_conversation("Moved", product="product-b", continued_from=cid)
+    return {"id": cid, "row": db.get_conversation(cid), "default": db.get_conversation(db.create_conversation()),
+            "moved": db.get_conversation(moved)}
 
 
 @case
@@ -482,7 +484,9 @@ def c_list_categories(w, tmp):
 def c_create_category(w, tmp):
     return {"new": db.create_category("Νέα κατηγορία"), "positioned": db.create_category("At 0", position=0),
             "duplicate_case": attempt(db.create_category, "faq ✓"), "duplicate": attempt(db.create_category, "Prices"),
-            "greek_case": attempt(db.create_category, "ΏΡΕΣ ΛΕΙΤΟΥΡΓΊΑΣ"), "list": db.list_categories()}
+            "greek_case": attempt(db.create_category, "ΏΡΕΣ ΛΕΙΤΟΥΡΓΊΑΣ"),
+            "starters": db.create_category("Starter questions", purpose="starters"),
+            "bad_purpose": attempt(db.create_category, "Odd", purpose="other"), "list": db.list_categories()}
 
 
 @case
@@ -511,7 +515,10 @@ def c_update_item(w, tmp):
     db.update_item(w["item_draft"], title="Renamed", position=0, active=False, language="en", tags=["α", "b"])
     db.update_item(w["item_battery"], category_id=1)
     return {"faq": db.list_items(w["cat_faq"]), "first": db.list_items(1),
-            "bad_language": attempt(db.update_item, w["item_draft"], language="fr")}
+            "bad_language": attempt(db.update_item, w["item_draft"], language="fr"),
+            "product": (db.update_item(w["item_battery"], product="product-a"), db.list_items(1))[1],
+            "shared_again": (db.update_item(w["item_battery"], product=""), db.list_items(1))[1],
+            "bad_product": attempt(db.update_item, w["item_battery"], product="Product A")}
 
 
 @case
@@ -558,6 +565,45 @@ def c_publish(w, tmp):
 def c_published_snapshot(w, tmp):
     return {"now_2050": db.published_snapshot(now="2050-01-01 00:00:00"),
             "after_expiry": db.published_snapshot(now="2095-01-01 00:00:00"), "default_now": db.published_snapshot()}
+
+
+def _product_world(w):
+    """Battery for product-a, a published product-b item, and starter questions for product-a, shared and product-b."""
+    def approved(category, title, body, product, language="both"):  # the staff workflow: works over the API too
+        item = db.create_item(category, title, body, actor=synth.EDITOR)
+        db.update_item(item, product=product, language=language)
+        revision = db.list_revisions(item)[0]["id"]
+        db.move_revision(revision, "submit")
+        db.approve_revision(revision, synth.REVIEWER)
+
+    db.update_item(w["item_battery"], product="product-a")
+    approved(w["cat_faq"], "B only", "Only product-b has this.", "product-b")
+    starters = db.create_category("Starter questions", purpose="starters")
+    for title, product, language in (("Shared", None, "both"), ("A in Greek", "product-a", "el"),
+                                     ("A in English", "product-a", "en"), ("B", "product-b", "both")):
+        approved(starters, title, f"{title}?", product, language)
+    db.publish(synth.REVIEWER, "products")
+
+
+@case
+def c_product_snapshot(w, tmp):
+    _product_world(w)
+    now = "2050-01-01 00:00:00"
+    return {"a": db.product_snapshot("product-a", now=now), "b": db.product_snapshot("product-b", now=now),
+            "unsure": db.product_snapshot(db.PRODUCT_UNSURE, now=now), "none": db.product_snapshot(None, now=now),
+            "unknown": db.product_snapshot("nope", now=now), "all": db.published_snapshot(now=now)}
+
+
+@case
+def c_starter_questions(w, tmp):
+    _product_world(w)
+    now = "2050-01-01 00:00:00"
+    return {"a_el": db.starter_questions("product-a", "el", now=now),
+            "a_en": db.starter_questions("product-a", "en", now=now),
+            "a_de": db.starter_questions("product-a", "de", now=now),
+            "b_el": db.starter_questions("product-b", "el", now=now),
+            "unsure": db.starter_questions(db.PRODUCT_UNSURE, "en", now=now),
+            "default_now": db.starter_questions("product-a", "el")}
 
 
 @case

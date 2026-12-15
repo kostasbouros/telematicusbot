@@ -10,8 +10,8 @@ def list_categories(include_archived=True):
     return codec.field(body, "items", list)
 
 
-def create_category(name, position=None):
-    body = {"name": name, "position": position}
+def create_category(name, position=None, purpose="knowledge"):
+    body = {"name": name, "position": position, "purpose": purpose}
     result = client.get().request("POST", "/v1/content/categories", body=body, key=uuid.uuid4().hex, admin=True)
     return codec.field(result, "category_id", int)
 
@@ -37,10 +37,11 @@ def create_item(category_id, title, body, position=None, actor=None, flags=None,
     return codec.field(result, "item_id", int)
 
 
-def update_item(item_id, title=None, position=None, active=None, category_id=None, language=None, tags=None):
+def update_item(item_id, title=None, position=None, active=None, category_id=None, language=None, tags=None,
+                product=None):
     client.get().request("PATCH", f"/v1/content/items/{item_id}",
                          body={"title": title, "position": position, "active": active, "category_id": category_id,
-                               "language": language, "tags": tags}, admin=True)
+                               "language": language, "tags": tags, "product": product}, admin=True)
 
 
 def add_revision(item_id, body, actor=None, flags=None):

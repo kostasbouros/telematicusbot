@@ -28,6 +28,7 @@ ROUTED = {name: getattr(settings, name) for name in ("settings_version", "settin
         "list_conversations", "resumable_conversation", "device_conversations", "remember_device", "forget_device",
         "conversation_spend", "last_staff_message_id", "takeover_holder", "record_tool_call", "save_rating", "save_feedback",
         "record_usage", "spend_between", "take_token", "record_budget_alert", "current_content", "published_snapshot",
+        "product_snapshot", "starter_questions",
         "content_by_revision_ids", "active_lessons", "lessons_by_ids")} | {
     name: getattr(uidata, name) for name in ("ui_languages", "ui_text")} | {
     name: getattr(content, name) for name in (

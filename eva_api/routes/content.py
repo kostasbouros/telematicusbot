@@ -16,6 +16,7 @@ router = APIRouter()
 CHAT = access(("chat",))
 ERRORS = problems_for(401, 403, 422, 429, 503, 500)
 Now = Annotated[str | None, Query(max_length=40, description="db's own `now` argument ('YYYY-MM-DD HH:MM:SS'); for tests and replays")]
+Product = Annotated[str | None, Query(pattern=r"^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$", description='A product id, or "unsure" (shared content only)')]
 
 
 def _route(path, functions, name, summary, cached=True):
@@ -29,10 +30,21 @@ def current_content(request: Request, now: Now = None, _=Depends(CHAT)):
     return etag.respond(request, {"items": dbcall.call(db.current_content, now)})
 
 
-@_route("/v1/content/snapshot", ["published_snapshot"], "get_content_snapshot", "(publication id, content) a new chat freezes (never cached: no ETag)", cached=False)
-def published_snapshot(now: Now = None, _=Depends(CHAT)):
-    publication_id, items = dbcall.call(db.published_snapshot, now)
+@_route("/v1/content/snapshot", ["published_snapshot", "product_snapshot"], "get_content_snapshot",
+        "(publication id, content) a new chat freezes (never cached: no ETag); with `product`, that product's", cached=False)
+def published_snapshot(now: Now = None, product: Product = None, _=Depends(CHAT)):
+    if product is None:
+        publication_id, items = dbcall.call(db.published_snapshot, now)
+    else:
+        publication_id, items = dbcall.call(db.product_snapshot, product, now)
     return JSONResponse({"publication_id": publication_id, "items": items})
+
+
+@_route("/v1/starter-questions", ["starter_questions"], "get_starter_questions",
+        "A product's starter questions in one language (without `product`: the shared ones)")
+def starter_questions(request: Request, language: Annotated[str, Query(min_length=1, max_length=16)],
+                      product: Product = None, now: Now = None, _=Depends(CHAT)):
+    return etag.respond(request, {"items": dbcall.call(db.starter_questions, product, language, now)})
 
 
 @_route("/v1/content/revisions", ["content_by_revision_ids"], "get_content_revisions", "The content frozen into a chat, in the given order")

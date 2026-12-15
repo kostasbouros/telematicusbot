@@ -12,8 +12,27 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# postgresql-client: pg_dump and pg_restore for `python ops.py backup` and `restore-test` in the api role (DATABASE_URL).
-RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client \
+# pg_dump and pg_restore for `python ops.py backup` and `restore-test` in the api role (DATABASE_URL). Their major
+# version must match the server (docker-compose.yml postgres:16): pg_restore 17 sends `SET transaction_timeout`, which
+# a 16 server rejects, and pg_restore 16 cannot read a pg_dump 17 file. Debian's own postgresql-client is 17, so the
+# client comes from the PostgreSQL apt repository. tests/test_image_versions.py keeps the two numbers equal.
+# extra_ca (optional, see pip below) is used for the downloads of this step only and never stored in the image.
+ARG PG_MAJOR=16
+RUN --mount=type=secret,id=extra_ca,required=false \
+    apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && CA=/etc/ssl/certs/ca-certificates.crt \
+    && if [ -s /run/secrets/extra_ca ]; then cat "$CA" /run/secrets/extra_ca > /tmp/ca.pem && CA=/tmp/ca.pem; fi \
+    && install -d /usr/share/postgresql-common/pgdg \
+    && curl -fsSL --cacert "$CA" -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+        https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+    && . /etc/os-release \
+    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get -o Acquire::https::CAInfo="$CA" update \
+    && apt-get -o Acquire::https::CAInfo="$CA" install -y --no-install-recommends postgresql-client-${PG_MAJOR} \
+    && rm -f /tmp/ca.pem \
+    && apt-get purge -y --auto-remove curl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

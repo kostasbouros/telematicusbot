@@ -86,11 +86,28 @@ def test_other_processes_pick_up_a_change_on_their_next_run():
     assert aps.refresh() is False  # nothing new: no reload
 
 
-def test_provider_keys_are_environment_only():
-    for name in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_TRANSLATE_API_KEY"):
-        assert aps.SETTINGS[name].lock
-        with pytest.raises(ValueError, match="Locked|Read once"):
-            aps.save(name, KEY, "boss@example.com", "rotated", is_admin=True)
+def test_provider_keys_are_managed_in_the_portal_and_reach_the_app(monkeypatch):
+    """Decided 2026-12-15 (reverses D10): provider keys and the SMTP password are editable in Admin > Settings, the
+    portal wins over .env, resetting goes back to .env, and the app process (which calls the providers) receives them
+    while history and display stay masked."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-from-env-" + "e" * 20)
+    portal_key = "sk-ant-from-portal-" + "p" * 20 + "cd34"
+    keys = {"ANTHROPIC_API_KEY": portal_key, "GEMINI_API_KEY": KEY, "GOOGLE_TRANSLATE_API_KEY": KEY,
+            "SMTP_PASSWORD": KEY}
+    cleared = []
+    monkeypatch.setattr(aps, "_clear_clients", lambda: cleared.append(True))
+    for name, value in keys.items():
+        assert not aps.SETTINGS[name].lock and name in aps.RUNTIME_SECRETS
+        with pytest.raises(PermissionError):
+            aps.save(name, value, "ed@example.com", "rotated", is_admin=False)
+        assert aps.save(name, value, "boss@example.com", "rotated", is_admin=True)
+    assert os.environ["ANTHROPIC_API_KEY"] == portal_key and cleared  # model clients rebuilt with the new key
+    assert config.GOOGLE_TRANSLATE_API_KEY == KEY and config.SMTP_PASSWORD == KEY
+    assert aps.display("ANTHROPIC_API_KEY", portal_key) == "set, ends …cd34"
+    history = repr(db.settings_history())
+    assert portal_key not in history and KEY not in history
+    assert aps.reset("ANTHROPIC_API_KEY", "boss@example.com", "back to .env", is_admin=True)
+    assert os.environ["ANTHROPIC_API_KEY"] == "sk-ant-from-env-" + "e" * 20
 
 
 def test_admin_token_hashes_are_environment_only_and_a_stored_row_is_ignored(monkeypatch):

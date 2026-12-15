@@ -462,7 +462,7 @@ def test_settings_version_matches_db_and_supports_etag(api):
     assert changed.status_code == 200 and changed.json()["version"] == db.settings_version() > first.json()["version"]
 
 
-def test_settings_put_is_admin_only_and_locked_provider_keys_stay_locked(api):
+def test_settings_put_is_admin_only_and_locked_settings_stay_locked(api):
     editor_headers = _auth(ADMIN, actor=EDITOR)
     admin_headers = _auth(ADMIN, actor=BOSS)
     editable = {"value": "7", "old_display": "5", "new_display": "7", "reason": "test"}
@@ -470,12 +470,24 @@ def test_settings_put_is_admin_only_and_locked_provider_keys_stay_locked(api):
              "forbidden_role", 403)
     _problem(api.put("/v1/settings/MAX_TOOL_ROUNDS", headers=_auth(ADMIN), json=editable),
              "actor_required", 403)
-    locked = {**editable, "value": "synthetic-secret"}
-    _problem(api.put("/v1/settings/ANTHROPIC_API_KEY", headers=admin_headers, json=locked),
+    # Provider keys became portal-managed (2026-12-15); a locked safeguard still refuses an admin.
+    locked = {**editable, "value": "false"}
+    _problem(api.put("/v1/settings/REDACT_STORED", headers=admin_headers, json=locked),
              "setting_locked", 403)
-    assert "ANTHROPIC_API_KEY" not in db.settings_overrides()
+    assert "REDACT_STORED" not in db.settings_overrides()
     assert api.put("/v1/settings/MAX_TOOL_ROUNDS", headers=admin_headers, json=editable).status_code == 204
     assert db.settings_history()[0]["actor"] == BOSS
+
+
+def test_chat_token_gets_runtime_secrets_but_not_token_hashes(api):
+    """Provider keys and the SMTP password reach the chat process (it calls the providers, decided 2026-12-15); other
+    secrets, such as the API's token hashes, never do."""
+    key = "sk-ant-synthetic-" + "k" * 24
+    db.set_setting("ANTHROPIC_API_KEY", key, "", "set", BOSS, "test")
+    db.set_setting("EVA_API_CHAT_TOKEN_SHA256", "h" * 64, "", "set", BOSS, "test")
+    body = api.get("/v1/settings/overrides", headers=_auth(CHAT)).json()
+    assert body["overrides"]["ANTHROPIC_API_KEY"] == key
+    assert "EVA_API_CHAT_TOKEN_SHA256" not in body["overrides"] and body["secret_set"] == []
 
 
 def test_read_heavy_settings_content_lessons_and_translation_routes_support_304(api):

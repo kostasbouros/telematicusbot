@@ -5,7 +5,7 @@ For the people who install, upgrade and run Eva. Since API prompt 8 (cutover, 20
 | process | what it is | holds | never holds |
 |---|---|---|---|
 | **api** (`eva_api`, uvicorn, port 8000) | the only door to the database | `DB_PATH` (SQLite) or `DATABASE_URL` + `DATABASE_MIGRATOR_URL` / `DATABASE_BACKUP_URL` / `DATABASE_ADMIN_URL` (PostgreSQL), the SHA-256 hashes of the service tokens, `STAFF_*` allowlists | model provider keys, raw tokens |
-| **app** (Streamlit, port 8501) | customer chat + staff portal | `EVA_API_URL`, `EVA_API_TOKEN` (chat), `EVA_API_ADMIN_TOKEN` (portal), provider keys, the same `STAFF_*` values | **any** database variable: it refuses to start with `DB_PATH` (naming a file with data) or any `DATABASE_*URL` set (`boot_guard.py`); the message names the variable, never its value |
+| **app** (Streamlit, port 8501) | customer chat + staff portal | `EVA_API_URL`, `EVA_API_TOKEN` (chat), `EVA_API_ADMIN_TOKEN` (portal), provider keys (or set them in Admin > Settings: the portal value wins and reaches this process within seconds), the same `STAFF_*` values | **any** database variable: it refuses to start with `DB_PATH` (naming a file with data) or any `DATABASE_*URL` set (`boot_guard.py`); the message names the variable, never its value |
 
 There is no direct mode any more: `DATA_ACCESS` is gone, and `store/` only talks HTTP. The API runs the schema
 migrations, the first-run defaults (knowledge, screen texts) and the retention purge (at start-up, then daily).
@@ -106,6 +106,11 @@ The chat token hash may also be set in Admin > Settings > Data API. The admin to
 only, because that token can act as any staff email. A leaked token: run steps 1 to 4 at once. Requests with the old
 token then get 401.
 
+**Provider keys and the SMTP password** (decided 2026-12-15): an admin pastes a new key in Admin > Settings
+(Providers, Translations, Notifications). It applies within seconds, no restart; **Reset** goes back to `.env.app`.
+These values sit in plain text in the database and in every backup: after a backup or database leak, revoke and
+replace every key that was set in the portal, at the provider first.
+
 ## 5. Backups, restore test, health (on the API host)
 `ops.py` reads the database directly (decision D9). It therefore runs where the database settings are: on the api,
 never on the app.
@@ -138,7 +143,8 @@ never on the app.
 | 401 in the api log for every call | token and hash do not match (rotation half done) | section 4; compare hashes with `python -c "import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())" <token>` on the app host, never in a shared terminal |
 | 429 from the api | the API's own rate limit (per token and route class) | Admin > Settings > Data API (`EVA_API_RATE_*`); look for a loop in the app first |
 | Staff role looks wrong (viewer sees placeholders) | `STAFF_*` differ between `.env.app` and `.env.api` | make both identical, then restart both |
-| Suspected data leak / compromised app host | the app host holds both tokens | rotate both tokens now (section 4); the app host holds no database credentials, so the database itself does not need new passwords unless the API host was also exposed |
+| No handoff email arrives | settings incomplete, or the mail server refuses | Admin > Settings > Notifications: `HANDOFF_NOTIFY_EMAILS`, `SMTP_HOST`, `SMTP_FROM` all set? `docker compose logs app \| grep handoff_mail` shows the error class only (e.g. `SMTPAuthenticationError`: wrong account or password; `TimeoutError`: host or port). Tickets are still created and listed in the Inbox |
+| Suspected data leak / compromised app host | the app host holds both tokens | rotate both tokens now (section 4) and every provider key and the SMTP password (they reach the app host); the app host holds no database credentials, so the database itself does not need new passwords unless the API host was also exposed |
 
 ## 8. Rehearsal log
 

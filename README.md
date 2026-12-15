@@ -8,7 +8,7 @@ and staff portal), which reaches its data only through the API and refuses to st
 
 ## Setup
 1. Get API access in the Claude Console: `ant auth login` (browser sign-in), or create an API key and
-   put it in `.env` as `ANTHROPIC_API_KEY`. Provider keys are environment-only; the Settings page shows them as locked.
+   put it in `.env.app` as `ANTHROPIC_API_KEY`, or paste it later in Admin > Settings > Providers (the portal value wins).
    A Claude subscription does not pay for the app's API calls.
 2. Create the environment:
    ```
@@ -279,7 +279,7 @@ seeded as approved). A key added to `i18n.TEXT["en"]` registers itself on the ne
 - **New language:** add its code (`de`), its own name (`Deutsch`) and its English name (`German`). It starts off.
   Switching it on adds it to the customer's language picker, and **Eva replies in it** ("Always reply in German
   only…"). First add the language's words to the *Safety keywords* content item: no evals cover it.
-- **Pre-translate (Google Cloud Translation):** set the environment-only `GOOGLE_TRANSLATE_API_KEY` to a
+- **Pre-translate (Google Cloud Translation):** set `GOOGLE_TRANSLATE_API_KEY` (in `.env.app` or Admin > Settings > Translations) to a
   key from a Google Cloud project with the Cloud Translation API enabled (Basic/v2; the first 500,000 characters a
   month are free). Without a key the button is hidden. A translation admin can machine-translate the missing or
   outdated lines in the current filter. The results are saved as *under review*, never approved, and lines that lost a
@@ -310,9 +310,10 @@ Locked (shown with a lock and the reason, never changeable here): `STAFF_ADMINS`
 `REDACT_STORED`, `REPEAT_CONTACT_USE_IP` (safeguards), and `DB_PATH`, `MAX_CONCURRENT_MODEL_CALLS`, `EVAL_*`
 (read once at startup).
 
-Provider API keys (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_TRANSLATE_API_KEY`) are environment-only and
-locked in Settings; change them in the process environment and restart that process. Database-managed settings
-and their history remain in the database; never paste provider keys into the Settings page.
+Provider API keys (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_TRANSLATE_API_KEY`) and `SMTP_PASSWORD` can be set
+in `.env.app` or by an admin in Admin > Settings (decided 2026-12-15): a key saved in Admin > Settings wins; Reset goes back to `.env`; stored in plain text in the database (anyone
+with database or backup access can read them), shown only masked and never written to the settings history. A change
+applies within seconds, without a restart.
 
 The Content tab has inner tabs: Content, Categories, Expiry queue, Unverified and Never verified.
 
@@ -589,7 +590,9 @@ More docs: `USER_GUIDE.md` (staff and operator walkthrough), `docs/BEST_PRACTICE
 | `logs.py` | Stdlib JSON logging. Only ids, enums and numbers go in the log lines; never customer or model text. |
 | `kpi.py`, `pages/review.py` | Weekly review sample, review findings and the KPI dashboard (V2). |
 | `evals/` | Golden set (`cases.jsonl`), the live and free runners, the judge scorer, the lesson A/B test and calibration. |
-| `static/eva-widget.js` | Website chat widget: launcher button, greeting bubble, chat panel (Eva in an iframe, `?widget=1`). One `<script>` line embeds it; `static/demo.html` shows it. Needs `server.enableStaticServing` (in `.streamlit/config.toml`). |
+| `products.py` | Product list rules: ids, validation, screen-text key names. `PRODUCTS` empty = feature off. |
+| `handoff_mail.py` | Handoff email to staff when a ticket is created (stdlib `smtplib`, background thread, TLS unless localhost); called only by `escalation.create_handoff`. |
+| `static/eva-widget.js` | Website chat widget: launcher button, greeting bubble, chat panel (Eva in an iframe, `?widget=1`; `data-product` starts it on one product). One `<script>` line embeds it; `static/demo.html` shows it. Needs `server.enableStaticServing` (in `.streamlit/config.toml`). |
 | `i18n.py` | Customer-screen text: `texts(lang)` (approved translations, else English per line), the enabled languages, and the translation actions with their rights checks. `TEXT` is only the first-run defaults. |
 | `pages/translations.py`, `machine_translate.py` | Translations page (statuses, filters, languages) and the Google Cloud Translation client for Pre-translate. |
 | `staff.py` | Staff sign-in (OIDC, or username + per-person hashed password; allowlist roles, idle timeout, sign-out), staff-page CSS and the links between the staff pages. |
@@ -619,13 +622,14 @@ Defaults come from `config.py`. Most app settings can be initialized in `.env` a
 | Group | Settings (default) |
 |---|---|
 | Models | `MODEL` (claude-sonnet-5-5), `FAST_MODEL` (claude-haiku-5-5), `MAX_TOKENS` (2048), `MAX_TOKENS_TIER1/2` (1024/2048), `EFFORT` (empty), `EFFORT_TIER1/2` (low/medium), `SCREEN_INPUTS` (true), `EXPECTED_OUTPUT_TOKENS` (500) |
-| Keys | `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` (environment-only secrets; locked in Settings) |
+| Keys | `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` (secrets; `.env.app` or Admin > Settings, portal wins) |
 | Gemini | `GEMINI_PAID_TIER_CONFIRMED` (false), `GEMINI_MODEL`, `GEMINI_PRICE_IN/OUT` (0.30/2.50), `GEMINI_TIER` (2), optional `GEMINI_LONG_ABOVE`, `GEMINI_PRICE_IN_LONG`, `GEMINI_PRICE_OUT_LONG` (all three or none) |
 | Ollama | `OLLAMA_HOST` (off), `OLLAMA_MODEL` (qwen3:8b), `OLLAMA_NUM_CTX` (32768), `OLLAMA_TIER` (1) |
 | Conversation | `MAX_TOOL_ROUNDS` (5), `LOOP_GUARD_REPEATS` (1), `MAX_HISTORY` (100), `MAX_INPUT_CHARS` (2000), `COMPETITORS` (empty), `MAX_TICKETS_PER_CONVERSATION` (3), `IMAGE_UPLOADS` (false), `IMAGE_TYPES` (png,jpeg), `IMAGE_MAX_BYTES` (2000000) |
 | Budgets | `DAILY_BUDGET_USD`, `MONTHLY_BUDGET_USD` (off), `BUDGET_ALERT_RATIO` (0.8), `CONVERSATION_SOFT_CAP_USD` (0.25), `CONVERSATION_HARD_CAP_USD` (1.00), `SCORING_MONTHLY_BUDGET_USD` (20, judge scoring; 0 = off) |
 | Rate limits | `RATE_SESSION_BURST/PER_MIN` (10/10), `RATE_IP_BURST/PER_MIN` (30/30), `TRUSTED_PROXY_HOPS` (0) |
 | Reliability | `TURN_DEADLINE_S` (25), `MAX_ATTEMPTS_PER_MODEL` (3), `BACKOFF_BASE_S/CAP_S` (0.5/4), `BREAKER_FAILURES/WINDOW_S/COOLDOWN_S` (5/60/45), `PROVIDER_DISABLE_S` (3600), `SPEND_CAP_CODES` (empty), `MAX_CONCURRENT_MODEL_CALLS` (6) 🔒 |
+| Products | `PRODUCTS` (product-a,product-b; empty = no picker, all content for every chat) |
 | Content | `CONTENT_EXPIRY_WARN_DAYS` (14), `CONTENT_REVIEW_DAYS` (180), `KNOWLEDGE_WARN_TOKENS` (60000), `CONTENT_TWO_PERSON` (false) 🔒 |
 | Lessons | `LESSON_MAX_ACTIVE` (5), `LESSON_MAX_TOKENS` (400), `LESSON_REVIEW_DAYS` (90), `LESSON_MAX_CHARS` (500), `LESSON_VERBATIM_WORDS` (8) |
 | Review/KPI | `REVIEW_RANDOM_SAMPLE` (12), `KPI_MIN_N` (10), `ABANDON_AFTER_HOURS` (24), `REPEAT_CONTACT_DAYS` (7), `REPEAT_CONTACT_USE_IP` (false) 🔒 |
@@ -634,7 +638,8 @@ Defaults come from `config.py`. Most app settings can be initialized in `.env` a
 | PostgreSQL | `DATABASE_URL`, `DATABASE_MIGRATOR_URL`, `DATABASE_BACKUP_URL`, `DATABASE_ADMIN_URL` (secrets, 🔒), `ENVIRONMENT` (local; `production` requires TLS verify-full) 🔒, `PG_TOOLS_PREFIX`, `PG_TOOLS_HOST` 🔒, `DB_POOL_MAX` (10), `DB_STATEMENT_TIMEOUT_MS` (15000), `DB_LOCK_TIMEOUT_MS` (3000), `DB_SSLMODE`, `DB_SSLROOTCERT` 🔒 |
 | Staff | `STAFF_AUTH` (oidc) 🔒, `STAFF_ADMINS/EDITORS/VIEWERS/TRANSLATORS/TRANSLATION_ADMINS` 🔒, `STAFF_PASSWORD_HASHES` 🔒, `STAFF_IDLE_MINUTES` (30) |
 | Data API | `EVA_API_URL`, `EVA_API_TOKEN`, `EVA_API_ADMIN_TOKEN` 🔒 (app); `EVA_API_ADMIN_TOKEN_SHA256[_NEXT]` 🔒 (API environment); chat token hashes, rate limits and client timeouts in Admin > Settings > Data API. `EVA_ENV_FILE` (environment only) picks each process's env file |
-| Translations | `GOOGLE_TRANSLATE_API_KEY` (environment-only secret; empty hides the Pre-translate button) |
+| Translations | `GOOGLE_TRANSLATE_API_KEY` (secret; `.env.app` or Admin > Settings; empty hides the Pre-translate button) |
+| Notifications | `HANDOFF_NOTIFY_EMAILS` (empty = no email), `SMTP_HOST` (empty = off), `SMTP_PORT` (587), `SMTP_TLS` (starttls; ssl; none = localhost only), `SMTP_FROM`, `SMTP_USERNAME`, `SMTP_PASSWORD` (secret) |
 | Evals | `EVAL_JUDGE_MODEL` (claude-opus-5-5; must differ from `MODEL` and `FAST_MODEL`), `EVAL_DB_PATH` (data/evals.db), `EVAL_MAX_REPLY_CHARS` (1500), all 🔒 |
 
 Streamlit config (`.streamlit/config.toml`): sidebar navigation off (pages link to each other), static serving on

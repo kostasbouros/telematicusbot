@@ -869,7 +869,8 @@ class ChatBot:
                   "request_type": _REQUEST_TYPE.get(category, "other"), "language": self.ss.lang,
                   "payload": json.dumps(payload, ensure_ascii=False)}
         ticket = escalation.create_handoff(cid, "escalation", fields,
-                                           self._session_contact() | {k: v for k, v in (contact or {}).items() if v})
+                                           self._session_contact() | {k: v for k, v in (contact or {}).items() if v},
+                                           product=getattr(self.ss, "product", None))
         db.set_handoff_reason(cid, trigger)
         self.ss.handoff_ticket, self.ss.handoff_urgency = ticket, urgency
         return ticket
@@ -1074,7 +1075,8 @@ class ChatBot:
         # tickets on one conversation (the cap above bounds it).
         try:  # O1: re-checked under the conversation lock, so two parallel turns cannot both pass the cap above
             ticket = escalation.create_handoff(cid, kind, params, contact, idempotency_key=key,
-                                               max_tickets=config.MAX_TICKETS_PER_CONVERSATION)
+                                               max_tickets=config.MAX_TICKETS_PER_CONVERSATION,
+                                               product=getattr(self.ss, "product", None))
         except ValueError as exc:
             if str(exc) != db.TICKETS_FULL:
                 raise

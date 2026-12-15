@@ -189,6 +189,11 @@ def _pin_config(monkeypatch):
     # Product scoping off unless a test turns it on (tests/test_products*.py): the chat behaves as before the picker.
     monkeypatch.setattr(config, "PRODUCTS", [])
     monkeypatch.setenv("PRODUCTS", "")
+    # Handoff email off unless a test turns it on (tests/test_handoff_mail.py): no test ever reaches a mail server.
+    for name, value in (("HANDOFF_NOTIFY_EMAILS", []), ("SMTP_HOST", ""), ("SMTP_FROM", ""), ("SMTP_USERNAME", ""),
+                        ("SMTP_PASSWORD", "")):
+        monkeypatch.setattr(config, name, value)
+        monkeypatch.setenv(name, "")
     # Staff sign-in: OIDC with empty allowlists unless a test signs someone in (tests/test_security.py).
     monkeypatch.setattr(config, "STAFF_AUTH", "oidc")
     monkeypatch.setattr(config, "STAFF_EDITORS", set())

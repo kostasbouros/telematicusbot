@@ -108,6 +108,15 @@ STAFF_TRANSLATION_ADMINS = {e.strip().lower() for e in _env("STAFF_TRANSLATION_A
 # Machine pre-translation (machine_translate.py): Google Cloud Translation. Empty hides the Pre-translate button.
 GOOGLE_TRANSLATE_API_KEY = _env("GOOGLE_TRANSLATE_API_KEY", "")
 STAFF_IDLE_MINUTES = float(_env("STAFF_IDLE_MINUTES", "30"))  # accepted default 2026-12-06
+# Handoff email (handoff_mail.py, decided 2026-12-15): staff are emailed when a ticket is created. Empty recipients or
+# host = no email. The addresses are set in Admin > Settings only (never committed: the repository is public).
+HANDOFF_NOTIFY_EMAILS = [e.strip() for e in os.environ.get("HANDOFF_NOTIFY_EMAILS", "").split(",") if e.strip()]
+SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
+SMTP_PORT = int(_env("SMTP_PORT", "587"))
+SMTP_TLS = _env("SMTP_TLS", "starttls")
+SMTP_FROM = os.environ.get("SMTP_FROM", "").strip()
+SMTP_USERNAME = os.environ.get("SMTP_USERNAME", "").strip()
+SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
 # C4: tickets the model may open in one conversation (code-triggered safety tickets are not limited). [CONFIRM]
 MAX_TICKETS_PER_CONVERSATION = int(_env("MAX_TICKETS_PER_CONVERSATION", "3"))
 # K1: an author may not approve their own content version. An env setting, not an admin toggle, so an editor cannot

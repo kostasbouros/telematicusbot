@@ -46,8 +46,11 @@ def settings_overrides(request: Request, principal=Depends(access(("chat", "admi
             raise ProblemError("forbidden_role")
         secret_set = sorted(name for name in app_settings.SECRETS if values.get(name))
         raw_secrets = principal.role == "admin" and "admin:write" in principal.scopes
+    # RUNTIME_SECRETS (provider keys, SMTP password) go to every caller: the Streamlit process calls the providers
+    # with them, whichever token it uses (decided 2026-12-15). Staff pages show them masked (app_settings.display).
     shown = {name: value for name, value in values.items()
-             if name in app_settings.EDITABLE and (raw_secrets or name not in app_settings.SECRETS)}
+             if name in app_settings.EDITABLE
+             and (raw_secrets or name not in app_settings.SECRETS or name in app_settings.RUNTIME_SECRETS)}
     return etag.respond(request, {"overrides": shown, "secret_set": secret_set})
 
 

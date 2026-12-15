@@ -250,7 +250,7 @@ _CLIENT_LOCK = threading.Lock()
 
 
 def get():
-    """The process-wide client, made on first use from config (DATA_ACCESS=api). Locked: Streamlit sessions run in
+    """The process-wide client, made on first use from config (EVA_API_URL, tokens). Locked: Streamlit sessions run in
     threads, and two first calls at once would each build a pool, leaving one never closed."""
     global _CLIENT
     if _CLIENT is None:

@@ -73,7 +73,6 @@ def _measure(turns, db, config):
     cid = db.create_conversation("perf", language="en", resume_hash=HASH)
     with TestClient(create_app()) as http:
         store.client.install(store.client.Client(http=http, token=TOKEN, sleep=lambda _s: None))
-        config.DATA_ACCESS = "api"
         bound = store.client.bind_proofs([HASH])
         calls = []
         http.event_hooks["request"].append(lambda request: calls.append(1))

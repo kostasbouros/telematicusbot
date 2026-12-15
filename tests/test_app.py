@@ -528,11 +528,17 @@ def test_a_turn_that_fails_before_storing_is_logged_by_class_only(monkeypatch, c
     assert "6912345678" not in caplog.text
 
 
-def test_direct_mode_purges_once_a_day_not_on_every_rerun(monkeypatch):
+def test_the_app_never_purges_the_data_api_does(monkeypatch):
+    """API prompt 8: there is no direct mode, so the app never runs the retention purge (or init_db); the API runs it at
+    start-up and daily (tests/test_api_skeleton.py::test_lifespan_purges_idempotency_records)."""
     import streamlit as st
+    import db as real_db
     calls = []
-    monkeypatch.setattr(db, "purge_older_than", lambda days: calls.append(days))
-    st.cache_resource.clear()  # another test may already have run today's purge in this process
+    monkeypatch.setattr(real_db, "purge_older_than", lambda days: calls.append(days))
+    monkeypatch.setattr(real_db, "init_db", lambda: calls.append("init_db"))
+    st.cache_resource.clear()
     at = AppTest.from_file(APP).run(timeout=30)
     at.run(timeout=30)
-    assert calls == [config.RETENTION_DAYS]
+    assert not at.exception and calls == []
+    source = (Path(APP).read_text(encoding="utf-8"))
+    assert "purge_older_than" not in source and "db.init_db(" not in source

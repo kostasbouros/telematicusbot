@@ -5,7 +5,6 @@ import socket
 import httpx
 import pytest
 
-import config
 import db
 import store
 from store import client as sc
@@ -116,9 +115,11 @@ def _gone(*_args, **_kwargs):
     raise db.OperationalError(db.dbcore.errors.CONNECTION_LOST)
 
 
-def test_the_chat_fails_the_same_way_with_the_database_gone_directly_behind_the_api_or_with_the_api_down(monkeypatch):
+def test_the_chat_fails_the_same_way_with_the_database_gone_behind_the_api_or_with_the_api_down(monkeypatch):
     monkeypatch.setattr(db, "active_lessons", _gone)
-    direct = _outcome(_start_chat)  # DATA_ACCESS=direct: the database itself is gone
+    with pytest.raises(db.OperationalError) as raised:  # what db itself raises when the database is gone (no direct mode
+        _gone()                                         # since API prompt 8: this is the text the chat was built around)
+    direct = type(raised.value), str(raised.value), raised.value.retryable
 
     session = ApiSession(monkeypatch)
     session.start()
@@ -130,7 +131,6 @@ def test_the_chat_fails_the_same_way_with_the_database_gone_directly_behind_the_
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    monkeypatch.setattr(config, "DATA_ACCESS", "api")
     dead = httpx.Client(base_url=f"http://127.0.0.1:{port}")
     previous = store.client.install(sc.Client(http=dead, token=CHAT_TOKEN, sleep=lambda _s: None))
     try:
@@ -138,13 +138,13 @@ def test_the_chat_fails_the_same_way_with_the_database_gone_directly_behind_the_
     finally:
         store.client.install(previous)
         dead.close()
-        monkeypatch.setattr(config, "DATA_ACCESS", "direct")
 
     assert direct[0] is behind_api[0] is api_down[0] is db.OperationalError
     assert direct[1] == behind_api[1] == api_down[1]  # the same words reach whoever shows them
     assert api_down[2] is True  # a read that can simply be tried again says so; nothing outside store/ reads the flag
 
 
+@pytest.mark.proofs_enforced  # sends the real proof: the harness's "chat exists" shortcut would call the broken db itself
 def test_a_database_outage_behind_the_api_is_a_503_problem_that_leaks_nothing(api, monkeypatch, caplog):
     secret = "postgres://eva_app:hunter2@db.internal/eva"
 

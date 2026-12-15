@@ -17,7 +17,10 @@ ADMIN_SCOPES = frozenset({"admin:read", "admin:write"})
 _ACTOR = re.compile(r"^[^@\s]{1,100}@[^@\s]{1,150}$")
 # route minimum -> roles that satisfy it. translator is its own lane; editor and admin include everything below them.
 ACCEPTS = {"viewer": {"viewer", "editor", "admin"}, "editor": {"editor", "admin"}, "admin": {"admin"},
-           "translator": {"translator", "editor", "admin"}}
+           "translator": {"translator", "editor", "admin"},
+           # any signed-in staff member, for routes about their own session only (staff_seen / staff_idle): a translator
+           # signs in too, and was refused here before API prompt 8 (found when the api-mode suite became the default)
+           "staff": {"viewer", "editor", "admin", "translator"}}
 CLAIMS = {"admin": {"admin", "editor", "viewer", "translator"}, "editor": {"editor", "viewer"},
           "viewer": {"viewer"}, "translator": {"translator"}}
 

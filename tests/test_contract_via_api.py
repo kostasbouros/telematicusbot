@@ -1,5 +1,5 @@
 """The golden contract through HTTP (API prompt 3): every case of tests/test_baseline_contract.py is replayed with `db` replaced by
-`store` and DATA_ACCESS=api, and must produce the same golden file, byte for byte, on sqlite and on postgres.
+`store` (the app's only data path), and must produce the same golden file, byte for byte, on sqlite and on postgres.
 
 A function with a route goes test client -> eva_api -> db and back through store/'s codec and error mapping; a function without
 one still calls db (store's fall-through), so as each later prompt adds routes this file covers them with no change.
@@ -11,6 +11,7 @@ import copy
 
 import pytest
 
+import db
 import store
 from tests import test_baseline_contract as contract
 from tests.differential.harness import ApiSession, project
@@ -19,7 +20,13 @@ from tests.test_baseline_contract import CASES, GOLDEN, world  # noqa: F401  (wo
 
 ROUTED_CASES = sorted(set(CASES) & set(store.ROUTED))
 # Routed functions whose contract case legitimately sends no request, and why (approved 2026-12-13; docs/api/DESIGN.md 12).
-NO_REQUEST = {"record_tool_call": "its case writes an audit row with no chat; the route is per chat, so store keeps that call on db"}
+NO_REQUEST = {"record_tool_call": "its case writes an audit row with no chat; the route is per chat, so only a data process makes it"}
+# Call shapes with no route (API prompt 8: store raises NotADataProcess for them in the app). Their golden cases still run,
+# against db as a data process would, so the golden files stay byte-identical.
+DATA_PROCESS_ONLY = {
+    "record_tool_call": lambda conversation_id=None, *a, **k: conversation_id is None,
+    "list_conversations": lambda ids=None, *a, **k: ids is None,
+}
 
 
 # The chat scope tells "a person holds it" (the staff email is withheld, DESIGN 3.4): compare that, not the email.
@@ -63,7 +70,15 @@ class _Db:
         self._session = session
 
     def __getattr__(self, name):
-        return self._session.function(name) if name in store.ROUTED else getattr(store, name)
+        if name not in store.ROUTED:
+            return getattr(db, name)  # no route: the case is about db itself (before prompt 8 store fell through to db)
+        routed = self._session.function(name)
+
+        def call(*args, **kwargs):
+            if DATA_PROCESS_ONLY.get(name, lambda *a, **k: False)(*args, **kwargs):
+                return getattr(db, name)(*args, **kwargs)  # the shape the app cannot send (tested in tests/test_store.py)
+            return routed(*args, **kwargs)
+        return call
 
 
 @pytest.fixture

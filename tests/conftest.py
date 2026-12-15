@@ -1,14 +1,17 @@
 import itertools
 import logging
 import os
+import sys
 import time
 from datetime import datetime, timezone
 
 import pytest
 
+import boot_guard
 import config
 import db
 import i18n
+import store
 from prompts import ensure_default_content
 from tests.support import pg, raw
 
@@ -22,10 +25,14 @@ BACKEND = os.environ.get("EVA_TEST_BACKEND", "sqlite")
 def pytest_configure(config):  # the hook's argument must be called config; the module is not used here
     config.addinivalue_line("markers", "no_eva_db: the test manages its own databases (on postgres, fresh_db only "
                                        "pins config and does not clone the Eva template)")
-    config.addinivalue_line("markers", "direct_data: the test reads the database directly by design (an offline tool such as "
-                                       "evals/lesson_ab.py, D9); EVA_TEST_DATA_ACCESS=api leaves it on direct")
-    config.addinivalue_line("markers", "proofs_enforced: under EVA_TEST_DATA_ACCESS=api the test keeps the chat proof rule (D11) "
-                                       "instead of the existence-only check the other tests run with")
+    config.addinivalue_line("markers", "direct_data: the test runs an offline tool that owns its database by design "
+                                       "(evals/lesson_ab.py, D9): no in-process API is started for it")
+    config.addinivalue_line("markers", "proofs_enforced: the test keeps the chat proof rule (D11) instead of the "
+                                       "existence-only check the other tests run with")
+    config.addinivalue_line("markers", "own_api: the test builds and starts its own eva_api app (lifespan, tokens, "
+                                       "settings refresh): no shared in-process API session")
+    config.addinivalue_line("markers", "staff_identity_enforced: a staff call with nobody signed in is refused by the API, "
+                                       "instead of signing in the actor it names")
     if BACKEND not in ("sqlite", "postgres"):
         raise pytest.UsageError(f"EVA_TEST_BACKEND must be sqlite or postgres, not {BACKEND!r}")
     if BACKEND == "postgres" and not os.environ.get("DATABASE_URL_TEST"):
@@ -91,6 +98,17 @@ def _postgres_db(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def real_main_module():
+    """Streamlit's AppTest runs app.py as __main__ and leaves it in sys.modules. A later "spawn" process (the race and
+    parallel-migration tests) would then re-run app.py as its main module; since API prompt 8 that needs the data API, so
+    every worker died at start-up and the pool replaced it forever (the PostgreSQL run hung). Put pytest's back."""
+    main = sys.modules.get("__main__")
+    yield
+    if main is not None:
+        sys.modules["__main__"] = main
+
+
+@pytest.fixture(autouse=True)
 def fresh_db(request, tmp_path, monkeypatch):
     """Every test gets its own database: a SQLite file (default), or a Postgres clone with EVA_TEST_BACKEND=postgres.
     The real data/eva.db is never touched."""
@@ -108,9 +126,11 @@ def fresh_db(request, tmp_path, monkeypatch):
     refs = itertools.count(1)
     monkeypatch.setattr(db, "_new_ref", lambda: str(next(refs)))
     try:
-        db.init_db()
-        ensure_default_content()
-        i18n.ensure_default_ui_text()
+        store.mark_data_process()  # this process hosts the in-process API too: the first-run defaults are its work
+        with store.direct():
+            db.init_db()
+            ensure_default_content()
+            i18n.ensure_default_ui_text()
         yield
     finally:
         if cleanup:
@@ -119,10 +139,9 @@ def fresh_db(request, tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def data_access_api(request, fresh_db, monkeypatch):
-    """EVA_TEST_DATA_ACCESS=api (API prompt 4): the whole suite again with the chat's routed db calls going over HTTP
-    (test client -> eva_api -> db). Unset or "direct": nothing happens, exactly the old behaviour."""
-    if (os.environ.get("EVA_TEST_DATA_ACCESS", "direct") != "api" or request.node.get_closest_marker("no_eva_db")
-            or request.node.get_closest_marker("direct_data")):
+    """Every test's app code reaches its data over HTTP (test client -> eva_api -> db), as in production (API prompt 8:
+    there is no direct mode). Not for tests that manage their own databases or run a D9 offline tool."""
+    if any(request.node.get_closest_marker(m) for m in ("no_eva_db", "direct_data", "own_api")):
         yield
         return
     from tests.differential.harness import ApiSession
@@ -137,6 +156,8 @@ def data_access_api(request, fresh_db, monkeypatch):
 
         monkeypatch.setattr(chat, "permitted", lambda request, conversation_id: db.get_conversation(conversation_id) is not None)
     session.start()
+    if not request.node.get_closest_marker("staff_identity_enforced"):
+        session.sign_in_staff_per_call()  # a staff call with nobody signed in signs in the actor it names (see the harness)
     try:
         yield
     finally:
@@ -145,6 +166,16 @@ def data_access_api(request, fresh_db, monkeypatch):
 
 def _pin_config(monkeypatch):
     """Config every test starts from, whatever .env says."""
+    # store/uidata keeps UI text and languages for STORE_CACHE_TTL_S seconds (by design: read every turn, change monthly).
+    # Tests read their own writes at once, as the direct path did; the cache has its own tests.
+    monkeypatch.setattr(config, "STORE_CACHE_TTL_S", 0.0)
+    # The app's boot guard stops a process whose environment names a database (API prompt 8). A developer's .env (loaded by
+    # config) usually does, for the API; the test process plays the app too, and its databases come from config, not env.
+    # app_settings.refresh() reloads config, which runs load_dotenv() again: point it at no file, or the reload would put
+    # the .env database variables back (and the app's guard would stop the test process).
+    monkeypatch.setenv("EVA_ENV_FILE", os.path.join(os.path.dirname(__file__), "no-such-env-file.env"))
+    for name in [n for n in os.environ if boot_guard._relevant(n)]:
+        monkeypatch.delenv(name)
     # Never a real database: a developer's .env may point DATABASE_URL at one. fresh_db sets the test's own.
     monkeypatch.setattr(config, "DATABASE_URL", "")
     monkeypatch.setattr(config, "DATABASE_MIGRATOR_URL", "")

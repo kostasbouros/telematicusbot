@@ -23,7 +23,7 @@ import routing
 import staff_analytics
 import staff_settings
 from guardrails import instruction_flags, url_hosts
-from prompts import (CONFIRM_ITEMS, confirm_mode, ensure_default_content, knowledge_tokens, seed_messages,
+from prompts import (CONFIRM_ITEMS, confirm_mode, knowledge_tokens, seed_messages,
                      seed_text)
 from staff import friendly_error, is_admin, notify, require_staff, show_notices, staff_email, staff_nav
 from uploads import TYPES, extract_text
@@ -33,9 +33,6 @@ SAFETY_CATEGORIES = ("Guardrails", "Escalation policy")
 st.title("Admin")
 EDITOR = require_staff() == "editor"
 staff_nav()
-if config.DATA_ACCESS != "api":
-    db.init_db()
-    ensure_default_content()
 
 
 def _save(old, new, op, notice):

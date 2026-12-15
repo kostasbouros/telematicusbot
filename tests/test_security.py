@@ -1,6 +1,7 @@
 """S3 (prompt injection, output), S4 (staff sign-in, tool audit) and C4 (confirmed, deduplicated, capped tickets)."""
 import json
 import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -83,10 +84,11 @@ def test_idle_session_is_signed_out(sign_in, monkeypatch):
     logouts = sign_in("ana@example.com", "editor")
     at = AppTest.from_file(ADMIN).run(timeout=30)
     assert at.tabs and not logouts
-    monkeypatch.setattr(config, "STAFF_IDLE_MINUTES", -1)  # the last activity is now older than the limit
+    # 31 minutes pass with no click (the limit stays a valid 30: the API refuses an idle limit under 1 minute).
+    later = datetime.now(timezone.utc) + timedelta(minutes=31)
+    monkeypatch.setattr(db, "datetime", type("Later", (datetime,), {"now": staticmethod(lambda tz=None: later)}))
     at.run(timeout=30)
     assert logouts and not at.tabs
-    monkeypatch.setattr(config, "STAFF_IDLE_MINUTES", 30)
     assert db.staff_seen("ana@example.com", 30)  # the expired row was forgotten: the next sign-in starts fresh
 
 

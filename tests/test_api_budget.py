@@ -2,6 +2,7 @@
 The milliseconds are measured by tools/perf (docs/api/PERF.md), because they depend on the machine and the network."""
 import pytest
 
+import app_settings
 import config
 from chatbot import ChatBot
 from fakes import FakeClient, message, session, text
@@ -10,8 +11,13 @@ from tests.differential.harness import ApiSession
 CALL_BUDGET_FIRST_TURN = 13  # DESIGN 6.4a; direct db makes about 31 calls for the same turn
 
 
+pytestmark = pytest.mark.own_api  # these tests start their own API and count its requests
+
+
 @pytest.fixture
 def api(monkeypatch):
+    # The budget is for production: the UI-text cache on (conftest turns it off so most tests read their own writes).
+    monkeypatch.setattr(config, "STORE_CACHE_TTL_S", float(app_settings.SETTINGS["STORE_CACHE_TTL_S"].default))
     s = ApiSession(monkeypatch)
     s.start()
     yield s

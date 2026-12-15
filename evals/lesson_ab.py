@@ -23,6 +23,7 @@ import lesson_policy  # noqa: E402
 import run_evals  # noqa: E402
 from evalset import check_balance, load_cases, validate_set  # noqa: E402
 from mock_clients import ScriptedClient  # noqa: E402
+import store as data_store  # noqa: E402
 
 EVAL_AUTHOR, EVAL_APPROVER = "eval:author", "eval:approver"  # synthetic actors, temporary database only
 
@@ -41,6 +42,12 @@ def _passed(result):
 
 
 def compare(cases, text, case_id, answer_client=None, judge_client=None, store=None):
+    """Both arms, as a data process (D9: this tool owns its work database), however it is called."""
+    with data_store.local_process():
+        return _compare(cases, text, case_id, answer_client, judge_client, store)
+
+
+def _compare(cases, text, case_id, answer_client=None, judge_client=None, store=None):
     """Both arms, then the cases whose pass/fail differs and the blocking cases only the lesson arm has."""
     arms = {}
     for name in ("baseline", "with_lesson"):
@@ -83,6 +90,13 @@ def _lesson_args(args):
 
 
 def main(argv=None):
+    """D9: an operator tool owns its database. The app modules it uses (chatbot, prompts, app_settings) reach db in this
+    process inside store.local_process(); the chat and the portal never can (store/__init__.py)."""
+    with data_store.local_process():
+        return _main(argv)
+
+
+def _main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     cases = load_cases()
     errors = validate_set(cases) or check_balance(cases)

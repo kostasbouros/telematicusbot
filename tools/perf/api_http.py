@@ -166,7 +166,6 @@ def measure(args, env, clients, workers):
         http = httpx.Client(base_url=f"http://127.0.0.1:{port}", limits=httpx.Limits(
             max_connections=64, max_keepalive_connections=32, keepalive_expiry=store.client.KEEPALIVE_EXPIRY_S))  # production's policy
         previous = store.client.install(store.client.Client(http=http, token=api_overhead.TOKEN, sleep=lambda _s: None))
-        config.DATA_ACCESS = "api"
         try:
             for n in clients:
                 timings, wall = run_clients(store, config, db, n, args.turns)
@@ -175,7 +174,6 @@ def measure(args, env, clients, workers):
             store.client.install(previous)
             http.close()
             stop_api(child)
-            config.DATA_ACCESS = "direct"
 
 
 if __name__ == "__main__":

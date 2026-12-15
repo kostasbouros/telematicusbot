@@ -24,6 +24,7 @@ import db  # noqa: E402
 from chatbot import ChatBot  # noqa: E402
 from evalset import CONVERSATION_JUDGE_PROMPT, _sha, parse_verdict  # noqa: E402
 from guardrails import strip_language_note  # noqa: E402
+import store as data_store  # noqa: E402
 
 JUDGE_MAX_TOKENS = 1500  # as run_evals.py: lower caps cut the judge off
 # Estimate assumptions (not measured): 3 characters per token errs high for Greek; judge output tokens per chat.
@@ -115,6 +116,13 @@ def export(labels_path, run_path=None):
 
 
 def main(argv=None):
+    """D9: an operator tool owns its database. The app modules it uses (chatbot, prompts, app_settings) reach db in this
+    process inside store.local_process(); the chat and the portal never can (store/__init__.py)."""
+    with data_store.local_process():
+        return _main(argv)
+
+
+def _main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     db.init_db()
     if args[:1] == ["--export"]:

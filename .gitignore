@@ -14,4 +14,8 @@ CLAUDE.local.md
 docs/*
 !docs/postgres/
 !docs/api/
+!docs/DEPLOY_GCP.md
 backups/
+.env.*
+!.env.*.example
+!.env.example

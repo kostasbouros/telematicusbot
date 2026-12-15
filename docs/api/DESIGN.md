@@ -430,7 +430,7 @@ Connect 2 s, read 10 s (30 s for `exports` and `erasures`), pooled keep-alive, o
 | | API (`eva_api`) | App (Streamlit: chat + portal) |
 |---|---|---|
 | command | `uvicorn eva_api.app:create_app --factory --host <private-ip> --port 8000 --workers N --timeout-graceful-shutdown 20` | unchanged (`streamlit run app.py`, 8501) |
-| database env | `DB_PATH` or `DATABASE_URL`, `DATABASE_MIGRATOR_URL`, `DB_POOL_MAX`, `DB_STATEMENT_TIMEOUT_MS`, `DB_LOCK_TIMEOUT_MS`, `DB_SSLMODE`, `DB_SSLROOTCERT` | **none** (after cutover the app refuses to boot if present, prompt 8) |
+| database env | `DB_PATH` or `DATABASE_URL`, `DATABASE_MIGRATOR_URL`, `DB_POOL_MAX`, `DB_STATEMENT_TIMEOUT_MS`, `DB_LOCK_TIMEOUT_MS`, `DB_SSLMODE`, `DB_SSLROOTCERT` | **none**: `boot_guard.py` refuses to start the app with `DB_PATH` (naming a file with data) or any `DATABASE_*URL` (prompt 8) |
 | auth env | `EVA_API_CHAT_TOKEN_SHA256`, `EVA_API_ADMIN_TOKEN_SHA256` (+`_NEXT`) | `EVA_API_URL`, `EVA_API_TOKEN` (chat), `EVA_API_ADMIN_TOKEN` (portal) |
 | locked settings it must share with the app | `STAFF_EDITORS/VIEWERS/TRANSLATORS/ADMINS`, `CONTENT_TWO_PERSON`, `REPEAT_CONTACT_USE_IP`, `LESSON_*` defaults, review vocabularies, `ENVIRONMENT` | same values (one `.env`, two processes) |
 | provider keys | none | `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, ... (D10: env-only) |
@@ -441,13 +441,14 @@ Connect 2 s, read 10 s (30 s for `exports` and `erasures`), pooled keep-alive, o
 - **Start-up order:** database up -> API starts: `init_db()` (migrations; Postgres under advisory lock `K_MIGRATE`) -> `ensure_default_content()` / `ensure_ui_strings()` (advisory lock `K_SEED`) -> `app_settings.refresh()` -> retention purge once, then daily -> `/readyz` turns 200 -> app starts. If the API is down the chat shows its normal outage message (the path it already has for a database outage).
 - **SQLite rule:** exactly one API process, `--workers 1` (the single-writer rule and the "one instance" note in the Dockerfile stay true, now for the API). **Postgres:** `workers = 2` by default; each worker has its own pool of `DB_POOL_MAX` (10), so connections are `workers x DB_POOL_MAX` (20) and must stay below `max_connections` minus a reserve. The thread pool is capped to `DB_POOL_MAX` per worker (`anyio` limiter) so a burst queues in the API instead of starving the pool.
 - **Shutdown:** SIGTERM -> stop accepting, finish in-flight requests (up to 20 s), `dbcore.close_all()`, exit. Idempotency rows of interrupted writes are covered by the 5-minute rule.
-- **Local run** (Windows): `.venv/Scripts/python.exe -m uvicorn eva_api.app:create_app --factory --port 8000` and `.venv/Scripts/python.exe -m streamlit run app.py --server.port 8501`, with `EVA_API_URL=http://127.0.0.1:8000`. A `docker-compose.yml` (api, app, postgres) arrives in prompt 8.
+- **Local run** (Windows): `.venv/Scripts/python.exe -m uvicorn eva_api.app:create_app --factory --port 8000` and `.venv/Scripts/python.exe -m streamlit run app.py --server.port 8501`, with `EVA_API_URL=http://127.0.0.1:8000`. `docker-compose.yml` (api, app, postgres; prompt 8) runs the same layout; app, api and postgres share one network namespace (`net`) so the API and the database stay on loopback.
 - **TLS:** only loopback API URLs may use plain HTTP. Every non-loopback API connection requires `https` with certificate verification; the API also refuses to start in production on a non-loopback address without a TLS certificate.
 
 ## 9. Migration plan, tests, cutover
 
 ### 9.1 Switch
 
+*Superseded by prompt 8 (section 14): the switch was removed; this paragraph records how the migration ran.*
 `DATA_ACCESS=direct|api` (default `direct`) plus `DATA_ACCESS_DIRECT_DOMAINS` (comma list, default empty) so one domain can fall back. `store/` has one module per domain with `db`-identical function names; in `direct` mode it forwards to `db.*` (zero behaviour change, the current tests prove it), in `api` mode it calls HTTP. The exception classes and `TICKETS_FULL` are re-exported (`store.IntegrityError is db.IntegrityError`, so existing `except` clauses are unchanged). Call sites change from `import db` to `import store as db` one module at a time.
 
 ### 9.2 Order and rollback
@@ -523,3 +524,43 @@ Open questions: accept or change risk 1 and decide whether to split the portal p
 - Staff-session routes carry the database function's `idle_minutes` argument as a bounded `idle-minutes` query parameter; the staff UI supplies the configured value.
 - API startup and the daily task run conversation, rate-bucket and idempotency retention cleanup.
 - No dependencies or database migrations were added. `KNOWN_DEBT` contains only `health_report`; `list_tool_calls` remains INTERNAL.
+
+## 14. Cutover (prompt 8), 2026-12-14
+
+- **The direct path is gone** (approved 2026-12-14). `config.DATA_ACCESS` and its setting were removed; `store/` sends
+  every routed function over HTTP. db's exception classes and constants pass through (`store.IntegrityError is
+  db.IntegrityError`); any other db function raises `store.NotADataProcess` unless the process is a data process.
+- **Data processes.** The API (`create_app` calls `store.mark_data_process()`) and the D9 operator tools (`ops.py`,
+  `evals/*.py` `main()` through `store.local_process()`) may enter `store.direct()`, which sends the shared app modules
+  (`app_settings`, `prompts`, `i18n`, `chatbot` in evals) to db in-process. `tests/test_no_db_outside_api.py` allows
+  that door only in `eva_api/`, `ops.py`, `evals/`, `tools/`; `KNOWN_DEBT` is empty and asserted empty.
+- **Boot guard** (`boot_guard.py`): the Streamlit process stops (exit 78, `os._exit`, because Streamlit catches
+  `SystemExit`) when its environment or top-level Streamlit secrets hold any non-empty `DATABASE_*URL`, or `DB_PATH`
+  naming a non-empty file. It prints names only. It runs as `python -m boot_guard` before Streamlit (image CMD,
+  checked in Cloud Build) and again at the top of `app.py` and in `staff._signed_in_role` (a staff page opened first).
+  Empty values and a missing/empty file are allowed, so an image default `DB_PATH` cannot trip it.
+- **`EVA_ENV_FILE`** picks the dotenv file (`config.load_dotenv`), so the app and the API run from one folder with
+  `.env.app` / `.env.api`.
+- **Tests** always run through the in-process API (the former `EVA_TEST_DATA_ACCESS=api` mode); the fixture marks the
+  test process as a data process for `fresh_db`'s first-run defaults. Tests of direct mode were rewritten into tests of
+  its absence (`test_store`), and the resilience test compares the API outage text with db's own error text.
+  Test conveniences, each named here so it can be reviewed: the chat proof check reduced to "the chat exists" unless a
+  test is marked `proofs_enforced` (as before); `sign_in_staff_per_call` (tests/differential/harness.py) signs in the
+  staff actor a call names, with the role the test configured, unless marked `staff_identity_enforced`; `own_api` for
+  tests that start their own API; `STORE_CACHE_TTL_S = 0` so a test reads its own writes (except tests/test_api_budget.py, which counts calls at the
+production TTL). conftest's `real_main_module` puts pytest's `__main__` back after each test: AppTest leaves `app.py`
+  there, and a later spawn process (race, parallel migration) re-ran it and, without the API, died at start-up in a loop. Two tests that relied on the
+  page touching the database were rewritten: the feedback page on an empty database (the API now creates the tables when
+  it starts) and the idle sign-out (the clock moves forward; the API refuses an idle limit under 1 minute).
+- **Role fixes found by the API-only suite**: `/v1/staff-sessions/current` and `/v1/rate-limit-resets` now accept the
+  role `staff` (any of viewer, editor, admin, translator). A translator could not sign in before. Any staff member may
+  clear only their own `login:<actor>` bucket; anyone else's bucket still needs an editor.
+- `ops.py` closes its PostgreSQL pool at exit (the rehearsal showed a harmless finalizer error).
+- **Topology**: one image, two roles; `docker-compose.yml` puts postgres, api and app in one network namespace (`net`):
+  loopback HTTP to the API and a loopback database (dbcore's TLS rule exempts only loopback, so a compose host name such
+  as `postgres` would be refused without verify-full, found in the rehearsal), only 8501 published;
+  `deploy/postgres-init.sh` = schema.sql part 0 from `.env.postgres`. Env values containing `$` (scrypt hashes) must be
+  single-quoted: compose interpolates `$` in env files (found in the rehearsal).
+- **Runbook**: docs/api/RUNBOOK.md (install, upgrade, PostgreSQL switch, token rotation, backups on the API host,
+  rollback, incidents, rehearsal log).
+

@@ -48,17 +48,21 @@ GAP = 1.5  # seconds between rounds of start_worker: one first start finishes we
 
 
 def start_worker(targets, start_at):
-    """One app instance starting up, once per round: targets are (DATABASE_URL, DB_PATH) pairs, round i starts at
-    start_at + i * GAP in every process. Module level, because Windows starts processes by importing the target."""
+    """One data API instance starting up, once per round (since API prompt 8 only the API runs init_db and the first-run
+    defaults, in a data process, as eva_api.app._startup does): targets are (DATABASE_URL, DB_PATH) pairs, round i starts
+    at start_at + i * GAP in every process. Module level, because Windows starts processes by importing the target."""
     import config
     import db
     import dbcore
     import i18n
     import prompts
+    import store
+    store.mark_data_process()
     for i, (url, path) in enumerate(targets):
         time.sleep(max(0.0, start_at + i * GAP - time.time()) + random.random() * 0.005)
         config.DATABASE_URL, config.DATABASE_MIGRATOR_URL, config.DB_PATH = url, "", path
-        db.init_db()
-        prompts.ensure_default_content()
-        i18n.ensure_default_ui_text()
+        with store.direct():
+            db.init_db()
+            prompts.ensure_default_content()
+            i18n.ensure_default_ui_text()
         dbcore.close_all()

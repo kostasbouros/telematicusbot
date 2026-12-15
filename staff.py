@@ -12,6 +12,7 @@ import streamlit as st
 from streamlit.errors import StreamlitAPIException
 
 import app_settings
+import boot_guard
 import config
 import store as db
 import i18n
@@ -57,8 +58,7 @@ def _signed_in_role():
     store.client.clear_staff()
     st.set_page_config(layout="wide")  # staff pages hold tables, charts and a 5-link menu: the centred column is too narrow
     st.markdown(STAFF_CSS, unsafe_allow_html=True)
-    if config.DATA_ACCESS != "api":
-        db.init_db()  # the API owns migrations in API mode
+    boot_guard.refuse_database_env()  # a staff page opened first must stop a process holding database variables too
     app_settings.refresh()  # admin settings changed in another session apply on this run
     if config.STAFF_AUTH == "password":
         st.session_state.staff_role = _password_gate()

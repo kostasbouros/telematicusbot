@@ -88,3 +88,13 @@ def test_cli_runs_against_the_test_database(tmp_path, capsys):
     assert ops.main(["backup", "--dir", str(tmp_path / "b")]) == 0
     assert ops.main(["restore-test", "--dir", str(tmp_path / "b")]) == 0
     assert os.path.dirname(config.DB_PATH) == str(tmp_path)  # never the real data/eva.db
+
+
+@BACKUPS_ARE_SQLITE
+def test_backup_is_named_by_the_utc_date_not_the_local_one(tmp_path, capsys, monkeypatch):
+    # 22:30 UTC is already the next day in Athens (UTC+2): the file must carry the UTC date.
+    late = datetime(2026, 12, 14, 22, 30, tzinfo=timezone.utc)
+    monkeypatch.setattr(ops, "datetime", type("Late", (datetime,), {"now": staticmethod(lambda tz=None: late)}))
+    folder = tmp_path / "backups"
+    assert ops.backup(str(folder)) == 0
+    assert [p.name for p in folder.glob("eva-*.db")] == ["eva-2026-12-14.db"]

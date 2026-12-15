@@ -9,7 +9,7 @@ import store
 from tests.differential.harness import CHAT_TOKEN, ApiSession
 from tests.support import raw
 
-pytestmark = pytest.mark.proofs_enforced  # these tests are the proof rule (D11): no existence-only bypass under EVA_TEST_DATA_ACCESS=api
+pytestmark = pytest.mark.proofs_enforced  # these tests are the proof rule (D11): no existence-only bypass
 
 HASH, OTHER = "resume-hash-for-tests-0001", "resume-hash-for-tests-0002"
 DEVICE = "device-hash-for-tests-0001"

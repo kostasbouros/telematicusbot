@@ -125,7 +125,7 @@ def test_health_reports_postgres_checks(pg_ops, capsys, monkeypatch):
     assert report["schema"]["status"] == "ok" and report["connections"]["status"] == "ok"
     assert report["last_backup"]["status"] == "stale" and report["healthy"] is False  # no dump yet
     assert report["replication"]["count"] == 0 and report["database_mb"] >= 0
-    assert ops.backup(str(folder), today=date.today()) == 0
+    assert ops.backup(str(folder), today=datetime.now(timezone.utc).date()) == 0
     capsys.readouterr()
     assert ops.health(folder=str(folder)) == 0
     assert _out(capsys)["last_backup"]["status"] == "ok"

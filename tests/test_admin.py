@@ -277,10 +277,21 @@ def test_upload_box_is_on_the_content_tab(monkeypatch, sign_in):  # AppTest cann
     assert any(m.value == "**:material/upload_file: Upload files**" for m in at.markdown)
 
 
-def test_feedback_page_creates_tables_on_an_empty_database(monkeypatch, tmp_path, sign_in):
-    monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "fresh.db"))  # as after a cloud restart
-    at = _logged_in(sign_in, FEEDBACK)
-    assert not at.exception
+@pytest.mark.own_api
+def test_feedback_page_opens_on_an_empty_database_after_the_api_restarts(monkeypatch, tmp_path, sign_in):
+    """As after a cloud restart on a new disk. Before API prompt 8 the page itself ran init_db; now the app never touches
+    the schema (tests/test_app.py) and the API creates the tables when it starts, before it serves the page's first call."""
+    from tests.differential.harness import ApiSession
+
+    monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "fresh.db"))
+    session = ApiSession(monkeypatch)
+    session.start()
+    session.sign_in_staff_per_call()
+    try:
+        at = _logged_in(sign_in, FEEDBACK)
+        assert not at.exception
+    finally:
+        session.stop()
 
 
 def test_feedback_item_shows_model_visitor_cost_and_reason(monkeypatch, sign_in):

@@ -16,9 +16,12 @@ from pydantic import BaseModel
 import app_settings as aps
 import config
 import db
+import store
 from eva_api import dbcall, mint_token, ratelimit
 from eva_api.app import create_app
 from eva_api.auth import access
+
+pytestmark = pytest.mark.own_api  # these tests build and start their own app (lifespan, tokens, refresh)
 
 CHAT, ADMIN = "chat-token-for-tests-" + "a" * 24, "admin-token-for-tests-" + "b" * 24
 VIEWER, EDITOR, BOSS, TRANS = "vic@example.com", "ed@example.com", "boss@example.com", "tina@example.com"
@@ -648,7 +651,9 @@ def test_refresh_calls_the_hook_instead_of_clearing_clients_when_a_secret_change
     db.set_setting("EVA_API_CHAT_TOKEN_SHA256", "synthetic-token-hash", "", "set", EDITOR, "test")
     seen = []
     monkeypatch.setattr(aps, "_clear_clients", lambda: seen.append("cleared"))
-    assert aps.refresh(on_secrets_changed=lambda: seen.append("hook")) is True
+    store.mark_data_process()  # this is the API's own refresh (eva_api.app._refresh_direct), not the app's
+    with store.direct():
+        assert aps.refresh(on_secrets_changed=lambda: seen.append("hook")) is True
     assert seen == ["hook"]
 
 

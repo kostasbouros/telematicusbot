@@ -1,0 +1,96 @@
+# Cloud Run service for Eva: two containers in one instance, sharing localhost (docs/DEPLOY_GCP.md, Part A).
+#   app  = Streamlit (ingress, port 8501, image default command behind boot_guard; NO database settings)
+#   api  = eva_api sidecar on 127.0.0.1:8000 (the only container with database settings; never exposed)
+# Replace every UPPER_CASE value, then:  gcloud run services replace deploy/cloudrun-service.yaml --region=REGION
+# No secret values live in this file: they are Secret Manager references.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: eva
+  annotations:
+    run.googleapis.com/ingress: all                 # "internal-and-cloud-load-balancing" once the load balancer is in front
+spec:
+  template:
+    metadata:
+      annotations:
+        run.googleapis.com/container-dependencies: '{"app":["api"]}'   # app starts after api passes its startup probe
+        run.googleapis.com/cpu-throttling: 'false'                        # instance-based billing: the api's settings poll and daily purge run between requests
+        run.googleapis.com/sessionAffinity: 'true'                       # Streamlit keeps a session per WebSocket (best effort)
+        autoscaling.knative.dev/minScale: '1'
+        autoscaling.knative.dev/maxScale: '3'                            # x DB_POOL_MAX must stay under Cloud SQL max_connections
+        run.googleapis.com/network-interfaces: '[{"network":"default","subnetwork":"default"}]'   # Direct VPC egress to Cloud SQL private IP
+        run.googleapis.com/vpc-access-egress: private-ranges-only
+    spec:
+      serviceAccountName: eva-run@PROJECT_ID.iam.gserviceaccount.com
+      timeoutSeconds: 3600                                               # WebSocket maximum
+      containers:
+        - name: app
+          image: REGION-docker.pkg.dev/PROJECT_ID/eva/eva:TAG
+          ports:
+            - name: http1
+              containerPort: 8501
+          resources:
+            limits: {cpu: "1", memory: 1Gi}
+          env:
+            - {name: EVA_API_URL, value: "http://127.0.0.1:8000"}
+            - {name: TRUSTED_PROXY_HOPS, value: "1"}                    # check it (DEPLOY_GCP.md, step A9)
+            - {name: STAFF_AUTH, value: oidc}
+            - {name: STAFF_ADMINS, value: "you@example.com"}
+            - {name: STAFF_EDITORS, value: ""}
+            - {name: STAFF_VIEWERS, value: ""}
+            - {name: STAFF_TRANSLATORS, value: ""}
+            - {name: STAFF_TRANSLATION_ADMINS, value: ""}
+            - {name: CONTENT_TWO_PERSON, value: "true"}
+            - {name: REDACT_STORED, value: "true"}
+            - name: EVA_API_TOKEN
+              valueFrom: {secretKeyRef: {name: eva-api-chat-token, key: latest}}
+            - name: EVA_API_ADMIN_TOKEN
+              valueFrom: {secretKeyRef: {name: eva-api-admin-token, key: latest}}
+            - name: ANTHROPIC_API_KEY
+              valueFrom: {secretKeyRef: {name: eva-anthropic-key, key: latest}}
+            - name: GEMINI_API_KEY
+              valueFrom: {secretKeyRef: {name: eva-gemini-key, key: latest}}
+          volumeMounts:
+            - {name: streamlit-secrets, mountPath: /home/eva/.streamlit}   # secrets.toml ([auth] for staff sign-in); not /app/.streamlit, which holds config.toml
+        - name: api
+          image: REGION-docker.pkg.dev/PROJECT_ID/eva/eva:TAG
+          command: ["python", "-m", "uvicorn", "eva_api.app:create_app", "--factory", "--host", "127.0.0.1", "--port", "8000", "--workers", "1"]
+          resources:
+            limits: {cpu: "1", memory: 512Mi}
+          startupProbe:
+            httpGet: {path: /readyz, port: 8000}
+            periodSeconds: 5
+            failureThreshold: 24                                         # up to 2 minutes for migrations on first start
+          env:
+            - {name: ENVIRONMENT, value: production}
+            - {name: DB_SSLMODE, value: verify-full}
+            - {name: DB_SSLROOTCERT, value: /secrets/db-ca/server-ca.pem}
+            - {name: DB_POOL_MAX, value: "5"}
+            - {name: STAFF_AUTH, value: oidc}
+            - {name: STAFF_ADMINS, value: "you@example.com"}
+            - {name: STAFF_EDITORS, value: ""}
+            - {name: STAFF_VIEWERS, value: ""}
+            - {name: STAFF_TRANSLATORS, value: ""}
+            - {name: STAFF_TRANSLATION_ADMINS, value: ""}
+            - {name: CONTENT_TWO_PERSON, value: "true"}
+            - {name: REDACT_STORED, value: "true"}
+            - {name: RETENTION_DAYS, value: "90"}
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: eva-database-url, key: latest}}
+            - name: DATABASE_MIGRATOR_URL
+              valueFrom: {secretKeyRef: {name: eva-database-migrator-url, key: latest}}
+            - name: EVA_API_CHAT_TOKEN_SHA256
+              valueFrom: {secretKeyRef: {name: eva-api-chat-token-sha256, key: latest}}
+            - name: EVA_API_ADMIN_TOKEN_SHA256
+              valueFrom: {secretKeyRef: {name: eva-api-admin-token-sha256, key: latest}}
+          volumeMounts:
+            - {name: db-ca, mountPath: /secrets/db-ca}
+      volumes:
+        - name: streamlit-secrets
+          secret:
+            secretName: eva-streamlit-secrets
+            items: [{key: latest, path: secrets.toml}]
+        - name: db-ca
+          secret:
+            secretName: eva-db-server-ca
+            items: [{key: latest, path: server-ca.pem}]

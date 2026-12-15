@@ -13,7 +13,7 @@ import hashlib
 import logging
 
 import config
-import store as db  # db itself, or the data API when DATA_ACCESS=api
+import store as db  # the data API: the app has no other way to its data
 
 log = logging.getLogger(__name__)
 OK, ALERT, DEGRADED = "ok", "alert", "degraded"

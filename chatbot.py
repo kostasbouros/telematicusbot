@@ -20,7 +20,7 @@ from contextlib import contextmanager
 import anthropic
 
 import config
-import store as db  # db itself, or the data API when DATA_ACCESS=api (docs/api/DESIGN.md 9.1)
+import store as db  # the data API: the app has no other way to its data (docs/api/DESIGN.md 9.1)
 import escalation
 import limits
 import logs
@@ -257,8 +257,8 @@ class ChatBot:
         self._bind_proofs()
 
     def _bind_proofs(self, extra=()):
-        """With DATA_ACCESS=api the chat may open only the chats this browser session can prove it holds: the hashes of its
-        resume tokens and its device token go with every call that names a chat (DESIGN 3.3). Nothing changes with db."""
+        """The chat may open only the chats this browser session can prove it holds: the hashes of its resume tokens and its
+        device token go with every call that names a chat (DESIGN 3.3)."""
         tokens = list(self.ss.resume_tokens.values()) + ([self.ss.device_token] if self.ss.device_token else [])
         db.client.bind_proofs([_resume_hash(t) for t in tokens] + list(extra))
 

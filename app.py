@@ -9,9 +9,13 @@ from itertools import chain
 import streamlit as st
 import streamlit.components.v1 as components
 
-import app_settings
-import config
-import store as db  # db itself, or the data API when DATA_ACCESS=api
+import boot_guard
+import config  # loads .env (or EVA_ENV_FILE) into the environment the guard checks
+
+boot_guard.refuse_database_env()  # before any data call: this process must hold no database variable
+
+import app_settings  # noqa: E402
+import store as db  # noqa: E402  the data API: the app has no other way to its data
 import limits
 import logs
 import routing
@@ -19,7 +23,7 @@ from chatbot import (DEVICE_COOKIE, DEVICE_COOKIE_HTTPS, UNRESOLVED_LIMIT, ChatB
                      device_cookie_name)
 from guardrails import clean_image, redact_pii, safe_markdown
 import i18n
-from prompts import business_hours_line, ensure_default_content
+from prompts import business_hours_line
 
 db.client.clear_staff()
 
@@ -103,19 +107,11 @@ WIDGET_CSS = """
 
 @st.cache_resource
 def _init_db():
+    """Logging and staff-facing warnings, once per process. The data API owns the schema, the first-run defaults and the
+    retention purge."""
     logs.setup()
-    if config.DATA_ACCESS == "direct":  # with the API, it owns the schema, the first-run defaults and the retention purge
-        db.init_db()
-        ensure_default_content()
-        i18n.ensure_default_ui_text()
     for warning in routing.retirement_warnings() + limits.unset_budget_warnings():  # staff-facing (admin page too)
         logging.warning(warning)
-
-
-@st.cache_resource(max_entries=1)
-def _purge_once(day):
-    """Direct mode's retention purge: keyed by the UTC date, so it runs on the first run of each day (the API has its own loop)."""
-    db.purge_older_than(config.RETENTION_DAYS)
 
 
 def _save_reply_feedback(entry, question):
@@ -295,8 +291,6 @@ def _with_typing_indicator(chunks, label):
 
 
 _init_db()
-if config.DATA_ACCESS == "direct":
-    _purge_once(datetime.now(timezone.utc).date().isoformat())
 app_settings.refresh()  # admin settings changed on the admin page apply from this run
 st.set_page_config(page_title="Eva · G4S Telematix", page_icon=":material/smart_toy:",
                    initial_sidebar_state="collapsed")

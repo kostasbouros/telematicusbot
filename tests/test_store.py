@@ -1,4 +1,4 @@
-"""store/ (API prompt 3): the codec, the reverse error mapping, timeouts, retry rules, request ids, and the facade switch.
+"""store/ (API prompt 3): the codec, the reverse error mapping, timeouts, retry rules, request ids, and the facade (HTTP only since API prompt 8).
 HTTP is faked with httpx.MockTransport or served by the real eva_api app through its test client. Synthetic values only."""
 import hashlib
 import inspect
@@ -97,11 +97,54 @@ def test_routed_equals_what_the_api_implements():
     assert set(store.ROUTED) == _implemented()
 
 
-def test_direct_mode_is_db_itself(monkeypatch):
-    monkeypatch.setattr(config, "DATA_ACCESS", "direct")
-    monkeypatch.setattr(db, "settings_version", lambda: "from db")
-    assert store.settings_version() == "from db"
-    assert store.list_categories() == db.list_categories()
+def test_there_is_no_direct_mode_a_routed_call_always_goes_over_http(monkeypatch):
+    """API prompt 8 removed DATA_ACCESS=direct: whatever the configuration, the app's data calls travel to the API."""
+    assert not hasattr(config, "DATA_ACCESS")
+
+    def reached_the_database():
+        raise AssertionError("store called db in the app process")
+    monkeypatch.setattr(db, "settings_version", reached_the_database)
+    fake = Fake(ok({"version": 41}))
+    previous = sc.install(fake.client())
+    try:
+        assert store.settings_version() == 41
+    finally:
+        sc.install(previous)
+    assert [r.url.path for r in fake.requests] == ["/v1/settings/version"]
+
+
+def test_direct_refuses_outside_a_data_process_before_anything_runs(monkeypatch):
+    monkeypatch.setitem(store._DATA_PROCESS, "marked", False)  # the Streamlit app never marks itself
+    ran = []
+    with pytest.raises(store.NotADataProcess):
+        with store.direct():
+            ran.append(True)
+    assert ran == []
+
+
+def test_an_unrouted_db_function_is_unreachable_from_the_app(monkeypatch):
+    monkeypatch.setitem(store._DATA_PROCESS, "marked", False)
+    calls = []
+    monkeypatch.setattr(db, "init_db", lambda: calls.append("init_db"))
+    with pytest.raises(store.NotADataProcess):
+        store.init_db()
+    assert calls == []
+    with pytest.raises(AttributeError):
+        store.no_such_function  # noqa: B018
+    with pytest.raises(AttributeError):
+        store.dbcore  # noqa: B018  db's own modules and helpers are not part of the facade
+    for name in store.SHARED:  # the exception classes and constants are db's own objects
+        assert getattr(store, name) is getattr(db, name)
+
+
+def test_inside_a_data_process_direct_reaches_db_and_says_which_database(monkeypatch):
+    import dbcore
+    monkeypatch.setitem(store._DATA_PROCESS, "marked", True)
+    assert store.backend_id() == "api"
+    with store.direct():
+        assert store.backend_id() == dbcore.backend_id()
+        assert store.settings_version() == db.settings_version()
+    assert store.backend_id() == "api"
 
 
 def test_concurrent_first_calls_build_one_client(monkeypatch):
@@ -125,7 +168,6 @@ def test_concurrent_first_calls_build_one_client(monkeypatch):
 
 
 def test_api_mode_without_configuration_fails_like_a_lost_database_without_echoing_anything(monkeypatch):
-    monkeypatch.setattr(config, "DATA_ACCESS", "api")
     monkeypatch.setattr(sc, "_CLIENT", None)
     monkeypatch.setattr(config, "EVA_API_URL", "")
     monkeypatch.setattr(config, "EVA_API_TOKEN", "")
@@ -165,12 +207,12 @@ def test_https_and_loopback_urls_are_accepted(monkeypatch):
         sc.Client().http.close()
 
 
-def test_data_access_and_url_and_token_are_locked_settings():
+def test_url_and_tokens_are_locked_settings_and_data_access_is_gone():
     import app_settings
-    for name in ("DATA_ACCESS", "EVA_API_URL", "EVA_API_TOKEN"):
+    for name in ("EVA_API_URL", "EVA_API_TOKEN", "EVA_API_ADMIN_TOKEN"):
         assert app_settings.SETTINGS[name].lock, name
     assert app_settings.SETTINGS["EVA_API_TOKEN"].kind == "secret"
-    assert app_settings.SETTINGS["DATA_ACCESS"].default == "direct"  # the default: nothing changes until someone switches it
+    assert "DATA_ACCESS" not in app_settings.SETTINGS  # API prompt 8: there is nothing to switch any more
 
 
 # --- request ids ---------------------------------------------------------------------------------------------------
@@ -200,7 +242,7 @@ def test_without_a_bound_id_each_call_gets_a_valid_new_one_and_a_bad_bound_id_is
 
 @pytest.fixture
 def live(monkeypatch):
-    """The real eva_api app in this process, store/ pointed at it (DATA_ACCESS=api)."""
+    """The real eva_api app in this process, store/ pointed at it."""
     session = ApiSession(monkeypatch)
     session.start()
     yield session
@@ -561,3 +603,19 @@ def test_the_http_libraries_never_log_a_request_url():
     import logging
     for name in ("httpx", "httpx2", "httpcore"):
         assert logging.getLogger(name).getEffectiveLevel() >= logging.WARNING, name
+
+
+def test_call_shapes_without_a_route_are_refused_in_the_app_and_send_nothing(monkeypatch):
+    """API prompt 8: the audit row with no chat and the list of every chat have no route; before the cutover store sent
+    them to db in-process. Now the app cannot make them at all."""
+    monkeypatch.setitem(store._DATA_PROCESS, "marked", False)
+    fake = Fake(ok())
+    previous = sc.install(fake.client())
+    try:
+        with pytest.raises(store.NotADataProcess):
+            store.record_tool_call(None, "lookup_device", "h" * 16, "ok", "claude-haiku-5-5")
+        with pytest.raises(store.NotADataProcess):
+            store.list_conversations()
+    finally:
+        sc.install(previous)
+    assert fake.requests == []

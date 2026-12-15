@@ -9,6 +9,7 @@ from streamlit.testing.v1 import AppTest
 import app_settings as aps
 import config
 import db
+import store
 from tests.support import raw
 
 PAGE = str(Path(__file__).parent.parent / "pages" / "admin.py")
@@ -108,6 +109,10 @@ def test_admin_token_hashes_are_environment_only_and_a_stored_row_is_ignored(mon
 
 def test_api_secret_hashes_are_masked_in_history_and_reach_the_environment():
     aps.save("EVA_API_CHAT_TOKEN_SHA256", KEY, "boss@example.com", "rotated", is_admin=True)
+    # The app's own settings read never carries a secret value (it travels only inside the API process): the environment
+    # that must hold the new hash is the API's, filled by the API's own refresh (eva_api.app._refresh_direct).
+    with store.direct():
+        aps.refresh(on_secrets_changed=lambda: None)
     assert os.environ["EVA_API_CHAT_TOKEN_SHA256"] == KEY
     assert db.settings_history()[0]["new_display"] == "set, ends …ab12"
     with db.connect() as conn:

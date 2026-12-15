@@ -12,7 +12,7 @@ from tests.differential.harness import ADMIN_TOKEN, CHAT_TOKEN, ApiSession
 from tests.support import raw
 from tests.support.race import race, results
 
-pytestmark = pytest.mark.proofs_enforced  # these tests are the proof rule (D11): no existence-only bypass under EVA_TEST_DATA_ACCESS=api
+pytestmark = pytest.mark.proofs_enforced  # these tests are the proof rule (D11): no existence-only bypass
 
 HASH = "resume-hash-for-tests-0001"
 OTHER = "resume-hash-for-tests-0002"

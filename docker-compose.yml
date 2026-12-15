@@ -1,0 +1,79 @@
+# Eva in three services (API prompt 8; docs/api/RUNBOOK.md): postgres, api (the only holder of database settings) and app
+# (Streamlit chat + staff portal, no database settings: boot_guard refuses to start it with any).
+#
+#   cp .env.postgres.example .env.postgres   # fill the role passwords (never commit the filled files)
+#   cp .env.api.example .env.api             # DB_PATH (SQLite) or DATABASE_URL (PostgreSQL), token hashes, STAFF_*
+#   cp .env.app.example .env.app             # tokens, provider keys
+#   docker compose up -d --build
+#
+# One network namespace (the `net` service) holds all three, so every hop stays on loopback:
+#   app -> http://127.0.0.1:8000 (the data API)   -- the only place store/ accepts plain HTTP
+#   api -> 127.0.0.1:5432 (postgres)              -- the only place dbcore accepts a database without TLS verify-full
+# Only the app's port 8501 is published, on the host's loopback; put HTTPS (Caddy, a load balancer) in front of it.
+# The API port and the database port are never published.
+#
+# SQLite: leave DATABASE_URL empty in .env.api; the database lives in the eva-data volume; keep --workers 1.
+# PostgreSQL: set DATABASE_URL / DATABASE_MIGRATOR_URL in .env.api to postgresql://...@127.0.0.1:5432/eva; only the api
+# restarts. Production with a managed database (Cloud SQL): point DATABASE_URL at it with ENVIRONMENT=production,
+# DB_SSLMODE=verify-full and DB_SSLROOTCERT (enforced), and remove the postgres service.
+name: eva
+
+services:
+  net:
+    image: eva:local
+    command: ["python", "-c", "import signal; signal.pause()"]  # holds the shared network namespace, does nothing else
+    ports:
+      - "127.0.0.1:8501:8501"       # the app
+    healthcheck:
+      disable: true                 # the image's own check is the app's; this service only holds the namespace
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16
+    env_file: .env.postgres
+    network_mode: "service:net"
+    volumes:
+      - eva-pg:/var/lib/postgresql/data
+      - ./deploy/postgres-init.sh:/docker-entrypoint-initdb.d/10-eva-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d eva"]  # TCP: not ready while the init script runs
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  api:
+    build: .
+    image: eva:local
+    command: ["python", "-m", "uvicorn", "eva_api.app:create_app", "--factory", "--host", "127.0.0.1", "--port", "8000",
+              "--workers", "1", "--timeout-graceful-shutdown", "20"]
+    env_file: .env.api
+    network_mode: "service:net"
+    volumes:
+      - eva-data:/app/data          # SQLite file and ops.py backups (SQLite mode); harmless with PostgreSQL
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 6
+    restart: unless-stopped
+
+  app:
+    image: eva:local
+    # Default CMD of the image: python -m boot_guard && exec streamlit run app.py
+    env_file: .env.app
+    network_mode: "service:net"
+    volumes:
+      - ./.streamlit/secrets.toml:/app/.streamlit/secrets.toml:ro   # staff OIDC sign-in; holds no database setting
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  eva-data:
+  eva-pg:

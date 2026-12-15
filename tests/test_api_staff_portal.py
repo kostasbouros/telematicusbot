@@ -96,6 +96,24 @@ def test_staff_session_api_preserves_idle_timeout_and_argument(api, monkeypatch)
         store.client.reset_staff(token)
 
 
+@pytest.mark.staff_identity_enforced
+def test_a_translator_records_only_their_own_session_and_reaches_no_other_staff_route(api, monkeypatch):
+    """A translator signs in to the Translations page like anyone else: staff_seen/staff_idle accept every staff role, for
+    the caller's own row only. Before API prompt 8 they needed viewer, so a translator could not sign in over the API."""
+    me, other = "translator@example.com", "editor@example.com"
+    monkeypatch.setattr(config, "STAFF_TRANSLATORS", {me})
+    monkeypatch.setattr(config, "STAFF_EDITORS", {other})
+    seen = api.http.put("/v1/staff-sessions/current", headers=headers(me, "translator"), params={"idle-minutes": 30})
+    assert seen.status_code == 200 and seen.json() == {"active": True}
+    assert api.http.get("/v1/staff-sessions/current", headers=headers(me, "translator"),
+                        params={"idle-minutes": 30}).json() == {"idle": False}
+    someone_else = api.http.get("/v1/staff-sessions/current", headers=headers(me, "translator"),
+                                params={"email": other, "idle-minutes": 30})
+    assert someone_else.status_code == 403
+    for path in ("/v1/handoffs", "/v1/feedback"):  # a translator still reaches nothing else of the portal
+        assert api.http.get(path, headers=headers(me, "translator")).status_code == 403, path
+
+
 def test_audit_and_analytics_windows_reject_invalid_or_oversized_ranges(api, monkeypatch):
     actor = "viewer@example.com"
     monkeypatch.setattr(config, "STAFF_VIEWERS", {actor})
@@ -107,6 +125,23 @@ def test_audit_and_analytics_windows_reject_invalid_or_oversized_ranges(api, mon
                                        headers=headers(actor, "viewer"))
         assert too_wide.status_code == 422 and too_wide.json()["code"] == "validation_failed"
         assert reversed_window.status_code == 422 and reversed_window.json()["code"] == "validation_failed"
+
+
+@pytest.mark.staff_identity_enforced
+def test_any_staff_role_clears_only_its_own_login_bucket_and_editors_any(api, monkeypatch):
+    """The portal clears the signed-in person's failed-login counter after a password sign-in. Viewers and translators
+    sign in too (before API prompt 8 this route needed an editor, so they could not); someone else's bucket stays editor-only."""
+    viewer, translator, editor = "v@example.com", "t@example.com", "e@example.com"
+    monkeypatch.setattr(config, "STAFF_VIEWERS", {viewer})
+    monkeypatch.setattr(config, "STAFF_TRANSLATORS", {translator})
+    monkeypatch.setattr(config, "STAFF_EDITORS", {editor})
+    for actor, role in ((viewer, "viewer"), (translator, "translator")):
+        own = api.http.post("/v1/rate-limit-resets", json={"key": f"login:{actor}"}, headers=headers(actor, role))
+        assert own.status_code == 204, actor
+        other = api.http.post("/v1/rate-limit-resets", json={"key": f"login:{editor}"}, headers=headers(actor, role))
+        assert other.status_code == 403 and other.json()["code"] == "forbidden_role", actor
+    assert api.http.post("/v1/rate-limit-resets", json={"key": f"login:{viewer}"},
+                         headers=headers(editor)).status_code == 204
 
 
 def test_rate_bucket_reset_is_login_only_and_does_not_log_the_key(api, monkeypatch, caplog):

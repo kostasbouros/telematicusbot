@@ -21,8 +21,9 @@ def _call(method, path, **kwargs):
 
 
 def list_conversations(ids=None, limit=50):
-    if ids is None:  # the staff list (every chat): not a chat-scope route, still db until the portal moves
-        return db.list_conversations(ids, limit)
+    if ids is None:  # every chat: no route (the app lists only its own session's chats); only a data process lists all
+        import store
+        raise store.NotADataProcess("store.list_conversations() without ids has no route")
     ids = list(ids)
     if limit <= 0:
         return []
@@ -72,8 +73,9 @@ def takeover_holder(conversation_id):
 
 
 def record_tool_call(conversation_id, tool, args_hash, status, model):
-    if conversation_id is None:  # an audit row with no chat is not a chat-scope write (the route is per chat): db, as before
-        return db.record_tool_call(conversation_id, tool, args_hash, status, model)
+    if conversation_id is None:  # the route is per chat; the chat always creates its conversation before a tool runs
+        import store
+        raise store.NotADataProcess("store.record_tool_call() without a conversation has no route")
     body = {"tool": tool, "args_hash": args_hash, "status": status, "model": model}
     if _call("POST", f"/v1/conversations/{conversation_id}/tool-calls", body=body, key=_key(), absent={"not_found": False}) is False:
         raise db.IntegrityError("conversation not found")

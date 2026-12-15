@@ -11546,7 +11546,7 @@
         "x-db-functions": [
           "reset_bucket"
         ],
-        "x-min-role": "editor"
+        "x-min-role": "staff"
       }
     },
     "/v1/ratings": {
@@ -13273,7 +13273,7 @@
         "x-db-functions": [
           "staff_idle"
         ],
-        "x-min-role": "viewer"
+        "x-min-role": "staff"
       },
       "put": {
         "operationId": "put_staff_sessions_current",
@@ -13395,7 +13395,7 @@
         "x-db-functions": [
           "staff_seen"
         ],
-        "x-min-role": "viewer"
+        "x-min-role": "staff"
       }
     },
     "/v1/tickets": {

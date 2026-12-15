@@ -34,7 +34,7 @@ She never asks for passwords or card numbers, never promises dates, prices or re
 customers or competitors.
 
 ### The people involved
-| Role | Can do | Set in `.env` |
+| Role | Can do | Set in `.env.app` and `.env.api` (same value in both) |
 |---|---|---|
 | Customer | Chat with Eva, ask for a person, rate answers | nothing (public) |
 | Viewer | Read every staff page, change nothing | `STAFF_VIEWERS` |
@@ -45,7 +45,7 @@ customers or competitors.
 
 Admins (`STAFF_ADMINS`) also have translation admin rights. Each list holds work email addresses separated by
 commas. The lists are read only when Eva starts, and
-only an engineer can change them (in `.env`). That is on purpose: nobody can give themselves more rights from
+only an engineer can change them (in `.env.app` and `.env.api`). That is on purpose: nobody can give themselves more rights from
 the screen.
 
 ### The staff pages
@@ -98,37 +98,49 @@ When the environment is active, the prompt starts with `(.venv)`. Activate it ag
 2. Copy it once. You will not be able to read it again in the Console.
 3. Billing is by use: set a spending limit in the Console too (Part 4 sets Eva's own caps).
 
-### Step 4. Create your `.env` file
+### Step 4. Create the two settings files
+Eva runs as **two programs**. The **data service** (`eva_api`) is the only one that opens the database. The **app**
+(the chat and the staff pages) gets all its data from the data service. Each program has its own settings file:
 ```
-copy .env.example .env
+copy .env.api.example .env.api
+copy .env.app.example .env.app
 ```
-(`cp .env.example .env` on macOS or Linux.) Open `.env` in a text editor and paste your key after
-`ANTHROPIC_API_KEY=`, with no spaces or quotes. Never share this file or commit it to git.
+(`cp` on macOS or Linux.) Never share these files or commit them to git.
 
-Leave every other line as it is for now. Each line has a comment that explains it.
+1. Make the two passwords the programs use to talk to each other (the "service tokens"). Run this command twice:
+   ```
+   python -m eva_api.mint_token
+   ```
+   Each run prints a `token:` line and a `sha256:` line, and you will not see them again. Paste:
+   - the first run's **token** into `.env.app` after `EVA_API_TOKEN=`, and its **sha256** into `.env.api` after
+     `EVA_API_CHAT_TOKEN_SHA256=`;
+   - the second run's **token** into `.env.app` after `EVA_API_ADMIN_TOKEN=`, and its **sha256** into `.env.api`
+     after `EVA_API_ADMIN_TOKEN_SHA256=`.
+2. Paste your Anthropic key into `.env.app` after `ANTHROPIC_API_KEY=`, with no spaces or quotes.
+3. In **both** files, fill the same staff lists (`STAFF_ADMINS`, `STAFF_EDITORS`, ...). Part 3 explains them.
+
+Leave every other line as it is for now. Do **not** add `DB_PATH` or `DATABASE_URL` to `.env.app`. If you do, the
+app refuses to start and names the setting to remove. This keeps the chat from ever reaching the database by mistake.
 
 ### Step 5. Start Eva
+Open two terminals, both in the project folder with the environment active. Start the data service first:
 ```
-streamlit run app.py
+$env:EVA_ENV_FILE=".env.api"; python -m uvicorn eva_api.app:create_app --factory --host 127.0.0.1 --port 8000 --workers 1
 ```
-Eva opens in your browser, normally at http://localhost:8501. If that port is busy Streamlit uses the next one
-(8502 and so on) and prints the address. Stop Eva with `Ctrl+C` in the terminal.
+and then, in the second terminal, the app:
+```
+$env:EVA_ENV_FILE=".env.app"; streamlit run app.py
+```
+(macOS or Linux: `EVA_ENV_FILE=.env.api python -m uvicorn ...` and `EVA_ENV_FILE=.env.app streamlit run app.py`.)
+Eva opens in your browser, normally at http://localhost:8501. If that port is busy, Streamlit uses the next one
+(8502 and so on) and prints the address. Stop each program with `Ctrl+C` in its terminal, the app first.
 
-The first start creates the database (`data/eva.db`) and imports Eva's starting knowledge from the
+The data service's first start creates the database (`data/eva.db`) and imports Eva's starting knowledge from the
 `knowledge/` folder. After that, the knowledge is edited in the admin page and the folder is not read again.
 
-### Optional: keep database access on a separate API host
-
-The local setup above runs Eva in direct mode. For a separate data service, run `eva_api` and Streamlit as two
-processes and set `DATA_ACCESS=api` for the Streamlit process. The API host owns `DB_PATH` or `DATABASE_URL`, the
-staff allowlists and the SHA-256 hashes of the chat/admin service tokens. The app host needs `EVA_API_URL`,
-`EVA_API_TOKEN` and `EVA_API_ADMIN_TOKEN`, but no database credentials. Start the API before Streamlit.
-
-Generate the two tokens with `python -m eva_api.mint_token` (once per scope); store the raw values only in the
-app's secret store and configure the corresponding hashes in the API's Data API settings. For SQLite, run a single
-API worker. API mode initializes the database and defaults in the API process and runs retention at startup and
-daily; Streamlit does not. Deployment commands, token rotation, PostgreSQL worker guidance and API security details
-are in the Data API section of [README.md](README.md).
+With Docker you can start everything with one command: `docker compose up -d --build` (see "Where Eva runs" in
+Part 6). For servers, upgrades, switching to PostgreSQL, changing the service tokens and what to do when something
+breaks, see [docs/api/RUNBOOK.md](docs/api/RUNBOOK.md).
 
 ### Step 6. Check that it works
 1. In the chat, type: `My tracker on IKX-1234 stopped updating, call me on 6912345678 after 5pm`.
@@ -136,8 +148,8 @@ are in the Data API section of [README.md](README.md).
 3. Answer `yes`. A blue banner shows a request number such as **REQ-7K3F9Q** (a random reference), with the plate
    and phone.
 
-If an error appears instead, see the troubleshooting table in Part 9. The most common cause is a missing or
-mistyped API key.
+If an error appears instead, see the troubleshooting table in Part 9. The most common causes are a missing or
+mistyped API key, the data service not running, or a token pasted into the wrong line.
 
 Optional safety net: run `pytest -q`. Tests mock model clients and do not call paid services. To run the suite
 against both database backends, use `bash tools/test_all.sh`.
@@ -146,7 +158,7 @@ against both database backends, use `bash tools/test_all.sh`.
 
 ## 3. First sign-in: choose how staff sign in
 
-Until sign-in is set up, every staff page stays closed. That is deliberate. Choose one of two modes in `.env`.
+Until sign-in is set up, every staff page stays closed. That is deliberate. Choose one of two modes, in both `.env.app` and `.env.api`.
 
 ### Mode A: company sign-in (recommended)
 `STAFF_AUTH=oidc` uses your company identity provider (for example Google Workspace or Microsoft Entra). It
@@ -164,13 +176,15 @@ password. The username is the person's work email. Passwords are never stored, o
    ```
 2. Type your work email, then a password of at least 12 characters, then the password again. Nothing shows
    while you type. The command prints one line like `you@company.com=scrypt$...$...`.
-3. Open `.env` and set these lines (use your own email):
+3. Open `.env.app` **and** `.env.api` and set these lines in both (use your own email):
    ```
    STAFF_AUTH=password
    STAFF_ADMINS=you@company.com
-   STAFF_PASSWORD_HASHES=you@company.com=scrypt$...$...
+   STAFF_PASSWORD_HASHES='you@company.com=scrypt$...$...'
    ```
-4. Restart Eva (`Ctrl+C`, then `streamlit run app.py`). `.env` is read only at start.
+   Keep the single quotes around the hash line. Without them Docker reads the `$` signs as variables and
+   blanks the line, and then nobody can sign in.
+4. Restart both programs (`Ctrl+C`, then the two start commands of Part 2, step 5). The files are read only at start.
 5. Open http://localhost:8501/admin. A sign-in box asks for **Username** and **Password**. Enter your email
    and password.
 
@@ -235,7 +249,7 @@ Work through these in order. The values are suggestions: decide them with whoeve
 | Rate limits | **Trusted proxy hops** | Leave at 0 unless a reverse proxy sits in front of Eva. Then set the number of proxies. Too high a value lets visitors fake their address. |
 | Models & replies | **Competitors** | Names Eva must hide in answers, separated by commas. |
 | Models & replies | **Model** and **Fast model** | Keep the defaults unless you have run the golden set (Part 6) on the new model. |
-| Privacy & operations | **Retention days** | Chats older than this are deleted at startup and daily (API mode), or when Eva starts (direct mode); default 90. Agree the number with your privacy adviser and state it in your privacy notice. |
+| Privacy & operations | **Retention days** | Chats older than this are deleted by the data service when it starts and then daily; default 90. Agree the number with your privacy adviser and state it in your privacy notice. |
 | Privacy & operations | **Resume minutes** | A page refresh reopens the customer's chat if it was active within this many minutes (default 120; 0 = off). Anyone with the address-bar link can open the chat until then. |
 | Privacy & operations | **Remember device** | On by default. Customers may tick "Remember my chats on this device" (off for each customer until they tick it; hidden in the website widget). Anyone using that device later sees those chats. Counsel to confirm (docs/OPEN_ITEMS.md). |
 | Privacy & operations | **Backup retention days** | How long dated backups are kept (default 30). |
@@ -253,8 +267,8 @@ Eva always has the two Claude models. Two more can make her cheaper:
 ### Changing the API key later
 Provider keys are environment-only and cannot be changed in the Providers group. To rotate
 `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`, update the app process's secret store and restart that process. Keep the
-new value out of the database and source control. For `DATA_ACCESS=api`, model-provider keys belong on the
-Streamlit host, not the API host.
+new value out of the database and source control. Model-provider keys belong in the app's settings (`.env.app`), never
+in the data service's.
 
 ### Messages you may see in Settings
 | Message | What it means | What to do |
@@ -374,13 +388,17 @@ Run it after changing models or safety content, and ask the person who owns the 
 
 ### Where Eva runs
 - **A computer in the office:** simple, fine for a trial. Eva is only reachable while it runs.
-- **A server:** the right choice for real customers. Keep the database on a disk that survives restarts, and put
-  a reverse proxy with WebSocket support in front of Streamlit.
-- **Streamlit Community Cloud:** quick to set up (secrets go in the app's Secrets box), but its disk is wiped on
-  every restart, so history, settings and backups are lost. Use it for demos, not for production.
+- **A server:** the right choice for real customers. `docker compose up -d` starts the data service, the app and
+  (if you use it) PostgreSQL together (`docker-compose.yml`). Keep the database on a disk that survives restarts,
+  and put a reverse proxy with WebSocket support in front of the app (port 8501). The data service is never
+  exposed to the internet. Step by step: [docs/api/RUNBOOK.md](docs/api/RUNBOOK.md).
+- **Google Cloud:** Cloud Run with a Cloud SQL database (Google looks after the servers), or one virtual machine with
+  Docker (cheaper). Step by step for both: [docs/DEPLOY_GCP.md](docs/DEPLOY_GCP.md).
+- **Streamlit Community Cloud:** can host the app only. The data service must run on a server of yours, reachable
+  over HTTPS. Use it for demos.
 
-Run **one** Streamlit process. Settings changes in the admin page reach other running copies only after those
-restart.
+Run **one** data-service process with SQLite. With PostgreSQL (for example on Cloud Run) several are fine. Settings changes in the admin page reach the
+other process within a few seconds (the data service checks every 5 seconds) or after a restart.
 
 ### Put Eva on the website
 Eva can sit on any page as a round chat button at the bottom right. After a few seconds a short greeting
@@ -401,8 +419,10 @@ Inside the panel the layout is compact. Chat history and the whole-chat rating a
 panel's arrow button opens it).
 
 ### Backups and health checks (on the server)
-Eva's data lives in one file. Back it up every day. These commands use no paid service and print a result;
-they exit with an error if something is wrong, so a scheduler can alert you.
+Eva's data lives in one file, on the data service's side. Back it up every day. Run these commands **where the data
+service runs** (with Docker: `docker compose exec api python ops.py ...`). The app has no access to the database,
+so they do not work there. They use no paid service and print a result; they exit with an error if something is
+wrong, so a scheduler can alert you.
 ```
 python ops.py backup --dir backups        # dated, integrity-checked copy; older than the retention is deleted
 python ops.py restore-test --dir backups  # opens a copy of the newest backup and checks it
@@ -410,7 +430,8 @@ python ops.py health                      # database write, free disk, last succ
 ```
 Schedule them (for example with cron: backup every night, restore test every week, health every 10 minutes).
 Copy each backup off the server, encrypted, to a second place, with the same retention. To restore: stop Eva,
-copy the chosen backup over the database file, delete the `-wal` and `-shm` files next to it, start Eva again.
+stop the app, then the data service, copy the chosen backup over the database file, delete the `-wal` and `-shm` files
+next to it, then start the data service and the app again.
 Details and an example schedule are in the README, section "Operations".
 
 If Eva runs on PostgreSQL (your engineer sets `DATABASE_URL`), the same three commands work, but the backup is a
@@ -642,7 +663,7 @@ Erased chats can still sit in older backups until those backups expire (30 days 
 restore a backup, erase the same conversations again; the erasure log on this page tells you which.
 
 ### Occasionally
-- **A person joins or leaves:** an engineer edits the staff lists in `.env` and restarts Eva. In password mode,
+- **A person joins or leaves:** an engineer edits the staff lists in `.env.app` and `.env.api` and restarts both programs. In password mode,
   add or remove their hash too (Part 3).
 - **A provider key is exposed or changes:** update the appropriate environment secret, restart the process that
   uses it, and revoke the old key in the provider's console. Provider and translation keys are not set in Admin
@@ -673,7 +694,8 @@ uses a changed environment value. Changes made in the Settings tab need no resta
 | Symptom | Likely cause | What to do |
 |---|---|---|
 | Every answer fails, or Eva says she is unavailable | `ANTHROPIC_API_KEY` is empty, mistyped or revoked | Check the app process environment and restart it after correcting the key |
-| Staff pages or chats show an API-unavailable error | The API process is stopped, unreachable, or its token settings do not match | Start the API, check `EVA_API_URL` and the app's chat/admin tokens, then check API readiness |
+| Staff pages or chats show an API-unavailable error, or customers see "Eva is unavailable" | The data service is stopped, unreachable, or its token settings do not match | Start the data service first, check `EVA_API_URL` and the app's chat/admin tokens, then open http://127.0.0.1:8000/readyz on the data service's machine (it should say `ready`). More in [docs/api/RUNBOOK.md](docs/api/RUNBOOK.md) section 7 |
+| The app stops at once with "Eva app refuses to start: database settings are present in its environment (...)" | A database setting (`DB_PATH`, `DATABASE_URL`, ...) is in the app's settings | Remove the setting it names from `.env.app` (or the app's secrets) and keep it only in `.env.api`. Never paste its value into a message or ticket |
 | "Password sign-in is on, but no staff passwords are set" | `STAFF_AUTH=password` with no `STAFF_PASSWORD_HASHES` | Part 3, mode B |
 | "Staff sign-in is not configured" | `STAFF_AUTH=oidc` without the `[auth]` section in `.streamlit/secrets.toml` | README, "Staff sign-in", or switch to password mode |
 | "This account is not allowed to open the staff pages" | The email is in no staff list | Ask an engineer to add it and restart |

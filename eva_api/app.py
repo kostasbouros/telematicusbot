@@ -35,7 +35,7 @@ def _startup():
 
 
 def _first_run_and_retention():
-    """What the app does itself with DATA_ACCESS=direct and the API does once it owns the data: the first-run defaults
+    """What only the API does, because it owns the data: the first-run defaults
     (knowledge/*.md and UI text; both only fill what is missing) and the scheduled retention purges.
     Manual purges require an audited, idempotent admin request. A startup failure is logged by class name and never stops the API."""
     import config
@@ -118,6 +118,7 @@ async def _on_http(request, exc):
 
 
 def create_app():
+    store.mark_data_process()  # this process is the data layer: store.direct() is allowed here, and nowhere else
     app = FastAPI(title="Eva data API", docs_url=None, redoc_url=None, openapi_url=None, lifespan=_lifespan)
     app.add_middleware(ApiMiddleware)
     app.add_exception_handler(ProblemError, _on_problem)

@@ -18,8 +18,6 @@ st.title("Lessons")
 EDITOR = require_staff() == "editor"
 staff_nav()
 show_notices()
-if config.DATA_ACCESS != "api":
-    db.init_db()
 ME = staff_email()
 
 active_count, tokens = db.lesson_usage()

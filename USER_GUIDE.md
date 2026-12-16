@@ -291,7 +291,7 @@ Eva always has the two Claude models. Two more can make her cheaper:
   conversations.
 
 ### Changing the API key later
-The same applies to `GOOGLE_TRANSLATE_API_KEY` (Translations group) and `SMTP_PASSWORD` (Notifications group).
+The same applies to `GOOGLE_TRANSLATE_API_KEY` (Translations group) and `SMTP_PASSWORD` (Notifications group). `HANDOFF_MCP_URL` (Notifications group) works the same way: it contains the access key to the Zoho Desk ticket server, so treat it like a password.
 An admin can paste a new `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` in the Providers group. It takes effect within
 seconds, without a restart, and overrides the key in `.env.app`; **Reset** goes back to the `.env.app` key. The page
 shows only the key's last 4 characters, and the settings history never holds the key. The key is stored in plain text

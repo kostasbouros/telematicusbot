@@ -191,7 +191,8 @@ def _pin_config(monkeypatch):
     monkeypatch.setenv("PRODUCTS", "")
     # Handoff email off unless a test turns it on (tests/test_handoff_mail.py): no test ever reaches a mail server.
     for name, value in (("HANDOFF_NOTIFY_EMAILS", []), ("SMTP_HOST", ""), ("SMTP_FROM", ""), ("SMTP_USERNAME", ""),
-                        ("SMTP_PASSWORD", "")):
+                        ("SMTP_PASSWORD", ""), ("HANDOFF_MCP_URL", ""), ("HANDOFF_MCP_ORG_ID", ""),
+                        ("HANDOFF_MCP_DEPARTMENT_ID", ""), ("HANDOFF_MCP_CONTACT_ID", "")):
         monkeypatch.setattr(config, name, value)
         monkeypatch.setenv(name, "")
     # Staff sign-in: OIDC with empty allowlists unless a test signs someone in (tests/test_security.py).

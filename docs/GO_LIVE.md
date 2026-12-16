@@ -55,6 +55,8 @@ every rehearsal in this repository used synthetic data.
 
 - [ ] Settings > **Notifications**: enter the staff recipient address(es) in `HANDOFF_NOTIFY_EMAILS`, plus the mail
       server (`SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`), `SMTP_FROM`, `SMTP_USERNAME` and `SMTP_PASSWORD`.
+      Zoho Desk ticket mirror: `HANDOFF_MCP_URL` (secret, the evabotticketing address from Zoho MCP), `HANDOFF_MCP_DEPARTMENT_ID`,
+      `HANDOFF_MCP_CONTACT_ID` (a shared "Eva bot" contact) and optionally `HANDOFF_MCP_ORG_ID`. Empty URL = no Desk ticket.
       **Do not put the address in the repository or in a file that is committed**; it is public. Nothing is sent
       until recipients, server and sender are all set.
 - [ ] Ask your IT to allow the sending account to sign in over SMTP and to send as the `SMTP_FROM` address.

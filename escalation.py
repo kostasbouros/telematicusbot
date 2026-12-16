@@ -1,5 +1,6 @@
 """Support requests and human handoffs: a ticket in SQLite."""
 import handoff_mail
+import handoff_mcp
 import store as db  # the data API: the app has no other way to its data
 from guardrails import redact_pii
 
@@ -16,4 +17,8 @@ def create_handoff(conversation_id, kind, fields, contact=None, idempotency_key=
         handoff_mail.notify(ticket, db.request_number(ticket), conversation_id,
                             {k: v for k, v in clean.items() if k != "payload"} | (contact or {})
                             | {"kind": kind, "product": product})
+    if handoff_mcp.enabled():  # mirror to Zoho Desk (handoff_mcp.py); same details as the email, same once-per-ticket rule
+        handoff_mcp.notify(ticket, db.request_number(ticket), conversation_id,
+                           {k: v for k, v in clean.items() if k != "payload"} | (contact or {})
+                           | {"kind": kind, "product": product})
     return ticket

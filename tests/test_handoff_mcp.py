@@ -1,0 +1,208 @@
+"""Ticket mirror (handoff_mcp.py, decided 2026-12-16): each new handoff ticket is also created in Zoho Desk through the
+evabotticketing MCP server, once, in the background; the URL holds the access key and never leaks; a failure never
+breaks the chat. The server is always faked (httpx.MockTransport): no test reaches the network."""
+import json
+import logging
+
+import httpx
+import pytest
+
+import app_settings
+import config
+import handoff_mcp
+from fakes import FakeClient, session
+from chatbot import ChatBot
+
+URL = "https://desk-mcp.example.com/mcp/synthetic-key-0123456789/message"  # synthetic: the real one lives in Admin > Settings
+
+
+@pytest.fixture
+def mcp_on(monkeypatch):
+    monkeypatch.setattr(config, "HANDOFF_MCP_URL", URL)
+    monkeypatch.setattr(config, "HANDOFF_MCP_ORG_ID", "111")
+    monkeypatch.setattr(config, "HANDOFF_MCP_DEPARTMENT_ID", "222")
+    monkeypatch.setattr(config, "HANDOFF_MCP_CONTACT_ID", "333")
+    started = []
+    monkeypatch.setattr(handoff_mcp, "_spawn", lambda target, *args: started.append(args))
+    monkeypatch.setattr(handoff_mcp, "_SENT", set())
+    return started
+
+
+def _fake_server(monkeypatch, handler):
+    """Route handoff_mcp's httpx.Client through a MockTransport; returns the list of requests seen."""
+    seen = []
+
+    def serve(request):
+        seen.append(request)
+        return handler(request)
+    real = httpx.Client
+    monkeypatch.setattr(handoff_mcp.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(serve), **{
+        k: v for k, v in kw.items() if k != "verify"}))
+    return seen
+
+
+def _ok(request):
+    body = json.loads(request.content)
+    if body.get("method") == "initialize":
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": {}})
+    if "id" not in body:
+        return httpx.Response(202)
+    return httpx.Response(200, json={"jsonrpc": "2.0", "id": 2, "result": {
+        "isError": False, "structuredContent": {"status": "success", "data": {}}}})
+
+
+def _bot():
+    ss = session()
+    ss.lang = "en"
+    ss.disclosure_shown_at = "2026-12-16T10:00:00+00:00"
+    bot = ChatBot(ss, FakeClient())
+    ss.pii.update({"[PHONE_1]": "6912345678", "[NAME_1]": "Maria Test", "[PLATE_1]": "ΙΚΧ-1234"})
+    return ss, bot
+
+
+def test_off_by_default_sends_nothing(monkeypatch):
+    assert not handoff_mcp.enabled()
+    started = []
+    monkeypatch.setattr(handoff_mcp, "_spawn", lambda *a: started.append(a))
+    _, bot = _bot()
+    bot.request_human("customer_button")
+    assert started == []
+
+
+def test_needs_department_and_contact(monkeypatch):
+    monkeypatch.setattr(config, "HANDOFF_MCP_URL", URL)
+    assert not handoff_mcp.enabled()  # URL alone is not enough
+
+
+def test_button_ticket_is_mirrored_once_with_full_details(mcp_on):
+    ss, bot = _bot()
+    ticket = bot.request_human("customer_button")
+    assert len(mcp_on) == 1
+    ticket_id, arguments = mcp_on[0]
+    body = arguments["body"]
+    assert ticket_id == ticket and arguments["query_params"] == {"orgId": "111"}
+    assert body["departmentId"] == "222" and body["contactId"] == "333" and body["phone"] == "6912345678"
+    assert "REQ-" in body["subject"] and "Maria Test" in body["description"] and "ΙΚΧ-1234" in body["description"]
+    bot.request_human("customer_button")  # the same ticket again: no second Desk ticket
+    assert len(mcp_on) == 1
+
+
+def test_model_escalation_is_mirrored_with_priority_and_product(mcp_on):
+    ss, bot = _bot()
+    ss.product = "product-a"
+    bot.handle_tool_use("escalate_to_human", {"reason": "theft", "summary": "Vehicle stolen", "urgency": "high",
+                                              "contact_phone": "[PHONE_1]"})
+    body = mcp_on[0][1]["body"]
+    assert body["priority"] == "High" and "Product: product-a" in body["description"]
+
+
+def test_staff_only_data_never_goes_out(mcp_on):
+    ss, bot = _bot()
+    bot.request_human("customer_button")
+    text = json.dumps(mcp_on[0][1])
+    for secret in ("client_ip", "user_agent", "staff_actor", "payload"):
+        assert secret not in text
+
+
+def test_handshake_then_one_ticket_call_through_the_gateway(monkeypatch, mcp_on):
+    seen = _fake_server(monkeypatch, _ok)
+    handoff_mcp._send(handoff_mcp.compose("REQ-1", 7, {"summary": "x"}))
+    bodies = [json.loads(r.content) for r in seen]
+    assert [b.get("method") for b in bodies] == ["initialize", "notifications/initialized", "tools/call"]
+    call = bodies[2]["params"]
+    assert call["name"] == "ZohoMCP_executeTool"
+    assert call["arguments"]["body"]["tool_name"] == "ZohoDesk_createTicket"
+    assert call["arguments"]["body"]["service_name"] == "ZohoDesk"
+    assert all(str(r.url) == URL for r in seen)
+
+
+def test_event_stream_replies_and_session_id_are_handled(monkeypatch, mcp_on):
+    def handler(request):
+        body = json.loads(request.content)
+        if body.get("method") == "initialize":
+            return httpx.Response(200, headers={"mcp-session-id": "abc", "content-type": "text/event-stream"},
+                                  text='data: {"jsonrpc":"2.0","id":1,"result":{}}\n\n')
+        if "id" not in body:
+            return httpx.Response(202)
+        assert request.headers["mcp-session-id"] == "abc"
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text='data: ' + json.dumps(
+            {"jsonrpc": "2.0", "id": 2, "result": {"structuredContent": {"status": "success"}}}) + "\n\n")
+    _fake_server(monkeypatch, handler)
+    handoff_mcp._send(handoff_mcp.compose("REQ-1", 7, {}))
+
+
+@pytest.mark.parametrize("reply", [
+    {"jsonrpc": "2.0", "id": 2, "error": {"code": -32000, "message": "nope"}},
+    {"jsonrpc": "2.0", "id": 2, "result": {"isError": True}},
+    {"jsonrpc": "2.0", "id": 2, "result": {"structuredContent": {"status": "failure"}}},
+])
+def test_a_refused_ticket_is_an_error(monkeypatch, mcp_on, reply):
+    def handler(request):
+        body = json.loads(request.content)
+        return _ok(request) if body.get("method") != "tools/call" else httpx.Response(200, json=reply)
+    _fake_server(monkeypatch, handler)
+    with pytest.raises(RuntimeError):
+        handoff_mcp._send(handoff_mcp.compose("REQ-1", 7, {}))
+
+
+def test_plain_http_is_refused_except_on_this_machine(monkeypatch, mcp_on):
+    monkeypatch.setattr(config, "HANDOFF_MCP_URL", "http://desk-mcp.example.com/mcp/k/message")
+    with pytest.raises(ValueError):
+        handoff_mcp._send(handoff_mcp.compose("REQ-1", 1, {}))
+    monkeypatch.setattr(config, "HANDOFF_MCP_URL", "http://localhost:9/mcp/k/message")
+    seen = _fake_server(monkeypatch, _ok)
+    handoff_mcp._send(handoff_mcp.compose("REQ-1", 1, {}))
+    assert len(seen) == 3
+
+
+def test_failure_logs_only_the_class_and_allows_a_retry(monkeypatch, mcp_on, caplog):
+    def handler(request):
+        raise httpx.ConnectError(f"cannot reach {URL} for 6912345678")
+    _fake_server(monkeypatch, handler)
+    handoff_mcp._SENT.add(41)
+    with caplog.at_level(logging.DEBUG):
+        handoff_mcp._deliver(41, handoff_mcp.compose("REQ-1", 1, {"contact_phone": "6912345678"}))
+    assert "ConnectError" in caplog.text
+    assert "synthetic-key" not in caplog.text and "desk-mcp.example.com" not in caplog.text
+    assert "6912345678" not in caplog.text
+    assert 41 not in handoff_mcp._SENT
+
+
+def test_http_error_status_is_a_failure_without_the_url_in_the_log(monkeypatch, mcp_on, caplog):
+    _fake_server(monkeypatch, lambda request: httpx.Response(401, text="Authentication required"))
+    with caplog.at_level(logging.DEBUG):
+        handoff_mcp._deliver(5, handoff_mcp.compose("REQ-1", 1, {}))
+    assert "HTTPStatusError" in caplog.text and "synthetic-key" not in caplog.text
+
+
+def test_httpx_loggers_stay_quiet_so_the_key_is_never_logged():
+    assert logging.getLogger("httpx").level >= logging.WARNING
+    assert logging.getLogger("httpcore").level >= logging.WARNING
+
+
+def test_a_failing_mirror_never_breaks_the_ticket(monkeypatch, mcp_on):
+    monkeypatch.setattr(handoff_mcp, "compose", lambda *a: 1 / 0)
+    _, bot = _bot()
+    assert bot.request_human("customer_button")  # the local ticket still exists
+
+
+@pytest.mark.parametrize("name, value, ok", [
+    ("HANDOFF_MCP_URL", URL, True),
+    ("HANDOFF_MCP_URL", "", True),
+    ("HANDOFF_MCP_URL", "http://example.com/mcp/k/message", False),
+    ("HANDOFF_MCP_URL", "https://example.com/has space", False),
+    ("HANDOFF_MCP_DEPARTMENT_ID", "1234567890123", True),
+    ("HANDOFF_MCP_CONTACT_ID", "abc", False),
+    ("HANDOFF_MCP_ORG_ID", "", True),
+])
+def test_settings_validation(name, value, ok):
+    _, problem = app_settings.validate(name, value)
+    assert (problem is None) is ok
+    assert name in app_settings.EDITABLE
+
+
+def test_the_url_is_a_masked_runtime_secret_and_nothing_real_is_committed():
+    assert "HANDOFF_MCP_URL" in app_settings.SECRETS and "HANDOFF_MCP_URL" in app_settings.RUNTIME_SECRETS
+    assert app_settings.display("HANDOFF_MCP_URL", URL) == "set, ends …sage"
+    for name in ("HANDOFF_MCP_URL", "HANDOFF_MCP_ORG_ID", "HANDOFF_MCP_DEPARTMENT_ID", "HANDOFF_MCP_CONTACT_ID"):
+        assert app_settings.SETTINGS[name].default == ""

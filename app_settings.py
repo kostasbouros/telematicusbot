@@ -470,6 +470,18 @@ def _f(values, name):
         return 0.0
 
 
+def _mail_problems(values):
+    """Port 465 speaks SSL from the first byte; 587 starts plain and upgrades. The wrong pair fails at the handshake."""
+    if not values.get("SMTP_HOST"):  # no mail host: mail is off, nothing to check
+        return []
+    port, mode = str(values.get("SMTP_PORT", "")), values.get("SMTP_TLS", "")
+    if port == "587" and mode == "ssl":
+        return ["Mail port 587 works with TLS “starttls”, not “ssl”. Set the TLS mode to starttls, or use port 465 with ssl."]
+    if port == "465" and mode == "starttls":
+        return ["Mail port 465 works with TLS “ssl”, not “starttls”. Set the TLS mode to ssl, or use port 587 with starttls."]
+    return []
+
+
 def cross_check(values):
     """Problems between settings, given every effective value {name: value}. Returns a list of messages."""
     problems = []
@@ -485,6 +497,7 @@ def cross_check(values):
     if any(trio) and not all(trio):
         problems.append("The Gemini long-prompt step needs all three values (threshold, input and output price), "
                         "or none of them.")
+    problems += _mail_problems(values)
     if _f(values, "BACKOFF_BASE_S") > _f(values, "BACKOFF_CAP_S"):
         problems.append("The base retry wait is longer than the longest retry wait. Make the base the smaller one.")
     if values.get("MODEL") == values.get("FAST_MODEL"):

@@ -431,6 +431,10 @@ def _number(s, text):
 
 
 def _secret(name, text):
+    if name == "SMTP_PASSWORD":  # Gmail app passwords are shown as "abcd efgh ijkl mnop": 16 characters, spaces are display only
+        text = "".join(text.split())
+        if text and len(text) >= 16 and text.isascii() and text.isprintable():
+            return text, None
     if not text:
         return None, "Paste the key. To keep the current key, leave the field empty and do not save."
     if any(c.isspace() for c in text) or len(text) < 20:

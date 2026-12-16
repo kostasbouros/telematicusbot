@@ -50,7 +50,8 @@ def keywords():
 def match(text):
     """The product ids whose keywords appear in `text` as whole words (case and accents ignored). Code only: no model
     call, so it costs nothing and gives the same answer every time. The caller asks the customer to confirm."""
-    padded = f" {' '.join(re.findall(r'\w+', _norm(text or '')))} "
+    words = " ".join(re.findall(r"\w+", _norm(text or "")))
+    padded = f" {words} "
     return [product for product, phrases in keywords().items() if any(f" {phrase} " in padded for phrase in phrases)]
 
 

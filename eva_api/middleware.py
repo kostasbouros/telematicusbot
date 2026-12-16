@@ -68,7 +68,7 @@ class ApiMiddleware:
                 await _send_problem(send, request_id, "payload_too_large")
                 status["code"] = 413
         except Exception as exc:  # noqa: BLE001  the catch-all: class name only, no message, no traceback
-            error_log.error("unhandled %s", type(exc).__name__)
+            error_log.critical("unhandled %s", type(exc).__name__, extra={"error_code": "api_unhandled", "source": "api"})
             if not status["sent"]:
                 await _send_problem(send, request_id, "internal_error")
                 status["code"] = 500

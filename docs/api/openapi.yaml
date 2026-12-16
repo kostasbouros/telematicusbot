@@ -32,6 +32,7 @@ tags:
   - name: "rate-limit-checks"
   - name: "rate-limit-resets"
   - name: "budget-alerts"
+  - name: "error-events"
   - name: "analytics"
   - name: "audit"
   - name: "reviews"
@@ -3758,6 +3759,107 @@ paths:
           "$ref": "#/components/responses/P500"
         "413":
           "$ref": "#/components/responses/P413"
+  "/v1/error-events":
+    post:
+      operationId: "post_error_events"
+      tags:
+        - "error-events"
+      summary: "record_error"
+      description: "One critical or functional failure: severity, source, a fixed code and class names only, never text. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "record_error"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                severity:
+                  type: "string"
+                  enum: ["critical", "functional"]
+                source:
+                  type: "string"
+                  enum: ["chat", "api", "model", "tool", "mail", "data"]
+                code:
+                  type: "string"
+                error_class:
+                  type: "string"
+                conversation_id:
+                  type: "integer"
+                request_id:
+                  type: "string"
+              required:
+                - "severity"
+                - "source"
+                - "code"
+      responses:
+        "201":
+          description: "Result: {id}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{id}"
+    get:
+      operationId: "get_error_events"
+      tags:
+        - "error-events"
+      summary: "list_errors"
+      description: "Errors created in a window of at most 93 days, newest first, with their acknowledgement. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "list_errors"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+  "/v1/error-events/{id}/acknowledgement":
+    post:
+      operationId: "post_error_events_id_acknowledgement"
+      tags:
+        - "error-events"
+      summary: "acknowledge_error"
+      description: "Final: acknowledged is true only the first time. The actor is the signed-in editor. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "acknowledge_error"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                note:
+                  type: "string"
+      responses:
+        "200":
+          description: "Result: {acknowledged}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{acknowledged}"
   "/v1/budget-alerts":
     post:
       operationId: "post_budget_alerts"

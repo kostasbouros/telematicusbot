@@ -16,6 +16,7 @@ boot_guard.refuse_database_env()  # before any data call: this process must hold
 
 import app_settings  # noqa: E402
 import store as db  # noqa: E402  the data API: the app has no other way to its data
+import errorlog
 import limits
 import logs
 import products
@@ -111,6 +112,7 @@ def _init_db():
     """Logging and staff-facing warnings, once per process. The data API owns the schema, the first-run defaults and the
     retention purge."""
     logs.setup()
+    errorlog.install("chat")  # critical and functional errors -> Admin > Errors (no informational events)
     for warning in routing.retirement_warnings() + limits.unset_budget_warnings():  # staff-facing (admin page too)
         logging.warning(warning)
 
@@ -665,7 +667,7 @@ if shown or retry:
                                    "partial": isinstance(exc, PartialReply), "model": bot.last_model})
         except Exception as exc:
             # Failed before the message was stored (e.g. the database): undo the displayed user turn.
-            logging.warning("customer turn failed: %s", type(exc).__name__)  # class only: a message may hold data
+            logging.error("customer turn failed: %s", type(exc).__name__, extra={"error_code": "customer_turn_failed", "source": "chat"})  # class only: a message may hold data
             if shown:
                 ss.display.pop()
             ss.pop("announce_reply", None)  # no reply to announce; the error box is shown instead

@@ -117,7 +117,7 @@ def test_a_database_at_30_upgrades_with_its_data_shared_and_its_seed_unchanged(t
         conn.execute("INSERT INTO content_items (category_id, title, position) VALUES (1, 'Old item', 1)")
         conn.execute("INSERT INTO lessons (text, status, owner, token_estimate) VALUES ('l', 'active', 'a@b.c', 1)")
     db.init_db()
-    assert db.schema_version() == 31
+    assert db.schema_version() == 32
     assert db.get_conversation(1)["product"] is None and db.get_conversation(1)["continued_from"] is None
     assert db.list_categories()[0]["purpose"] == "knowledge"
     with db.connect() as conn:

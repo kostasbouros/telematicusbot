@@ -1,0 +1,26 @@
+{
+ "function": "acknowledge_error",
+ "result": {
+  "again": false,
+  "first": true,
+  "listed": [
+   {
+    "ack_note": "restarted",
+    "acknowledged_at": "<now:ts.ms>",
+    "acknowledged_by": "ed@example.com",
+    "code": "tool_failed",
+    "conversation_id": null,
+    "created_at": "<now:ts.ms>",
+    "error_class": null,
+    "id": 1,
+    "request_id": null,
+    "severity": "functional",
+    "source": "tool"
+   }
+  ],
+  "unknown": {
+   "message": "unknown error",
+   "raises": "ValueError"
+  }
+ }
+}

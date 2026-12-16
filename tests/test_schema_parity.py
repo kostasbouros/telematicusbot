@@ -265,18 +265,20 @@ def unused_rules(differences):
 @pytest.mark.no_eva_db
 def test_sqlite_model_matches_inventory(sqlite_ref):
     """docs/postgres/INVENTORY.md section 2: 28 tables, 25 triggers, 17 named indexes and 10 automatic ones, plus migration 30's api_idempotency (API prompt 4): 29, 18, 11; plus migration 31 (product MVP): trigger
-    lessons_product_locked and index idx_conversations_continued_from: 29 tables, 26 triggers, 19 named indexes."""
+    lessons_product_locked and index idx_conversations_continued_from: 29 tables, 26 triggers, 19 named indexes; plus
+    migration 32 (error log): error_events, error_acks, two triggers, idx_error_events_created and one automatic
+    index (error_acks.error_id UNIQUE): 31 tables, 28 triggers, 20 named indexes, 12 automatic."""
     model = sqlite_model(sqlite_ref)
     tables = {t for t in model["tables"] if not t.startswith("sqlite_")}
-    assert len(tables) == 29
-    assert len(model["triggers"]) == 26
-    assert sum(len(t["indexes"]) for t in model["tables"].values()) == 19
+    assert len(tables) == 31
+    assert len(model["triggers"]) == 28
+    assert sum(len(t["indexes"]) for t in model["tables"].values()) == 20
     conn = sqlite3.connect(sqlite_ref)
     try:
         auto = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND sql IS NULL").fetchone()[0]
     finally:
         conn.close()
-    assert auto == 11
+    assert auto == 12
     assert all(t["message"] for t in model["triggers"].values())
 
 

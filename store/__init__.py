@@ -27,7 +27,7 @@ ROUTED = {name: getattr(settings, name) for name in ("settings_version", "settin
     name: getattr(chatdata, name) for name in (
         "list_conversations", "resumable_conversation", "device_conversations", "remember_device", "forget_device",
         "conversation_spend", "last_staff_message_id", "takeover_holder", "record_tool_call", "save_rating", "save_feedback",
-        "record_usage", "spend_between", "take_token", "record_budget_alert", "current_content", "published_snapshot",
+        "record_usage", "spend_between", "take_token", "record_budget_alert", "record_error", "current_content", "published_snapshot",
         "product_snapshot", "starter_questions",
         "content_by_revision_ids", "active_lessons", "lessons_by_ids", "product_lessons")} | {
     name: getattr(uidata, name) for name in ("ui_languages", "ui_text")} | {
@@ -47,7 +47,7 @@ ROUTED = {name: getattr(settings, name) for name in ("settings_version", "settin
         "accuracy_stats", "outcome_stats", "list_ratings", "add_review", "current_reviews", "review_history",
         "latest_scores", "score_spend_since", "admin_conversations", "message_timeline", "usage_by_model", "usage_by_day",
         "usage_rows", "usage_breakdown", "thinking_billing_stats", "tool_counts", "reply_sources", "conversation_facts",
-        "repeat_contacts", "repeat_contacts_by_device", "list_budget_alerts", "list_eval_runs", "get_eval_result",
+        "repeat_contacts", "repeat_contacts_by_device", "list_budget_alerts", "list_errors", "acknowledge_error", "list_eval_runs", "get_eval_result",
         "find_conversations", "verified_customer_ids", "export_conversations", "erase_conversations", "list_erasures",
         "purge_older_than", "staff_seen", "staff_idle", "reset_bucket")} | {
     "list_tickets": staff_portal.list_tickets}

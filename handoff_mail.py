@@ -66,7 +66,7 @@ def _deliver(ticket_id, msg):
     except Exception as exc:  # never raise into the chat; log the class name only
         with _SENT_LOCK:
             _SENT.discard(ticket_id)
-        log.warning("handoff email failed: %s", type(exc).__name__)
+        log.error("handoff email failed: %s", type(exc).__name__, extra={"error_code": "handoff_mail_failed", "source": "mail"})
 
 
 def _spawn(target, *args):
@@ -84,7 +84,7 @@ def notify(ticket_id, request_number, conversation_id, details):
     try:
         msg = compose(request_number, conversation_id, details)
     except Exception as exc:
-        log.warning("handoff email not composed: %s", type(exc).__name__)
+        log.error("handoff email not composed: %s", type(exc).__name__, extra={"error_code": "handoff_mail_not_composed", "source": "mail"})
         return False
     _spawn(_deliver, ticket_id, msg)
     return True

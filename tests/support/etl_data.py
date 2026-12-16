@@ -76,6 +76,8 @@ def add_edge_cases():
     db.move_revision(revision, "submit")
     db.approve_revision(revision, synth.REVIEWER, review_due="2090-06-01", expires_at="2091-01-01")
     ids["date_only_revision"] = revision
+    ids["error_event"] = db.record_error("functional", "mail", "handoff_mail_failed", "SMTPException", conversation_id=BIG_ID)
+    db.acknowledge_error(ids["error_event"], synth.EDITOR, "checked " + GREEK)  # error_events, then error_acks
     db.health_write()
     ids.update(add_extreme_ids())
     return ids

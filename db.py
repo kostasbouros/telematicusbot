@@ -685,6 +685,36 @@ MIGRATIONS = [
     PRAGMA user_version = 31;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- Error log (Admin > Errors): critical and functional failures only, never informational events. Class names and
+    -- fixed codes, no message text, no str(exc), no traceback. conversation_id has no FK: it survives an erasure.
+    CREATE TABLE IF NOT EXISTS error_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+        severity TEXT NOT NULL CHECK (severity IN ('critical', 'functional')),
+        source TEXT NOT NULL CHECK (source IN ('chat', 'api', 'model', 'tool', 'mail', 'data')),
+        code TEXT NOT NULL,
+        error_class TEXT,
+        conversation_id INTEGER,
+        request_id TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_error_events_created ON error_events(created_at);
+    -- An acknowledgement is its own row (one per error, final). Only the retention purge deletes either table.
+    CREATE TABLE IF NOT EXISTS error_acks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        error_id INTEGER NOT NULL UNIQUE REFERENCES error_events(id),
+        actor TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+    );
+    CREATE TRIGGER IF NOT EXISTS error_events_no_update BEFORE UPDATE ON error_events
+        BEGIN SELECT RAISE(ABORT, 'error events are append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS error_acks_no_update BEFORE UPDATE ON error_acks
+        BEGIN SELECT RAISE(ABORT, 'error acknowledgements are append-only'); END;
+    PRAGMA user_version = 32;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
@@ -901,6 +931,10 @@ def purge_older_than(days):
         ).rowcount
         # O3: rate-limit buckets idle for a day are full again anyway; dropping them keeps no hashed IP longer.
         conn.execute("DELETE FROM rate_buckets WHERE updated_at < ?", (time.time() - RATE_BUCKET_IDLE_S,))
+        # Error log: kept as long as conversations are (RETENTION_DAYS); acknowledgements go first (they point at events).
+        cutoff = _utcnow_ms_minus(days)
+        conn.execute("DELETE FROM error_acks WHERE error_id IN (SELECT id FROM error_events WHERE created_at < ?)", (cutoff,))
+        conn.execute("DELETE FROM error_events WHERE created_at < ?", (cutoff,))
     if purged:
         checkpoint()
     return purged
@@ -1610,6 +1644,11 @@ def _utcnow_ms():
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
 
 
+def _utcnow_ms_minus(days):
+    """The cutoff `days` ago, in the millisecond format error_events.created_at is written in."""
+    return (datetime.now(timezone.utc) - timedelta(days=int(days))).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+
+
 def _midnight(value):
     """C2: a date-only 'YYYY-MM-DD' becomes 'YYYY-MM-DD 00:00:00' (what a Postgres timestamp reads back as)."""
     return f"{value} 00:00:00" if isinstance(value, str) and len(value) == 10 else value
@@ -2181,6 +2220,48 @@ def record_budget_alert(period, level, spend_usd, cap_usd):
 def list_budget_alerts(limit=20):
     with connect() as conn:
         return [dict(r) for r in conn.execute("SELECT * FROM budget_alerts ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+ERROR_SEVERITIES = ("critical", "functional")
+ERROR_SOURCES = ("chat", "api", "model", "tool", "mail", "data")
+
+
+def record_error(severity, source, code, error_class=None, conversation_id=None, request_id=None):
+    """One critical or functional failure (errorlog.py). Only a fixed code and class names: never text. Returns the id."""
+    with connect(write=True) as conn:
+        return conn.execute(
+            "INSERT INTO error_events (severity, source, code, error_class, conversation_id, request_id) "
+            "VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+            (severity, source, str(code)[:60], error_class and str(error_class)[:80], conversation_id,
+             request_id and str(request_id)[:64])).fetchone()[0]
+
+
+def list_errors(start, end, severity=None, source=None, status=None, limit=500):
+    """Errors created in [start, end] (dates), newest first. status: 'open', 'acknowledged' or None (both)."""
+    where, params = ["e.created_at >= ?", "e.created_at < ?"], [start, _next_day(end)]
+    for column, value in (("e.severity", severity), ("e.source", source)):
+        if value:
+            where.append(f"{column} = ?")
+            params.append(value)
+    if status in ("open", "acknowledged"):
+        where.append("a.id IS NULL" if status == "open" else "a.id IS NOT NULL")
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT e.id, e.created_at, e.severity, e.source, e.code, e.error_class, e.conversation_id, e.request_id, "
+            "a.actor AS acknowledged_by, a.note AS ack_note, a.created_at AS acknowledged_at "
+            "FROM error_events e LEFT JOIN error_acks a ON a.error_id = e.id "
+            f"WHERE {' AND '.join(where)} ORDER BY e.id DESC LIMIT ?", (*params, int(limit))).fetchall()
+    return [dict(r) for r in rows]
+
+
+def acknowledge_error(error_id, actor, note=""):
+    """True the first time; False if it was already acknowledged. ValueError for an unknown error."""
+    with connect(write=True) as conn:
+        if conn.execute("SELECT 1 FROM error_events WHERE id = ?", (error_id,)).fetchone() is None:
+            raise ValueError("unknown error")
+        return conn.execute("INSERT INTO error_acks (error_id, actor, note) VALUES (?, ?, ?) "
+                            "ON CONFLICT(error_id) DO NOTHING", (error_id, str(actor)[:200], str(note or "")[:500])
+                            ).rowcount == 1
 
 
 def take_token(key, capacity, per_second, now=None):

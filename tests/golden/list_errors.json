@@ -1,0 +1,109 @@
+{
+ "function": "list_errors",
+ "result": {
+  "acknowledged": [
+   {
+    "ack_note": "checked",
+    "acknowledged_at": "<now:ts.ms>",
+    "acknowledged_by": "ed@example.com",
+    "code": "tool_failed",
+    "conversation_id": null,
+    "created_at": "<now:ts.ms>",
+    "error_class": "KeyError",
+    "id": 1,
+    "request_id": null,
+    "severity": "functional",
+    "source": "tool"
+   }
+  ],
+  "all": [
+   {
+    "ack_note": null,
+    "acknowledged_at": null,
+    "acknowledged_by": null,
+    "code": "api_unhandled",
+    "conversation_id": null,
+    "created_at": "<now:ts.ms>",
+    "error_class": null,
+    "id": 2,
+    "request_id": null,
+    "severity": "critical",
+    "source": "api"
+   },
+   {
+    "ack_note": "checked",
+    "acknowledged_at": "<now:ts.ms>",
+    "acknowledged_by": "ed@example.com",
+    "code": "tool_failed",
+    "conversation_id": null,
+    "created_at": "<now:ts.ms>",
+    "error_class": "KeyError",
+    "id": 1,
+    "request_id": null,
+    "severity": "functional",
+    "source": "tool"
+   }
+  ],
+  "critical": [
+   {
+    "ack_note": null,
+    "acknowledged_at": null,
+    "acknowledged_by": null,
+    "code": "api_unhandled",
+    "conversation_id": null,
+    "created_at": "<now:ts.ms>",
+    "error_class": null,
+    "id": 2,
+    "request_id": null,
+    "severity": "critical",
+    "source": "api"
+   }
+  ],
+  "limit1": [
+   {
+    "ack_note": null,
+    "acknowledged_at": null,
+    "acknowledged_by": null,
+    "code": "api_unhandled",
+    "conversation_id": null,
+    "created_at": "<now:ts.ms>",
+    "error_class": null,
+    "id": 2,
+    "request_id": null,
+    "severity": "critical",
+    "source": "api"
+   }
+  ],
+  "open": [
+   {
+    "ack_note": null,
+    "acknowledged_at": null,
+    "acknowledged_by": null,
+    "code": "api_unhandled",
+    "conversation_id": null,
+    "created_at": "<now:ts.ms>",
+    "error_class": null,
+    "id": 2,
+    "request_id": null,
+    "severity": "critical",
+    "source": "api"
+   }
+  ],
+  "past": [],
+  "tool": [
+   {
+    "ack_note": "checked",
+    "acknowledged_at": "<now:ts.ms>",
+    "acknowledged_by": "ed@example.com",
+    "code": "tool_failed",
+    "conversation_id": null,
+    "created_at": "<now:ts.ms>",
+    "error_class": "KeyError",
+    "id": 1,
+    "request_id": null,
+    "severity": "functional",
+    "source": "tool"
+   }
+  ]
+ }
+}

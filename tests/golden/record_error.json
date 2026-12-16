@@ -1,0 +1,35 @@
+{
+ "function": "record_error",
+ "result": {
+  "first": 1,
+  "listed": [
+   {
+    "ack_note": null,
+    "acknowledged_at": null,
+    "acknowledged_by": null,
+    "code": "api_unhandled",
+    "conversation_id": null,
+    "created_at": "<now:ts.ms>",
+    "error_class": null,
+    "id": 2,
+    "request_id": null,
+    "severity": "critical",
+    "source": "api"
+   },
+   {
+    "ack_note": null,
+    "acknowledged_at": null,
+    "acknowledged_by": null,
+    "code": "handoff_mail_failed",
+    "conversation_id": 7,
+    "created_at": "<now:ts.ms>",
+    "error_class": "SMTPException",
+    "id": 1,
+    "request_id": "req-1",
+    "severity": "functional",
+    "source": "mail"
+   }
+  ],
+  "second": 2
+ }
+}

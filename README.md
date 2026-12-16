@@ -285,8 +285,8 @@ seeded as approved). A key added to `i18n.TEXT["en"]` registers itself on the ne
   outdated lines in the current filter. The results are saved as *under review*, never approved, and lines that lost a
   placeholder, an emoji or the names Eva / Telematix are left for a person. Only the English screen texts are sent.
 
-## Admin page: Analytics and Settings
-The admin page (`/admin`) has three tabs: **Content** (below), **Analytics** and **Settings**.
+## Admin page: Analytics, Errors and Settings
+The admin page (`/admin`) has four sections: **Content** (below), **Analytics**, **Errors** and **Settings**.
 
 **Analytics** (every staff role): pick the last 7, 30 or 90 days or a custom range (UTC). Four KPI cards
 (conversations, confirmed resolved, handoff rate, cost per conversation) show the change against the period of the
@@ -294,6 +294,13 @@ same length just before; rates with fewer than `KPI_MIN_N` cases show no change 
 language per day, busiest hours, outcome per day, handoff causes, cost per day by model, model mix, routing reasons,
 most-cited knowledge, replies without a source and tool calls. Hover the ⓘ beside any number for what it counts.
 Counts only (`analytics.py`, `db.usage_breakdown` / `reply_sources` / `tool_counts`); no customer text.
+
+**Errors** (`staff_errors.py`, `errorlog.py`; every staff role reads, editors acknowledge): critical and functional
+failures only, never informational events. Filter by period (up to 90 days), severity, source (chat, API, model,
+tools, handoff email, data) and open/acknowledged. A row is a fixed code, class names, a conversation number and a
+request id: no customer text, error message or traceback. To record a new failure, log it at `ERROR` (or
+`CRITICAL` for service-level) with `extra={"error_code": "snake_case_code", "source": "tool"}`; warnings are not
+recorded. Identical failures are stored once a minute; rows are deleted after `RETENTION_DAYS`.
 
 **Settings** (`app_settings.py`, `staff_settings.py`): most `.env` parameters, grouped, each with hover help (what it
 does, default, allowed range). Only emails in `STAFF_ADMINS` (env-only; admins also count as editors) can change
@@ -582,7 +589,7 @@ More docs: `USER_GUIDE.md` (staff and operator walkthrough), `docs/BEST_PRACTICE
 | `guardrails.py` | PII redaction, competitor filtering (`COMPETITORS`, empty by default), `[CONFIRM]` stripping, the Haiku screen and router (`SCREEN_INPUTS`). |
 | `pages/feedback.py` | Staff review: accuracy, feedback queue, proposing lessons. |
 | `pages/lessons.py`, `lesson_policy.py` | Lesson lifecycle page (link case, approve, activate, retire, promote) and the proposal checks. |
-| `pages/admin.py` | Admin: Content, Analytics (`staff_analytics.py`, `analytics.py`) and Settings (`staff_settings.py`, `app_settings.py`) tabs. Content: file upload (.md/.txt/.pdf/.docx), categories (Manuals, FAQ, Products, ...), items, version history. |
+| `pages/admin.py` | Admin: Content, Analytics (`staff_analytics.py`, `analytics.py`), Errors (`staff_errors.py`, `errorlog.py`) and Settings (`staff_settings.py`, `app_settings.py`) sections. Content: file upload (.md/.txt/.pdf/.docx), categories (Manuals, FAQ, Products, ...), items, version history. |
 | `pages/inbox.py` | Live inbox (C02/A05): open handoffs, pick up, reply inside the customer's chat, hand back. |
 | `pages/audit.py` | Usage & audit: tokens and cost per model and day, CSV export, conversations with timestamped transcripts. |
 | `uploads.py` | Text extraction for uploaded files. |

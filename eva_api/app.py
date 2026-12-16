@@ -13,6 +13,7 @@ import app_settings
 import config
 import db
 import dbcore
+import errorlog
 import store
 from eva_api import openapi, problems, settings
 from eva_api.auth import access
@@ -24,6 +25,12 @@ from eva_api.routes import settings as settings_routes
 log = logging.getLogger("eva_api")
 JSON_PROBLEM = "application/problem+json"
 _BACKGROUND = anyio.CapacityLimiter(1)  # the settings poll and the daily purge must not take a request's thread token
+
+
+def _write_error(**fields):
+    """errorlog's writer in this process: straight to the database, never HTTP back to this API."""
+    with store.direct():
+        store.record_error(**fields)
 
 
 def _startup():
@@ -46,7 +53,7 @@ def _first_run_and_retention():
         try:
             step()
         except Exception as exc:  # noqa: BLE001
-            log.warning("start-up step failed: %s", type(exc).__name__)
+            log.error("start-up step failed: %s", type(exc).__name__, extra={"error_code": "startup_step_failed", "source": "api"})
 
 
 async def _daily_retention():
@@ -71,7 +78,7 @@ async def _poll_settings():
         try:
             await anyio.to_thread.run_sync(_refresh_direct, limiter=_BACKGROUND)
         except Exception as exc:  # noqa: BLE001  keep polling; the class name is enough
-            log.warning("settings refresh failed: %s", type(exc).__name__)
+            log.error("settings refresh failed: %s", type(exc).__name__, extra={"error_code": "settings_refresh_failed", "source": "api"})
 
 
 @asynccontextmanager
@@ -122,6 +129,7 @@ async def _on_http(request, exc):
 
 
 def create_app():
+    errorlog.install("api", _write_error)
     store.mark_data_process()  # this process is the data layer: store.direct() is allowed here, and nowhere else
     app = FastAPI(title="Eva data API", docs_url=None, redoc_url=None, openapi_url=None, lifespan=_lifespan)
     app.add_middleware(ApiMiddleware)

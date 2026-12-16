@@ -178,7 +178,7 @@ def test_ops_migrate(empty_db, monkeypatch, capsys):
     assert ops.main(["migrate"]) == 0
     assert ops.main(["migrate"]) == 0
     out = capsys.readouterr().out
-    assert out == "schema version 32 (was 0)\nschema version 32: nothing to do\n"
+    assert out == "schema version 33 (was 0)\nschema version 33: nothing to do\n"
     assert "eva_migrator" not in out and "postgresql" not in out
 
 
@@ -196,7 +196,7 @@ def test_ops_migrate_on_sqlite(capsys, monkeypatch):
     monkeypatch.setattr(config, "DATABASE_URL", "")  # SQLite in a postgres run too (fresh_db pins DB_PATH to tmp)
     db.init_db()
     assert ops.main(["migrate"]) == 0
-    assert capsys.readouterr().out == "schema version 32: nothing to do\n"
+    assert capsys.readouterr().out == "schema version 33: nothing to do\n"
 
 
 @pytest.mark.no_eva_db

@@ -77,6 +77,7 @@
     ],
     "tickets": [
      {
+      "contact_email": null,
       "contact_name": "Δοκιμή Πελάτης",
       "contact_phone": "+30 6900 000001",
       "conversation_id": 1,
@@ -144,6 +145,7 @@
     "ratings": [],
     "tickets": [
      {
+      "contact_email": null,
       "contact_name": "Test Person",
       "contact_phone": null,
       "conversation_id": 4,

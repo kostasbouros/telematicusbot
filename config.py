@@ -120,6 +120,12 @@ SMTP_TLS = _env("SMTP_TLS", "starttls")
 SMTP_FROM = os.environ.get("SMTP_FROM", "").strip()
 SMTP_USERNAME = os.environ.get("SMTP_USERNAME", "").strip()
 SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
+# Handoff ticket mirror (handoff_mcp.py, decided 2026-12-16): every new ticket is also created in Zoho Desk through the
+# evabotticketing MCP server. The URL holds the access key (a secret, set in Admin > Settings only: never commit it).
+HANDOFF_MCP_URL = os.environ.get("HANDOFF_MCP_URL", "").strip()
+HANDOFF_MCP_ORG_ID = os.environ.get("HANDOFF_MCP_ORG_ID", "").strip()
+HANDOFF_MCP_DEPARTMENT_ID = os.environ.get("HANDOFF_MCP_DEPARTMENT_ID", "").strip()
+HANDOFF_MCP_CONTACT_ID = os.environ.get("HANDOFF_MCP_CONTACT_ID", "").strip()
 # C4: tickets the model may open in one conversation (code-triggered safety tickets are not limited). [CONFIRM]
 MAX_TICKETS_PER_CONVERSATION = int(_env("MAX_TICKETS_PER_CONVERSATION", "3"))
 # K1: an author may not approve their own content version. An env setting, not an admin toggle, so an editor cannot

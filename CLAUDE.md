@@ -97,6 +97,12 @@
 - Handoff email (handoff_mail.py, 2026-12-15): escalation.create_handoff emails HANDOFF_NOTIFY_EMAILS once per new
   ticket (full details, background thread, TLS unless localhost, log = exception class only). The address is set in
   Admin > Settings only: never commit it (the repository is public); never show it to the customer or a model.
+- Ticket mirror (handoff_mcp.py, 2026-12-16): escalation.create_handoff also creates the ticket in Zoho Desk through the
+  evabotticketing MCP server (Zoho MCP gateway: ZohoMCP_executeTool -> ZohoDesk_createTicket), once per new ticket, in a
+  background thread; the local ticket stays the source of truth and a failure never breaks the chat (log = exception
+  class only, error_code handoff_mcp_failed). HANDOFF_MCP_URL holds the access key: a portal-managed secret (RUNTIME_SECRETS),
+  never committed, logged or shown; httpx loggers are held at WARNING because they print URLs. Needs HANDOFF_MCP_DEPARTMENT_ID
+  and HANDOFF_MCP_CONTACT_ID (shared bot contact); HANDOFF_MCP_ORG_ID optional. Tests fake the transport.
 - Admin settings: app_settings.SETTINGS is the registry (help text, ranges, locks). Overrides live in settings_values,
   history in append-only settings_revisions; app_settings.refresh() (app.py, staff.require_staff, ops.py) reloads
   config when the version changes, keeping locked attributes. Only STAFF_ADMINS (env-only) may save; locked settings

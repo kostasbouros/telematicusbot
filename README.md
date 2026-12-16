@@ -646,7 +646,7 @@ Defaults come from `config.py`. Most app settings can be initialized in `.env` a
 | Staff | `STAFF_AUTH` (oidc) 🔒, `STAFF_ADMINS/EDITORS/VIEWERS/TRANSLATORS/TRANSLATION_ADMINS` 🔒, `STAFF_PASSWORD_HASHES` 🔒, `STAFF_IDLE_MINUTES` (30) |
 | Data API | `EVA_API_URL`, `EVA_API_TOKEN`, `EVA_API_ADMIN_TOKEN` 🔒 (app); `EVA_API_ADMIN_TOKEN_SHA256[_NEXT]` 🔒 (API environment); chat token hashes, rate limits and client timeouts in Admin > Settings > Data API. `EVA_ENV_FILE` (environment only) picks each process's env file |
 | Translations | `GOOGLE_TRANSLATE_API_KEY` (secret; `.env.app` or Admin > Settings; empty hides the Pre-translate button) |
-| Notifications | `HANDOFF_NOTIFY_EMAILS` (empty = no email), `SMTP_HOST` (empty = off), `SMTP_PORT` (587), `SMTP_TLS` (starttls; ssl; none = localhost only), `SMTP_FROM`, `SMTP_USERNAME`, `SMTP_PASSWORD` (secret) |
+| Notifications | `HANDOFF_NOTIFY_EMAILS` (empty = no email), `SMTP_HOST` (empty = off), `SMTP_PORT` (587), `SMTP_TLS` (starttls; ssl; none = localhost only), `SMTP_FROM`, `SMTP_USERNAME`, `SMTP_PASSWORD` (secret), `HANDOFF_MCP_URL` (secret; empty = no Zoho Desk ticket), `HANDOFF_MCP_DEPARTMENT_ID`, `HANDOFF_MCP_CONTACT_ID`, `HANDOFF_MCP_ORG_ID` |
 | Evals | `EVAL_JUDGE_MODEL` (claude-opus-5-5; must differ from `MODEL` and `FAST_MODEL`), `EVAL_DB_PATH` (data/evals.db), `EVAL_MAX_REPLY_CHARS` (1500), all 🔒 |
 
 Streamlit config (`.streamlit/config.toml`): sidebar navigation off (pages link to each other), static serving on

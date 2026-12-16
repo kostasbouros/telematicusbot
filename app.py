@@ -1,7 +1,6 @@
 """Streamlit UI. Generation goes through chatbot.ChatBot only."""
 import json
 import logging
-import re
 from datetime import date, datetime, timedelta, timezone
 from datetime import time as dt_time
 from html import escape
@@ -24,6 +23,7 @@ import products
 import routing
 from chatbot import (DEVICE_COOKIE, DEVICE_COOKIE_HTTPS, UNRESOLVED_LIMIT, ChatBot, PartialReply, ReplyFailed,
                      device_cookie_name)
+from contact_check import valid_email, valid_phone
 from guardrails import clean_image, redact_pii, safe_markdown
 import i18n
 from prompts import business_hours_line
@@ -241,21 +241,13 @@ def _talk_to_person():
         st.session_state.support_form_open = st.session_state.scroll_to_form = True
 
 
-def _valid_phone(phone):
-    return bool(re.fullmatch(r"\+?[\d ()-]+", phone)) and 7 <= len(re.sub(r"\D", "", phone)) <= 15
-
-
-def _valid_email(email):
-    return len(email) <= 120 and bool(re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s.]{2,}", email))
-
-
 def _send_request():
     """The support form: a ticket for a person with the contact details typed in the form, no model call.
     Phone is required; email is optional but must be an address if typed; the contact time is a picked date and time."""
     ss = st.session_state
     phone, email, message = ss.form_phone.strip(), ss.form_email.strip(), ss.form_message.strip()
-    ss.form_error = ("form_phone_invalid" if not _valid_phone(phone)
-                     else "form_email_invalid" if email and not _valid_email(email) else None)
+    ss.form_error = ("form_phone_invalid" if not valid_phone(phone)
+                     else "form_email_invalid" if email and not valid_email(email) else None)
     if ss.form_error:
         ss.support_form_open = ss.scroll_to_form = True
         return

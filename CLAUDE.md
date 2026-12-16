@@ -1,7 +1,7 @@
 # CLAUDE.md
 - Run: `streamlit run app.py` | Tests: `pytest -q` (Anthropic client always mocked; both backends: `bash tools/test_all.sh`,
   or `EVA_TEST_BACKEND=postgres` + `DATABASE_URL_TEST`) | Eval estimate: `python evals/run_evals.py` (free) | Live evals: `--yes` (costs money; ask first)
-- Python 3.11+. Deps pinned with minimums in requirements.txt (google-genai, ollama, pypdf, python-docx approved
+- Python 3.14+ (decided 2026-12-16: the Dockerfile and the dev machine already use it; CI tests only 3.14). Deps pinned with minimums in requirements.txt (google-genai, ollama, pypdf, python-docx approved
   2026-12-05; Authlib 2026-12-06; pillow 2026-12-07 (C08 image checks); Pre-translate = Google Cloud Translation v2 over
   stdlib urllib, replaced libretranslate 2026-12-08; psycopg[binary,pool] 2026-12-11). No new deps without asking. Tests mock every model client; conftest pins config.MODELS.
 - Prompt architecture (from Anthropic's customer support guide): system prompt = short IDENTITY only

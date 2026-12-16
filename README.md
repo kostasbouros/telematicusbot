@@ -2,7 +2,7 @@
 
 A customer-support chatbot built on the architecture in Anthropic's "Customer support agent" guide, plus
 streaming. Claude by default, with optional Gemini and local Ollama models, routed per message by cost.
-Python 3.11+, Streamlit, the Anthropic SDK (plus `google-genai` and `ollama`). Two processes: the Eva data API
+Python 3.14+, Streamlit, the Anthropic SDK (plus `google-genai` and `ollama`). Two processes: the Eva data API
 (`eva_api/`, the only process with database access; SQLite by default, PostgreSQL optional) and the Streamlit app (chat
 and staff portal), which reaches its data only through the API and refuses to start with database settings.
 
@@ -563,7 +563,7 @@ python evals/score_conversations.py        # free: count and estimated cost of j
 python evals/score_conversations.py --yes  # live, costs money: score them within SCORING_MONTHLY_BUDGET_USD
 python evals/score_conversations.py --export labels.csv run.csv  # judge vs human findings, for calibrate.py
 ```
-CI (`.github/workflows/tests.yml`) runs `pytest` on Python 3.11 and 3.14; `BRANCH_PROTECTION.md` describes the
+CI (`.github/workflows/tests.yml`) runs `pytest` on Python 3.14; `BRANCH_PROTECTION.md` describes the
 required check. The golden set has 74 cases (55 Greek, 19 English); the schema has 28 migrations (27: the opt-in device hash,
 28: random request references).
 

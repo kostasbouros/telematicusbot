@@ -76,7 +76,7 @@ the page to move between them.
 ## 2. Install
 
 You need about 30 minutes and these things:
-- A computer with **Python 3.11 or newer** (check with `python --version`).
+- A computer with **Python 3.14 or newer** (check with `python --version`).
 - The Eva project folder.
 - An **Anthropic API key** (see step 3). A Claude chat subscription does not pay for Eva's API calls.
 - Optional: a Gemini key or a local Ollama server (Part 4 explains when they help).

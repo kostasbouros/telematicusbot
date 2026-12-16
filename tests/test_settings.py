@@ -197,3 +197,28 @@ def test_admins_count_as_editors(sign_in, monkeypatch):
     assert not at.exception and not any("not allowed" in e.value for e in at.error)
     assert not any("Read-only access" in i.value for i in at.info)
     assert staff.is_admin.__doc__
+
+
+def test_several_settings_are_applied_together_with_one_reason(sign_in, monkeypatch):
+    at = _page(sign_in, monkeypatch, admin=True)
+    at.text_input(key="set_MAX_TOOL_ROUNDS").set_value("7").run(timeout=30)
+    next(b for b in at.button if b.label == "Review change").click().run(timeout=30)
+    at.text_input(key="set_RATE_IP_PER_MIN").set_value("40").run(timeout=30)
+    next(b for b in at.button if b.key == "rev_RATE_IP_PER_MIN").click().run(timeout=30)
+    assert at.button(key="conf_drop_MAX_TOOL_ROUNDS") and next(b for b in at.button if b.label == "Apply all 2").disabled
+    at.text_input(key="conf_reason").set_value("tuning the limits").run(timeout=30)
+    next(b for b in at.button if b.label == "Apply all 2").click().run(timeout=30)
+    assert not at.exception and any("2 settings updated" in s.value for s in at.success)
+    assert db.settings_overrides() == {"MAX_TOOL_ROUNDS": "7", "RATE_IP_PER_MIN": "40"}
+    assert {r["reason"] for r in db.settings_history()} == {"tuning the limits"}
+
+
+def test_a_staged_change_can_be_removed_before_applying(sign_in, monkeypatch):
+    at = _page(sign_in, monkeypatch, admin=True)
+    for name, value in (("MAX_TOOL_ROUNDS", "7"), ("RATE_IP_PER_MIN", "40")):
+        at.text_input(key=f"set_{name}").set_value(value).run(timeout=30)
+        next(b for b in at.button if b.key == f"rev_{name}").click().run(timeout=30)
+    at.button(key="conf_drop_RATE_IP_PER_MIN").click().run(timeout=30)
+    at.text_input(key="conf_reason").set_value("one only").run(timeout=30)
+    next(b for b in at.button if b.label == "Apply").click().run(timeout=30)
+    assert db.settings_overrides() == {"MAX_TOOL_ROUNDS": "7"}

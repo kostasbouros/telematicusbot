@@ -229,6 +229,10 @@ Open `/admin`, sign in as an admin, and choose **Settings** in the row of button
 5. Click **Apply**. A green message says the setting applies from the next customer message. You do not need to
    restart Eva.
 
+To change several settings at once, edit each one and click **Review change** on each. They collect in one box.
+Write one reason, check every **Now / After** pair, and click **Apply all**. Use **Remove ... from this list** to drop
+one. Each setting still gets its own row in History, all with the same reason.
+
 Every change is kept in **History** at the bottom: when, who, from what, to what, and why. History cannot be
 edited or deleted.
 
@@ -313,7 +317,7 @@ open **Version history**, click **Restore this version** (it becomes a new draft
 1. **Read the top of the Content tab.** It shows the number of published items and the size of the knowledge
    in tokens. Open **Preview the knowledge Eva receives** to read exactly what she gets. A warning appears if the
    Guardrails or Escalation policy category is empty. Fill it in before going on.
-2. **Run the verification pass.** Open the **Never verified** tab. It lists every published version that no
+2. **Run the verification pass.** Open the **Work queue** tab and choose **Never verified**. It lists every published version that no
    editor has checked yet (the starting content is in this state). For each one, open it, read it, correct
    it if needed, and approve it again with a review date (the form suggests 180 days ahead). Go live when the tab
    is empty.
@@ -346,12 +350,26 @@ of the page.
   or one you added). Each item opens to show its title and text (markdown). **Add item** creates a draft from
   text you type or paste.
 - **Send back to draft** returns a submitted version to its author.
+- **Save & submit for review** saves your edit as a new draft and sends it to review in one step. The less-used
+  fields (order, category, language, tags, products) are under **Details**.
+- **Approve with defaults** approves a submitted version keeping its review date (180 days ahead if none), expiry,
+  confidence and source. Open **Set review date, expiry, confidence and source** to change them first. The
+  two-person rule applies the same way.
+- The item you just worked on stays open after each action.
+- **Publish** is the box at the top of the page. A line above it says what is waiting ("2 drafts · 1 in review ·
+  3 ready to publish · 1 waiting for your approval"). The reason starts as a list of what changes: add why before
+  you publish.
+- **Work queue** tab: what needs attention across all categories. Choose **Needs action**, **My drafts**,
+  **Awaiting review**, **Ready to publish**, **Expiring**, **Unverified** or **Never verified**. Open a row to read
+  the text and submit, approve or send it back. Tick several rows and use **Submit selected** or **Approve selected
+  with defaults**. Versions you wrote are skipped when the two-person rule is on. Text is still edited on the
+  Content tab.
 - **Categories** sub-tab: add, rename, reorder or archive categories. A category with active items cannot be
   archived.
-- **Expiry queue**: approved versions that have expired, expire soon, or are past their review date. An expired
-  version leaves new conversations by itself. Re-verify it with new dates, or publish a new version.
-- **Unverified**: versions marked unverified, for example text that still holds `[CONFIRM]`.
-- **Never verified**: the go-live pass above.
+- Work queue **Expiring**: approved versions that have expired, expire soon, or are past their review date. An
+  expired version leaves new conversations by itself. Re-verify it with new dates, or publish a new version.
+- Work queue **Unverified**: versions marked unverified, for example text that still holds `[CONFIRM]`.
+- Work queue **Never verified**: the go-live pass above.
 
 ### Products: one set of content per product
 When **Products** is set (Settings), each chat starts with the customer's chosen product, and Eva receives the **shared
@@ -486,7 +504,7 @@ the backup date (Usage & audit page, erasure log).
 - [ ] Part 2 step 6 works (a test request opens)
 - [ ] First admin can sign in; sign-in works for each person who needs it
 - [ ] Budgets, rate limits and retention are set (Part 4)
-- [ ] **Never verified** tab is empty, Guardrails and Escalation policy are filled, content is published
+- [ ] **Never verified** (Work queue) is empty, Guardrails and Escalation policy are filled, content is published
 - [ ] The theft exception is in the safety keywords
 - [ ] The rehearsal table above passed in both languages (and in every extra language you switched on)
 - [ ] Every extra language has its words in the safety keywords, and a native speaker approved its screen texts
@@ -724,7 +742,7 @@ restore a backup, erase the same conversations again; the erasure log on this pa
 - **A provider key is exposed or changes:** update the appropriate environment secret, restart the process that
   uses it, and revoke the old key in the provider's console. Provider and translation keys are not set in Admin
   > Settings.
-- **Content expires:** watch the Expiry queue tab, and re-verify before the date.
+- **Content expires:** watch **Expiring** in the Work queue, and re-verify before the date.
 - **A model is retired by its provider:** the audit and admin pages warn in advance. Change the model in
   Settings, after running the golden set.
 

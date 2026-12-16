@@ -39,6 +39,8 @@ def create_item(category_id, title, body, position=None, actor=None, flags=None,
 
 def update_item(item_id, title=None, position=None, active=None, category_id=None, language=None, tags=None,
                 product=None):
+    if product is not None and not isinstance(product, str):
+        product = ",".join(product)  # db takes a list too; the wire format is the comma-separated tag
     client.get().request("PATCH", f"/v1/content/items/{item_id}",
                          body={"title": title, "position": position, "active": active, "category_id": category_id,
                                "language": language, "tags": tags, "product": product}, admin=True)

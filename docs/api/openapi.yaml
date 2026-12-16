@@ -2328,7 +2328,7 @@ paths:
                   type: "array"
                 product:
                   type: "string"
-                  description: "A product id; \"\" = shared by every product; absent or null = unchanged."
+                  description: "One product id, or several comma-separated (\"dashcam,tracker\"); \"\" = shared by every product; absent or null = unchanged. db validates and sorts them."
       responses:
         "204":
           description: "Done. No body."

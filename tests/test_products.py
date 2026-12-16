@@ -123,3 +123,36 @@ def test_a_database_at_30_upgrades_with_its_data_shared_and_its_seed_unchanged(t
     with db.connect() as conn:
         assert conn.execute("SELECT product FROM content_items").fetchone()[0] is None
         assert conn.execute("SELECT product FROM lessons").fetchone()[0] is None
+
+
+def test_an_item_can_belong_to_several_products_and_ids_never_match_by_prefix_or_wildcard():
+    faq = db.create_category("Shared by two")
+    _approved(faq, "Both", "Tracker and camera.", product=["dashcam", "tracker", "tracker"])  # sorted, de-duplicated
+    _approved(faq, "Long", "Tracker pro only.", product="tracker-pro")
+    _approved(faq, "Other", "Fleet only.", product="fleet")
+    assert db.list_items(faq)[0]["product"] == "dashcam,tracker"
+    db.publish(synth.REVIEWER, "multi")
+    mine = lambda snap: [t for t in _titles(snap) if t in ("Both", "Long", "Other")]
+    assert mine(db.product_snapshot("tracker")) == ["Both"]  # "tracker" must not match "tracker-pro"
+    assert mine(db.product_snapshot("dashcam")) == ["Both"]
+    assert mine(db.product_snapshot("tracker-pro")) == ["Long"]
+    assert mine(db.product_snapshot("fleet")) == ["Other"]
+    assert mine(db.product_snapshot(db.PRODUCT_UNSURE)) == []
+    for wildcard in ("%", "_", "tr%", "a,b"):
+        with pytest.raises(ValueError, match="product id"):
+            db.product_snapshot(wildcard)
+    item = db.list_items(faq)[0]["id"]
+    for bad in (["tracker", "Bad"], "tracker,,x y", ["c", "%"]):
+        with pytest.raises(ValueError, match="product id"):
+            db.update_item(item, product=bad)
+    db.update_item(item, product=[])  # an empty list = shared again
+    assert db.list_items(faq)[0]["product"] is None
+
+
+def test_a_starter_question_can_belong_to_several_products():
+    starters = db.create_category("Starters for two", purpose="starters")
+    _approved(starters, "Q", "How long does the battery last?", product="dashcam,tracker")
+    db.publish(synth.REVIEWER, "starters")
+    for product in ("tracker", "dashcam"):
+        assert [q["text"] for q in db.starter_questions(product, "en")] == ["How long does the battery last?"]
+    assert db.starter_questions("fleet", "en") == []

@@ -358,9 +358,10 @@ When **Products** is set (Settings), each chat starts with the customer's chosen
 content plus that product's content only**. This keeps answers on the right manual and the prompt smaller and cheaper.
 "I'm not sure" gives only the shared content.
 
-- **Tag an item:** open it on the Content tab and choose **Product**: *All products (shared)* or one product. Use
-  *shared* for guardrails, tone, business hours, escalation rules and general FAQ. A change applies to new chats at once,
-  without publishing. If a tagged product is later removed from the list, the item keeps its tag and is marked
+- **Tag an item:** open it on the Content tab and pick under **Products**: leave it empty for *All products (shared)*,
+  pick one product, or pick **several** when the same text applies to more than one (a battery rule shared by two
+  devices, for example). Use *shared* for guardrails, tone, business hours, escalation rules and general FAQ. The same
+  works for starter questions. A change applies to new chats at once, without publishing. If a tagged product is later removed from the list, the item keeps its tag and is marked
   "(not in the product list)"; nothing silently becomes shared.
 - **Starter questions per product:** on the **Categories** sub-tab add a category with **Used for: Starter questions**
   (it cannot be changed later). Each item in it is one question; tag it with a product, or leave it shared. Up to four are

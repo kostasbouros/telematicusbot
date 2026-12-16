@@ -34,18 +34,31 @@ def test_an_editor_tags_an_item_with_a_product_and_back_to_shared(monkeypatch, s
     go_live(item)
     at = _admin(sign_in)
     at.selectbox(key="admin_category").set_value(_category_id("Products")).run(timeout=30)
-    product = next(s for s in at.selectbox if s.label == "Product")
-    assert product.options == ["All products (shared)", "tracker", "dashcam"]
-    product.set_value("tracker")
+    product = next(s for s in at.multiselect if s.label == "Products")
+    assert product.options == ["tracker", "dashcam"] and product.value == []  # none picked = shared
+    product.set_value(["tracker"])
     next(b for b in at.button if b.label == "Save").click().run(timeout=30)
     assert not at.exception
     tagged = next(i for i in db.list_items(_category_id("Products")) if i["id"] == item)
     assert tagged["product"] == "tracker"
     assert item not in [c["item_id"] for c in db.product_snapshot("dashcam")[1]]  # at once, like archiving
     at.selectbox(key="admin_category").set_value(_category_id("Products")).run(timeout=30)
-    next(s for s in at.selectbox if s.label == "Product").set_value("")
+    next(s for s in at.multiselect if s.label == "Products").set_value([])
     next(b for b in at.button if b.label == "Save").click().run(timeout=30)
     assert next(i for i in db.list_items(_category_id("Products")) if i["id"] == item)["product"] is None
+
+
+def test_an_editor_tags_an_item_with_several_products(monkeypatch, sign_in, scoped):
+    item = db.create_item(_category_id("Products"), "Shared battery rules", "Both devices: 8 hours.")
+    go_live(item)
+    at = _admin(sign_in)
+    at.selectbox(key="admin_category").set_value(_category_id("Products")).run(timeout=30)
+    next(s for s in at.multiselect if s.label == "Products").set_value(["dashcam", "tracker"])
+    next(b for b in at.button if b.label == "Save").click().run(timeout=30)
+    assert not at.exception
+    assert next(i for i in db.list_items(_category_id("Products")) if i["id"] == item)["product"] == "dashcam,tracker"
+    for product in ("tracker", "dashcam"):
+        assert item in [c["item_id"] for c in db.product_snapshot(product)[1]]
 
 
 def test_an_item_tagged_with_a_removed_product_keeps_its_tag_visible(monkeypatch, sign_in, scoped):
@@ -53,8 +66,8 @@ def test_an_item_tagged_with_a_removed_product_keeps_its_tag_visible(monkeypatch
     db.update_item(item, product="legacy")
     at = _admin(sign_in)
     at.selectbox(key="admin_category").set_value(_category_id("Products")).run(timeout=30)
-    product = next(s for s in at.selectbox if s.label == "Product")
-    assert product.value == "legacy" and "legacy (not in the product list)" in product.options
+    product = next(s for s in at.multiselect if s.label == "Products")
+    assert product.value == ["legacy"] and "legacy (not in the product list)" in product.options
 
 
 def test_a_starter_question_category_is_made_on_the_categories_tab(monkeypatch, sign_in):

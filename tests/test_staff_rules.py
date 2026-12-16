@@ -132,6 +132,18 @@ def test_editors_still_see_customer_contact_details_and_ip(sign_in):
     assert "203.0.113.7" in _shown(_open("audit", sign_in))
 
 
+def test_a_transcript_of_a_chat_that_is_gone_says_so_instead_of_crashing():
+    """The Inbox's live transcript refreshes by itself: a chat the retention purge removed (or a stale selection) made
+    db.get_conversation return None and the page died with "'NoneType' object has no attribute 'get'"."""
+    def page():
+        import staff
+        staff.transcript(None)
+
+    at = AppTest.from_function(page).run(timeout=30)
+    assert not at.exception
+    assert [i.value for i in at.info] == ["This chat is no longer available: it may have been deleted or purged. Click Refresh."]
+
+
 @pytest.mark.staff_identity_enforced
 def test_a_button_callback_runs_as_the_signed_in_editor(monkeypatch):
     """A Streamlit on_click callback runs BEFORE the page script, so require_staff() has not bound the signed-in person

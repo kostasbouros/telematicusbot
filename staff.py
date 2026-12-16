@@ -343,7 +343,11 @@ def product_label(product):
 
 
 def transcript(conversation):
-    """A stored conversation for staff (audit and weekly review). Display only: stored text is never changed."""
+    """A stored conversation for staff (audit and weekly review). Display only: stored text is never changed.
+    None = the chat is gone (removed while a page was open or refreshing, e.g. by the retention purge)."""
+    if conversation is None:
+        st.info("This chat is no longer available: it may have been deleted or purged. Click Refresh.")
+        return
     scope = product_label(conversation.get("product"))
     if scope:  # product-scoped chat: which knowledge it had (not personal data; every staff role sees it)
         st.caption(f"Product: {scope}")

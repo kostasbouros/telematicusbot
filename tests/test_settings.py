@@ -60,6 +60,33 @@ def test_cross_checks_explain_the_conflict():
     assert "must be different" in aps.cross_check(base | {"MODEL": base["FAST_MODEL"]})[0]
 
 
+def test_mail_port_and_tls_must_match():
+    """Port 465 speaks SSL from the first byte, 587 upgrades with STARTTLS: the wrong pair fails at the handshake, so
+    the page refuses it and says which value to change. No mail host = mail is off = nothing to check."""
+    base = aps.effective() | {"SMTP_HOST": "smtp.gmail.com"}
+    for port, tls in (("587", "starttls"), ("465", "ssl"), ("25", "none"), ("2525", "starttls"), ("587", "none")):
+        assert aps.cross_check(base | {"SMTP_PORT": port, "SMTP_TLS": tls}) == [], (port, tls)
+    wrong_587 = aps.cross_check(base | {"SMTP_PORT": "587", "SMTP_TLS": "ssl"})
+    assert len(wrong_587) == 1 and "587" in wrong_587[0] and "starttls" in wrong_587[0] and "465" in wrong_587[0]
+    wrong_465 = aps.cross_check(base | {"SMTP_PORT": "465", "SMTP_TLS": "starttls"})
+    assert len(wrong_465) == 1 and "465" in wrong_465[0] and "ssl" in wrong_465[0]
+    assert aps.cross_check(base | {"SMTP_HOST": "", "SMTP_PORT": "587", "SMTP_TLS": "ssl"}) == []
+
+
+def test_a_wrong_mail_pair_can_be_fixed_from_either_side():
+    """Port 587 with ssl was saved before the check existed. The page must still let the admin fix it, and refuse a new
+    wrong pair."""
+    aps.save("SMTP_HOST", "smtp.gmail.com", "boss@example.com", "mail on", is_admin=True)
+    db.set_setting("SMTP_TLS", "ssl", "starttls", "ssl", "boss@example.com", "saved before the check")
+    assert aps.preview("SMTP_PORT", "465")[0] == "465"  # fix by port
+    assert aps.preview("SMTP_TLS", "starttls")[0] == "starttls"  # or fix by TLS mode
+    with pytest.raises(ValueError, match="587"):
+        aps.preview("SMTP_PORT", "587")
+    assert aps.save("SMTP_PORT", "465", "boss@example.com", "gmail ssl port", is_admin=True)
+    with pytest.raises(ValueError, match="465"):
+        aps.preview("SMTP_TLS", "starttls")
+
+
 def test_only_admins_change_settings_and_locked_ones_never(monkeypatch):
     with pytest.raises(PermissionError, match="STAFF_ADMINS"):
         aps.save("RATE_IP_PER_MIN", "20", "ed@example.com", "busy", is_admin=False)

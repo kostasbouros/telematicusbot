@@ -112,22 +112,18 @@ def _product_text(product):
     return product + ("" if product in products.ids() else " (not in the product list)")
 
 
-def _overview():
+def _knowledge_state():
     content = db.current_content()
     lessons = [lesson["text"] for lesson in db.active_lessons()]
     seed = seed_messages(content, lessons)  # as ChatBot.new_conversation without product scoping
-    tokens = knowledge_tokens(seed)  # K3: the block a new conversation gets
-    items_col, size_col = st.columns(2)
-    items_col.metric("Published items", len(content),
-                     help="Knowledge items whose approved, unexpired version new conversations get today.")
-    size_col.metric("Knowledge block", f"~{tokens:,} tokens",
-                    help="Estimated size of the knowledge sent at the start of every new conversation. Bigger "
-                         f"costs more per chat; above {config.KNOWLEDGE_WARN_TOKENS:,} tokens a warning appears.")
+    return content, lessons, seed, knowledge_tokens(seed)  # K3: the block a new conversation gets
+
+
+def _alerts(content, tokens):
+    """Warnings stay at the top of the page; the size figures and the preview sit under the tabs."""
     if tokens > config.KNOWLEDGE_WARN_TOKENS:
         st.warning(f"The knowledge block is about {tokens:,} tokens, above the {config.KNOWLEDGE_WARN_TOKENS:,}-token "
                    "warning threshold. Check the retrieval trigger rule in docs/RETRIEVAL_TRIGGER.md.")
-    st.caption("Approved changes reach new conversations when they are published; open conversations keep the "
-               "content they started with.")
     active = {c["category"].lower() for c in content}
     missing = [name for name in SAFETY_CATEGORIES if name.lower() not in active]
     if missing:
@@ -138,6 +134,17 @@ def _overview():
     budget = limits.budget_state()["level"]  # O3: details on the audit page
     if budget != limits.OK:
         st.warning(f"Spend budget: {budget}. See the Usage & audit page.", icon=":material/savings:")
+
+
+def _overview(content, lessons, seed, tokens):
+    items_col, size_col = st.columns(2)
+    items_col.metric("Published items", len(content),
+                     help="Knowledge items whose approved, unexpired version new conversations get today.")
+    size_col.metric("Knowledge block", f"~{tokens:,} tokens",
+                    help="Estimated size of the knowledge sent at the start of every new conversation. Bigger "
+                         f"costs more per chat; above {config.KNOWLEDGE_WARN_TOKENS:,} tokens a warning appears.")
+    st.caption("Approved changes reach new conversations when they are published; open conversations keep the "
+               "content they started with.")
     if products.enabled():
         _product_sizes()
     with st.expander("Preview what a new conversation receives (published knowledge and active lessons)"):
@@ -550,9 +557,9 @@ def _queue_counts(data):
             "unverified": len(data["unverified"]), "never": len(data["never"])}
 
 
-def _bulk(rows, action, done):
+def _bulk(rows, action, done, skipped=()):
     """Apply one action to each selected row; a refused one (two-person rule, wrong status) is listed, not fatal."""
-    ok, skipped = 0, []
+    ok, skipped = 0, list(skipped)
     for item in rows:
         try:
             action(item)
@@ -571,7 +578,7 @@ def _queue_row(item):
         if EDITOR:
             st.checkbox("Select for the bulk buttons above", key=f"q_sel_{rid}")
         st.code(item["body"], language="markdown", wrap_lines=True)
-        st.caption(f"Version #{rid} by {item['author'] or 'system'} · updated {item['updated_at']} · edit the text "
+        st.caption(f"Version #{rid} by `{item['author'] or 'system'}` · updated {item['updated_at']} · edit the text "
                    f"in the Content tab, category {item['category']}")
         if not EDITOR:
             return
@@ -593,14 +600,20 @@ def _bulk_bar(rows):
     """Submit or approve several versions at once; the same db calls (and the same two-person check) as one by one."""
     picked = [i for i in rows if st.session_state.get(f"q_sel_{i['revision_id']}")]
     drafts = [i for i in picked if i["status"] == "draft"]
-    reviews = [i for i in picked if i["status"] == "in_review"]
+    reviews = [i for i in picked if i["status"] == "in_review" and not _own(i)]
+    own = [i for i in picked if i["status"] == "in_review" and _own(i)]
+    if own:
+        st.caption(f":material/group: {len(own)} selected version{'s were' if len(own) != 1 else ' was'} written by you "
+                   "and will be skipped: the two-person rule needs another editor to approve "
+                   f"({', '.join(i['title'] for i in own)}).")
     submit_col, approve_col = st.columns(2)
     if submit_col.button(f"Submit selected for review ({len(drafts)})", disabled=not drafts, key="q_bulk_submit"):
         _bulk(drafts, lambda i: db.move_revision(i["revision_id"], "submit"), "Submitted for review")
     if approve_col.button(f"Approve selected with defaults ({len(reviews)})", disabled=not reviews, type="primary",
-                          key="q_bulk_approve", help="Versions you wrote yourself are skipped while the two-person "
+                          key="q_bulk_approve", help="Versions you wrote yourself are left out while the two-person "
                                                      "rule is on."):
-        _bulk([i for i in reviews if not _own(i)], _approve_defaults, "Approved")
+        _bulk(reviews, _approve_defaults, "Approved",
+              [f"{i['title']}: written by you, another editor must approve it" for i in own])
 
 
 def _queue_tab(data, counts):
@@ -631,8 +644,10 @@ def _content_section():
     show_notices()
     if notice := st.session_state.pop("admin_notice", None):
         st.success(notice)
+        st.toast(notice, icon=":material/check_circle:")  # visible wherever the page is scrolled to
     if error := st.session_state.pop("admin_error", None):
         st.error(error)
+        st.toast(error, icon=":material/error:")
     if not EDITOR:
         st.info("Read-only access: ask an administrator for editor rights to change content.",
                 icon=":material/visibility:")
@@ -640,7 +655,8 @@ def _content_section():
     all_categories = db.list_categories()
     data = _queue_data(all_categories)
     _publish_panel(data)
-    _overview()
+    knowledge = _knowledge_state()
+    _alerts(knowledge[0], knowledge[3])
     queue_tab, content_tab, categories_tab = st.tabs(["Work queue", "Content", "Categories"])
     with queue_tab:
         _queue_tab(data, _queue_counts(data))
@@ -648,6 +664,8 @@ def _content_section():
         _content_tab(all_categories)
     with categories_tab:
         _categories_tab(all_categories)
+    st.divider()
+    _overview(*knowledge)
 
 
 _SECTIONS = {"Content": ":material/library_books: Content", "Analytics": ":material/insights: Analytics",

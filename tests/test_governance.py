@@ -410,9 +410,13 @@ def test_work_queue_bulk_approve_skips_own_versions(monkeypatch, sign_in):
     for item in (*theirs, own):
         at.checkbox(key=f"q_sel_{_latest(item)}").check()
     at.run(timeout=30)
+    assert at.button(key="q_bulk_approve").label == "Approve selected with defaults (2)"  # not counting my own
+    assert any("Mine" in c.value and "written by you" in c.value for c in at.caption)
     at.button(key="q_bulk_approve").click().run(timeout=30)
     assert not at.exception
     assert [_status(i) for i in theirs] == ["approved", "approved"] and _status(own) == "in_review"
+    assert any("Mine: written by you" in e.value for e in at.error)  # the skipped one is named
+    assert any("Approved: 2" in t.value for t in at.toast)
 
 
 def test_work_queue_bulk_submit_and_filters(sign_in):

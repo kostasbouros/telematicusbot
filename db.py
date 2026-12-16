@@ -1918,7 +1918,7 @@ def admin_conversations(start, end, limit=500):
         rows = conn.execute(dbcore.pick(
             conn,
             sqlite="SELECT c.id, c.title, c.language, c.created_at, c.ended_at, c.outcome, c.deleted_at, c.client_ip, "
-                   "c.user_agent, c.knowledge_tokens, "
+                   "c.user_agent, c.knowledge_tokens, c.product, c.continued_from, "
                    "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS messages, "
                    "COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) "
                    "AS tokens, COALESCE(SUM(u.cost_usd), 0) AS cost_usd, GROUP_CONCAT(DISTINCT u.model) AS models "
@@ -1926,7 +1926,7 @@ def admin_conversations(start, end, limit=500):
                    "WHERE c.created_at >= ? AND c.created_at < ? "
                    "GROUP BY c.id ORDER BY c.id DESC LIMIT ?",
             postgres="SELECT c.id, c.title, c.language, c.created_at, c.ended_at, c.outcome, c.deleted_at, "
-                     "c.client_ip, c.user_agent, c.knowledge_tokens, "
+                     "c.client_ip, c.user_agent, c.knowledge_tokens, c.product, c.continued_from, "
                      "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS messages, "
                      "COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) "
                      "AS tokens, COALESCE(SUM(u.cost_usd), 0) AS cost_usd, string_agg(DISTINCT u.model, ',') AS models "

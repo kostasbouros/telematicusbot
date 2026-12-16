@@ -150,6 +150,10 @@ gcloud iam service-accounts create eva-run
 gcloud projects add-iam-policy-binding PROJECT_ID \
   --member=serviceAccount:eva-run@PROJECT_ID.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
 ```
+The Claude and Gemini keys above are optional here: an admin can instead paste them in Admin > Settings after the first
+sign-in (the portal value wins over the secret; stored in plain text in the database, so it is in every backup). The
+handoff email settings (recipients, mail server, sender, account, password) are entered the same way, under
+Notifications: nothing is sent until they are filled in, and the staff address belongs there, never in a file.
 Give the same service account to the jobs in A5 and A10 (`--service-account=eva-run@...`).
 
 ### A7. Deploy

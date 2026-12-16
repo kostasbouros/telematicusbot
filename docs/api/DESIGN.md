@@ -596,7 +596,11 @@ production TTL). conftest's `real_main_module` puts pytest's `__main__` back aft
   continued_from=old)`) with the customer's last stored (redacted) text ready to send. No summary crosses chats. Staff:
   `GET /v1/conversations/{id}/continuations` -> `conversation_continuations` (viewer) so a transcript links both ways.
   The guidance for the model is the tool description; no default knowledge item was added (staff may add an example).
-- **Not built yet** (evals per product).
+- **Evals and reports (step 6).** A golden case may carry `product` (validated like a product id, or `unsure`);
+  `run_evals.answer` calls `new_conversation(product)`, the cache key and the leak check use that product's seed, and the
+  estimate uses the largest seed. `admin_conversations` also returns `product` and `continued_from` (additive keys), and
+  Usage & audit shows cost by product. Everything in the product plan is now built; nothing is deferred except a
+  per-product cost cap and model-based product detection (see the plan).
 - **Handoff email and portal-managed keys (2026-12-15).** `escalation.create_handoff` calls `handoff_mail.notify` in the
   app process (the chat-scope ticket projection hides contact fields, so the mail is built from the values the app
   already holds). `/v1/settings/overrides` returns `app_settings.RUNTIME_SECRETS` raw to the chat scope (D10 reversed).

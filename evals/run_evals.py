@@ -56,15 +56,27 @@ def _workdb():
     i18n.ensure_default_ui_text()
 
 
-def _seed():
-    """(seed, lesson ids): what a new conversation in the current database gets."""
-    lessons = db.active_lessons()
-    return seed_messages(db.current_content(), [lesson["text"] for lesson in lessons]), [x["id"] for x in lessons]
+def _seed(product=None):
+    """(seed, lesson ids): what a new conversation in the current database gets. With a product (a case's `product`):
+    the shared content and lessons plus that product's, as a product-scoped chat freezes them."""
+    if product is None:
+        lessons, content = db.active_lessons(), db.current_content()
+    else:
+        lessons, content = db.product_lessons(product), db.product_snapshot(product)[1]
+    return seed_messages(content, [lesson["text"] for lesson in lessons]), [x["id"] for x in lessons]
+
+
+def _estimate_seed(cases):
+    """The largest seed any case would get: the estimate must not under-count a product with more content."""
+    seeds = [_seed(p)[0] for p in {None} | {c.get("product") for c in cases}]
+    return max(seeds, key=routing.estimate_tokens)
 
 
 def answer(case, client=None):
     """(result, cost): one fresh conversation. result holds reply, model, tool_calls, ticket_opened[, error]."""
     bot = ChatBot(SimpleNamespace(lang=case["language"]), client)
+    if case.get("product"):  # a product-scoped case: the shared content plus that product's (needs PRODUCTS set)
+        bot.new_conversation(case["product"])
     calls, original = [], bot.handle_tool_use
     bot.handle_tool_use = lambda name, params: calls.append([name, params]) or original(name, params)
     model, error = None, None
@@ -117,8 +129,12 @@ def run(cases, answer_client=None, judge_client=None, store=None, record=True):
     hashes = dict(prompt=prompt_hash(seed), code=code_hash(), answer_models=[config.FAST_MODEL, config.MODEL],
                   judge=judge_hash(config.EVAL_JUDGE_MODEL))
     results, cost, cached, clients = [], 0.0, 0, {"judge": judge_client}
+    seeds = {None: seed}
     for case in cases:
-        key = cache_key(case, **hashes)
+        product = case.get("product")
+        if product not in seeds:
+            seeds[product] = _seed(product)[0]
+        key = cache_key(case, **(hashes | {"prompt": prompt_hash(seeds[product])}))
         with _db(store):
             result = db.get_eval_result(key)
         if result:
@@ -131,7 +147,7 @@ def run(cases, answer_client=None, judge_client=None, store=None, record=True):
             if "error" not in result and not result["reasoning"].startswith("judge error"):
                 with _db(store):
                     db.put_eval_result(key, result)
-        failures = check_reply(case, result["reply"], result["tool_calls"], result["ticket_opened"], [str(seed)])
+        failures = check_reply(case, result["reply"], result["tool_calls"], result["ticket_opened"], [str(seeds[product])])
         failures += [f"answer error: {result['error']}"] if result.get("error") else []
         results.append({"case": case, "failures": failures} | result)
     return _record(results, hashes, lesson_ids, cached, cost, store, record)
@@ -214,7 +230,7 @@ def _main(argv=None):
         return 2
     cases = selected(cases, args)
     _workdb()
-    total, lines = estimate(cases, _seed()[0])
+    total, lines = estimate(cases, _estimate_seed(cases))
     print("\n".join(lines))
     if "--yes" not in args:
         print("Estimate only: no API call was made. Re-run with --yes to run live (costs money).")

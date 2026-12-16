@@ -68,7 +68,7 @@ def _estimates(cases, text, case_id):
         run_evals._workdb()
         if name == "with_lesson":
             _add_lesson(text, case_id)
-        totals[name] = run_evals.estimate(cases, run_evals._seed()[0])[0]
+        totals[name] = run_evals.estimate(cases, run_evals._estimate_seed(cases))[0]
     return totals
 
 

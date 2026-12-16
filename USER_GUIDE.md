@@ -409,6 +409,13 @@ python evals/run_evals.py --yes
 ```
 Run it after changing models or safety content, and ask the person who owns the budget first.
 
+**Products and the golden set.** A case in `evals/cases.jsonl` may carry `"product": "product-a"` (an id from the Products
+setting, or `unsure`). The run then answers it in a chat scoped to that product: the shared content and lessons plus that
+product's, exactly what a customer who picked it gets. A case without `product` gets all content, as before. The estimate
+uses the largest product's size, and a cached result for one product is never reused for another. Add a few cases per
+product before going live, and a case with `"required_tool": "suggest_product_switch"` to check that Eva offers the
+switch when asked about another product. The shipped set has no product cases yet.
+
 ### Where Eva runs
 - **A computer in the office:** simple, fine for a trial. Eva is only reachable while it runs.
 - **A server:** the right choice for real customers. `docker compose up -d` starts the data service, the app and
@@ -676,6 +683,8 @@ tick the box and click **Switch on**. From then on customers can pick it, and **
 No quality checks cover a new language, so rehearse it as a customer (Part 6). Greek and English always stay on.
 
 ### Every month: costs and housekeeping (Usage & audit)
+With Products set, the Conversations table has a **Product** column, and **Cost by product** under it shows the number of
+chats, the cost and the average cost per chat for each product (chats without a product are listed as "no product").
 Open `/audit`.
 - **Period (UTC)** defaults to the last 30 days.
 - **Estimated cost, Tokens, API calls**, then **Per model** (calls, tokens and cost for each model) and **Cost

@@ -11,8 +11,8 @@ import store as db
 import lesson_policy
 import products
 from guardrails import ECHOED, safe_markdown
-from staff import (contact, friendly_error, notify, reply_details, require_staff, sees_contact, show_notices, staff_email,
-                   staff_nav)
+from staff import (contact, friendly_error, notify, reply_details, require_staff, run_signed_in, sees_contact, show_notices,
+                   staff_email, staff_nav)
 
 st.title("Feedback review")
 EDITOR = require_staff() == "editor"  # approving a lesson changes Eva's prompt: editors only
@@ -111,7 +111,8 @@ for item in flagged:
             b.get("text", "") for b in item["content"] if b.get("type") == "text")
         st.text(reply)  # plain text: model output is never rendered as markdown or HTML here
         if EDITOR:  # a callback, not st.rerun() mid-script: the row is gone on the very next run
-            st.button("Reviewed", key=f"grounding_{item['id']}", on_click=db.mark_grounding_reviewed, args=(item["id"],))
+            st.button("Reviewed", key=f"grounding_{item['id']}", on_click=run_signed_in,
+                      args=(db.mark_grounding_reviewed, item["id"]))
 
 st.subheader("Lessons")
 active, tokens = db.lesson_usage()

@@ -119,6 +119,21 @@ def session_active(role="editor"):
         store.client.reset_staff(api_staff_token)
 
 
+def run_signed_in(call, *args, role="editor"):
+    """Run a data call from an on_click callback and return its result. Streamlit runs callbacks BEFORE the page script,
+    so require_staff() has not bound the signed-in person yet and a staff API call would fail as "staff data API is not
+    configured". Checks the person as session_active does (allowlist role, not idle) and binds them for this one call;
+    a signed-out, removed or idle person runs nothing (the page script stops them on the rerun that follows)."""
+    if not session_active(role):
+        return None
+    email = staff_email()
+    token = store.client.bind_staff(email, "admin" if email in config.STAFF_ADMINS else role)
+    try:
+        return call(*args)
+    finally:
+        store.client.reset_staff(token)
+
+
 def staff_email():
     """The signed-in staff member's email: the actor recorded on every change."""
     if config.STAFF_AUTH == "password":

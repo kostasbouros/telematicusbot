@@ -1563,9 +1563,9 @@ def _insert_item(conn, category_id, title, body, position=None, actor=None, flag
 def update_item(item_id, title=None, position=None, active=None, category_id=None, language=None, tags=None,
                 product=None):
     """Archiving (active=False) and restoring apply at once, without a publish: staff can pull a wrong item fast.
-    product: a product id, "" = shared by every product (NULL), None = unchanged."""
-    if product is not None and product != "" and not PRODUCT_ID.match(product):
-        raise ValueError(PRODUCT_ID_RULE)
+    product: one product id, several ("a,b" or a list), "" = shared by every product (NULL), None = unchanged."""
+    if product is not None:
+        product = products.join(product)  # ValueError for a bad id
     with connect(write=True) as conn:
         conn.execute(
             "UPDATE content_items SET title = COALESCE(?, title), position = COALESCE(?, position), "
@@ -1677,7 +1677,16 @@ _PUBLISHED = ("FROM content_publication_items p JOIN content_revisions r ON r.id
               "JOIN content_items i ON i.id = r.item_id JOIN content_categories c ON c.id = i.category_id "
               "WHERE p.publication_id = ? AND r.status = 'approved' AND (r.expires_at IS NULL OR r.expires_at > ?) "
               "AND i.active = TRUE AND c.active = TRUE AND c.purpose = ? ")
-_FOR_PRODUCT = "AND (i.product IS NULL OR i.product = ?) "  # PRODUCT_UNSURE / None match no item's product: shared only
+# An item's tag is "a,b" (one or several ids, sorted; NULL = shared). Ids never hold a comma, % or _, so the wrapped LIKE
+# is exact. PRODUCT_UNSURE / None match no tag: shared only.
+_FOR_PRODUCT = "AND (i.product IS NULL OR ',' || i.product || ',' LIKE ?) "
+
+
+def _product_like(product):
+    product = product or PRODUCT_UNSURE
+    if product != PRODUCT_UNSURE and not PRODUCT_ID.fullmatch(product):  # a % or _ would act as a wildcard
+        raise ValueError(PRODUCT_ID_RULE)
+    return "%," + product + ",%"
 
 
 def _snapshot(now, product, scoped):
@@ -1686,7 +1695,7 @@ def _snapshot(now, product, scoped):
         rows = conn.execute(
             "SELECT r.id AS revision_id, i.id AS item_id, c.name AS category, i.title, r.body " + _PUBLISHED
             + (_FOR_PRODUCT if scoped else "") + "ORDER BY c.position, c.id, i.position, i.id",
-            (publication_id, now or _utcnow(), "knowledge") + ((product or PRODUCT_UNSURE,) if scoped else ())
+            (publication_id, now or _utcnow(), "knowledge") + ((_product_like(product),) if scoped else ())
         ).fetchall()
     return publication_id, [dict(r) for r in rows]
 
@@ -1713,7 +1722,7 @@ def starter_questions(product, language, now=None):
         rows = conn.execute(
             "SELECT r.id AS revision_id, r.body AS text " + _PUBLISHED + _FOR_PRODUCT
             + "AND i.language IN (?, 'both') ORDER BY c.position, c.id, i.position, i.id LIMIT ?",
-            (publication_id, now or _utcnow(), "starters", product or PRODUCT_UNSURE, language, STARTER_LIMIT)
+            (publication_id, now or _utcnow(), "starters", _product_like(product), language, STARTER_LIMIT)
         ).fetchall()
     return [dict(r) for r in rows]
 

@@ -58,7 +58,7 @@ class ItemUpdate(BaseModel):
     category_id: int | None = None
     language: str | None = None
     tags: list[str] | None = None
-    product: str | None = None  # a product id; "" = shared by every product; None = unchanged (db validates)
+    product: str | None = None  # one id or several, comma-separated; "" = shared by every product; None = unchanged (db validates)
 
 
 class RevisionCreate(BaseModel):

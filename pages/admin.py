@@ -97,12 +97,12 @@ def _category_label(category):
 
 
 def _product_options(current):
-    """"" (shared) first, then the configured ids; an item still tagged with a removed product keeps its tag visible."""
-    return [""] + products.ids() + ([current] if current and current not in products.ids() else [])
+    """The configured ids; an item still tagged with a removed product keeps that tag visible and selectable."""
+    return products.ids() + [p for p in products.split(current) if p not in products.ids()]
 
 
 def _product_text(product):
-    return SHARED if not product else product + ("" if product in products.ids() else " (not in the product list)")
+    return product + ("" if product in products.ids() else " (not in the product list)")
 
 
 def _overview():
@@ -243,7 +243,7 @@ def _approve_form(item):
 
 def _item_editor(item, categories):
     status = (f" · {item['status'].replace('_', ' ')}" if item["active"] else " · archived")
-    scope = f" · {item['product']}" if item.get("product") else ""
+    scope = f" · {', '.join(products.split(item.get('product')))}" if item.get("product") else ""
     with st.expander(f"{item['title']}{status}{scope} · updated {item['updated_at']}"):
         if not EDITOR:
             st.code(item["body"], language="markdown", wrap_lines=True)
@@ -291,11 +291,13 @@ def _item_form(item, categories):
         languages = ["both", "el", "en"]
         language = language_col.selectbox("Language", languages, index=languages.index(item["language"]))
         tags = tags_col.text_input("Tags (comma-separated)", ", ".join(json.loads(item["tags"])))
-        options = _product_options(item.get("product"))
-        product = st.selectbox("Product", options, index=options.index(item.get("product") or ""),
-                               format_func=_product_text,
-                               help="Shared items reach every chat. A product's items reach only chats about that "
-                                    "product (Admin > Settings > PRODUCTS). Takes effect at once, like archiving.")
+        chosen = st.multiselect("Products", _product_options(item.get("product")), default=products.split(item.get("product")),
+                                format_func=_product_text,
+                                placeholder=SHARED,
+                                help="Leave empty for a shared item: every chat gets it. Pick one or more products to "
+                                     "give it only to chats about those products (Admin > Settings > PRODUCTS). Takes "
+                                     "effect at once, like archiving.")
+        product = ",".join(chosen)
         if st.form_submit_button("Save", type="primary"):
             if not title.strip() or not body.strip():
                 st.error("Title and content are required.")

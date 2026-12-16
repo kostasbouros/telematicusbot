@@ -567,6 +567,11 @@ production TTL). conftest's `real_main_module` puts pytest's `__main__` back aft
 
 ## 15. Product-scoped chat (steps 1 to 3), 2026-12-15
 
+- **Several products on one item** (2026-12-16, no migration): `content_items.product` holds one id or several as a sorted
+  comma-separated tag (`dashcam,tracker`); `update_item(product=...)` takes an id, a `"a,b"` string or a list
+  (`products.join` validates and sorts); a chat matches it with `',' || product || ',' LIKE '%,<id>,%'` (ids hold no comma, `%`
+  or `_`; a product id with a wildcard is refused). `product_snapshot` and `starter_questions` use it; the wire format
+  stays one string. Existing single-id tags are already valid.
 - **Migration 31** (SQLite and PostgreSQL, same number): `content_items.product` (NULL = shared by every product),
   `content_categories.purpose` (`knowledge` | `starters`), `conversations.product` and `conversations.continued_from`,
   `lessons.product` (a trigger fixes it once the lesson is approved; not yet used by the chat, planned step 4).

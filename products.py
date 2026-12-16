@@ -26,6 +26,22 @@ def valid(product):
     return product == UNSURE or product in config.PRODUCTS
 
 
+def split(tag):
+    """The product ids in a content item's tag: "a,b" -> ["a", "b"]; None or "" (shared by every product) -> []."""
+    return [p for p in (tag or "").split(",") if p]
+
+
+def join(value):
+    """A content item's tag from one id, a "a,b" string or a list of ids: validated, de-duplicated, sorted, comma-
+    separated; "" = shared by every product. ValueError(ID_RULE) for a bad id. Ids never contain a comma, so
+    db matches one with LIKE '%,id,%' on the tag wrapped in commas."""
+    parts = value.split(",") if isinstance(value, str) else list(value or [])
+    ids = sorted({p.strip() for p in parts if p and p.strip()})
+    if not all(ID.fullmatch(p) for p in ids):
+        raise ValueError(ID_RULE)
+    return ",".join(ids)
+
+
 def name_key(product):
     return f"product_name_{product}"
 

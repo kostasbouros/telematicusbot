@@ -5,6 +5,7 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
 from streamlit.testing.v1 import AppTest
 
 import config
@@ -129,3 +130,29 @@ def test_editors_still_see_customer_contact_details_and_ip(sign_in):
     shown = _shown(_open("feedback", sign_in))
     assert all(v in shown for v in ("IKX1234", "6912345678", "Nikos", "203.0.113.7"))
     assert "203.0.113.7" in _shown(_open("audit", sign_in))
+
+
+@pytest.mark.staff_identity_enforced
+def test_a_button_callback_runs_as_the_signed_in_editor(monkeypatch):
+    """A Streamlit on_click callback runs BEFORE the page script, so require_staff() has not bound the signed-in person
+    yet and a staff API call failed with "staff data API is not configured" (the Feedback page's Reviewed button).
+    run_signed_in re-checks the person and binds them for that one call only."""
+    import streamlit as st
+
+    import staff
+    import store
+    monkeypatch.setattr(config, "STAFF_AUTH", "password")
+    monkeypatch.setattr(config, "STAFF_EDITORS", {"ana@example.com"})
+    monkeypatch.setattr(config, "STAFF_ADMINS", set())
+    monkeypatch.setattr(st, "session_state", {"staff_user": "ana@example.com", "staff_seen": time.time()})
+    store.client.clear_staff()  # the state a callback starts in
+    seen = []
+    assert staff.run_signed_in(lambda *a: seen.append((store.client.staff_identity(), a)) or "done", 7) == "done"
+    assert seen == [(("ana@example.com", "editor"), (7,))]
+    assert store.client.staff_identity() is None  # bound for the one call only
+
+    st.session_state["staff_seen"] = time.time() - config.STAFF_IDLE_MINUTES * 60 - 1  # idle: nothing runs
+    assert staff.run_signed_in(lambda *a: seen.append("ran")) is None and seen[-1] != "ran"
+    st.session_state["staff_seen"] = time.time()
+    monkeypatch.setattr(config, "STAFF_EDITORS", set())  # removed from the allowlist: nothing runs
+    assert staff.run_signed_in(lambda *a: seen.append("ran")) is None and seen[-1] != "ran"

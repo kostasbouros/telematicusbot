@@ -8,6 +8,7 @@ created in Zoho Desk through the evabotticketing MCP server (Zoho MCP, streamabl
   its loggers are held at WARNING here. A failure is logged as its exception class only (no URL, body or reply).
 - The body carries personal data (name, phone, plate): https only, certificates always verified.
 """
+import html
 import json
 import logging
 import ssl
@@ -27,24 +28,43 @@ _LOOPBACK = {"localhost", "127.0.0.1", "[::1]"}
 _SENT = set()  # ticket ids sent by this process
 _SENT_LOCK = threading.Lock()
 _PRIORITY = {"urgent": "High", "high": "High", "medium": "Medium", "low": "Low"}
-_LABELS = (("kind", "Kind"), ("urgency", "Urgency"), ("request_type", "Request type"), ("reason", "Reason"),
-           ("summary", "Summary"), ("preferred_contact_time", "Preferred time"), ("language", "Language"),
-           ("product", "Product"), ("contact_name", "Customer name"), ("contact_phone", "Phone"),
-           ("plate", "Plate"))
+# Desk shows the description as HTML, so a plain newline would run the lines together: sections of <br> lines instead.
+_SECTIONS = (("Details", (("kind", "Kind"), ("urgency", "Urgency"), ("request_type", "Request type"),
+                          ("reason", "Reason"), ("product", "Product"))),
+             ("Summary", (("summary", None),)),
+             ("Customer", (("contact_name", "Name"), ("contact_phone", "Phone"), ("plate", "Plate"),
+                           ("preferred_contact_time", "Preferred time"), ("language", "Language"))))
+_FOOTER = "Created by the Eva chat bot. Open the staff Inbox to see the conversation."
 
 
 def enabled():
     return bool(config.HANDOFF_MCP_URL and config.HANDOFF_MCP_DEPARTMENT_ID and config.HANDOFF_MCP_CONTACT_ID)
 
 
+def _html(value):
+    """Customer text as safe HTML: escaped, with its own line breaks kept."""
+    return "<br>".join(html.escape(line.strip()) for line in str(value).splitlines() if line.strip())
+
+
+def _section(title, rows):
+    return f"<p><b>{title}</b><br>" + "<br>".join(rows) + "</p>" if rows else ""
+
+
+def _description(request_number, conversation_id, details):
+    first = [f"<b>Request:</b> {_html(request_number or '-')}", f"<b>Conversation:</b> #{int(conversation_id)}"]
+    parts = []
+    for title, fields in _SECTIONS:
+        rows = [(f"<b>{label}:</b> " if label else "") + _html(details[key])
+                for key, label in fields if details.get(key) and _html(details[key])]
+        parts.append(_section(title, (first if title == "Details" else []) + rows))
+    return "".join(parts) + f"<p>{_FOOTER}</p>"
+
+
 def compose(request_number, conversation_id, details):
     """The ZohoDesk_createTicket arguments for one ticket. Staff-only fields (IP, user agent, staff actor) never get here."""
-    lines = [f"Request: {request_number or '-'}", f"Conversation: #{conversation_id}"]
-    lines += [f"{label}: {details[key]}" for key, label in _LABELS if details.get(key)]
-    lines += ["", "Created by the Eva chat bot. Open the staff Inbox to see the conversation."]
     body = {"subject": f"Eva: customer asks for a person ({request_number or 'new request'})"[:255],
             "departmentId": config.HANDOFF_MCP_DEPARTMENT_ID, "contactId": config.HANDOFF_MCP_CONTACT_ID,
-            "description": "\n".join(lines), "channel": "Chat",
+            "description": _description(request_number, conversation_id, details), "channel": "Chat",
             "priority": _PRIORITY.get(str(details.get("urgency", "")).lower(), "Medium")}
     if details.get("contact_phone"):
         body["phone"] = str(details["contact_phone"])

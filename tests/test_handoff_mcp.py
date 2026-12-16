@@ -87,13 +87,41 @@ def test_button_ticket_is_mirrored_once_with_full_details(mcp_on):
     assert len(mcp_on) == 1
 
 
+def test_description_is_readable_html_in_sections():
+    """Desk shows the description as HTML, so plain newlines would run together: sections, <br> per line, bold labels."""
+    text = handoff_mcp.compose("REQ-ABC123", 19, {
+        "kind": "escalation", "urgency": "high", "request_type": "other", "reason": "customer_form",
+        "summary": "line one\nline two", "preferred_contact_time": "09:00", "language": "el", "product": "product-a",
+        "contact_name": "Kostas Bouros", "contact_phone": "+306900000000", "plate": "ABC1234"})["body"]["description"]
+    assert "\n" not in text
+    for heading in ("Details", "Summary", "Customer"):
+        assert f"<p><b>{heading}</b><br>" in text
+    assert "<b>Request:</b> REQ-ABC123<br><b>Conversation:</b> #19" in text
+    assert "<b>Phone:</b> +306900000000" in text and "<b>Plate:</b> ABC1234" in text
+    assert "line one<br>line two" in text
+    assert text.index("Details</b>") < text.index("Summary</b>") < text.index("Customer</b>")
+    assert text.endswith("Created by the Eva chat bot. Open the staff Inbox to see the conversation.</p>")
+
+
+def test_description_escapes_customer_text():
+    text = handoff_mcp.compose("REQ-1", 1, {"summary": "<script>alert(1)</script> & <b>x</b>",
+                                            "contact_name": '"><img src=x>'})["body"]["description"]
+    assert "<script>" not in text and "<img" not in text and "<b>x</b>" not in text
+    assert "&lt;script&gt;" in text and "&amp;" in text
+
+
+def test_description_skips_empty_sections():
+    text = handoff_mcp.compose("REQ-1", 1, {"kind": "escalation"})["body"]["description"]
+    assert "Customer</b>" not in text and "Summary</b>" not in text
+
+
 def test_model_escalation_is_mirrored_with_priority_and_product(mcp_on):
     ss, bot = _bot()
     ss.product = "product-a"
     bot.handle_tool_use("escalate_to_human", {"reason": "theft", "summary": "Vehicle stolen", "urgency": "high",
                                               "contact_phone": "[PHONE_1]"})
     body = mcp_on[0][1]["body"]
-    assert body["priority"] == "High" and "Product: product-a" in body["description"]
+    assert body["priority"] == "High" and "<b>Product:</b> product-a" in body["description"]
 
 
 def test_staff_only_data_never_goes_out(mcp_on):

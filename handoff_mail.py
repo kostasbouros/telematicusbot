@@ -23,7 +23,7 @@ _SENT_LOCK = threading.Lock()
 
 _LABELS = (("kind", "Kind"), ("urgency", "Urgency"), ("request_type", "Request type"), ("reason", "Reason"),
            ("summary", "Summary"), ("preferred_contact_time", "Preferred time"), ("language", "Language"),
-           ("product", "Product"), ("contact_name", "Customer name"), ("contact_phone", "Phone"),
+           ("product", "Product"), ("contact_name", "Customer name"), ("contact_phone", "Phone"), ("contact_email", "Email"),
            ("plate", "Plate"))
 
 

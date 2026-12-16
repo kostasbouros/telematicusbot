@@ -104,6 +104,7 @@
   ],
   "tickets": [
    {
+    "contact_email": null,
     "contact_name": "Test Person",
     "contact_phone": null,
     "conversation_id": 4,
@@ -122,6 +123,7 @@
     "urgency": "high"
    },
    {
+    "contact_email": null,
     "contact_name": null,
     "contact_phone": "6900000001",
     "conversation_id": 2,

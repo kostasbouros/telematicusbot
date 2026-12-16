@@ -659,12 +659,19 @@ GRANT SELECT, INSERT, DELETE ON error_events, error_acks TO eva_app;   -- DELETE
 GRANT SELECT ON error_events, error_acks TO eva_ro;
 """
 
+CONTACT_EMAIL = """
+-- Same as SQLite migration 33: the support form's optional email. eva_app already holds table-wide SELECT, INSERT on
+-- handoff_tickets; eva_ro reads only the columns granted in the baseline, so the new column stays hidden from it.
+ALTER TABLE handoff_tickets ADD COLUMN contact_email text;
+"""
+
 PG_MIGRATIONS = [
     (28, "baseline = SQLite migrations 1-28", BASELINE),
     (29, "perf indexes (prompt 9)", PERF_INDEXES),
     (30, "api idempotency records (API prompt 4)", API_IDEMPOTENCY),
     (31, "product-scoped chat (product MVP)", PRODUCT_SCOPE),
     (32, "error log (Admin > Errors)", ERROR_LOG),
+    (33, "support form email (handoff_tickets.contact_email)", CONTACT_EMAIL),
 ]
 NEWER = "database is newer than this code: deploy the newer code or restore"
 

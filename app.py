@@ -2,7 +2,8 @@
 import json
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from datetime import time as dt_time
 from html import escape
 from itertools import chain
 
@@ -244,16 +245,23 @@ def _valid_phone(phone):
     return bool(re.fullmatch(r"\+?[\d ()-]+", phone)) and 7 <= len(re.sub(r"\D", "", phone)) <= 15
 
 
+def _valid_email(email):
+    return len(email) <= 120 and bool(re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s.]{2,}", email))
+
+
 def _send_request():
-    """The support form: a ticket for a person with the contact details typed in the form, no model call."""
+    """The support form: a ticket for a person with the contact details typed in the form, no model call.
+    Phone is required; email is optional but must be an address if typed; the contact time is a picked date and time."""
     ss = st.session_state
-    phone, message = ss.form_phone.strip(), ss.form_message.strip()
-    ss.form_error = not _valid_phone(phone)
+    phone, email, message = ss.form_phone.strip(), ss.form_email.strip(), ss.form_message.strip()
+    ss.form_error = ("form_phone_invalid" if not _valid_phone(phone)
+                     else "form_email_invalid" if email and not _valid_email(email) else None)
     if ss.form_error:
         ss.support_form_open = ss.scroll_to_form = True
         return
+    when = ss.form_time  # a datetime, or None while nothing is picked
     contact = {"contact_phone": phone, "contact_name": ss.form_name.strip(), "plate": ss.form_plate.strip(),
-               "preferred_contact_time": ss.form_time.strip()}
+               "contact_email": email, "preferred_contact_time": when.strftime("%Y-%m-%d %H:%M") if when else ""}
     ChatBot(ss).request_human("customer_form", words=[redact_pii(message)] if message else None, contact=contact)
 
 
@@ -410,12 +418,14 @@ if not ss.handoff_ticket:  # one ticket per chat: once it exists the banner belo
         with st.form("support_form"):
             st.text_input(t["form_name"], key="form_name", max_chars=100, autocomplete="name")
             st.text_input(t["form_phone"], key="form_phone", max_chars=30, autocomplete="tel")
+            st.text_input(t["form_email"], key="form_email", max_chars=120, autocomplete="email")
             st.text_input(t["form_plate"], key="form_plate", max_chars=20)
-            st.text_input(t["form_time"], key="form_time", max_chars=60)
+            st.datetime_input(t["form_time"], value=None, key="form_time", format="DD/MM/YYYY", step=timedelta(minutes=15),
+                              min_value=datetime.combine(date.today() - timedelta(days=1), dt_time.min))
             st.text_area(t["form_message"], key="form_message", max_chars=config.MAX_INPUT_CHARS)
             st.form_submit_button(t["send_request"], type="primary", icon=":material/send:", on_click=_send_request)
         if ss.get("form_error"):
-            st.error(t["form_phone_invalid"])
+            st.error(t[ss.form_error])
 # The request banner sits where the form was, so a callback confirmation shows next to it (audit).
 held = bool(ss.conversation_id and db.takeover_holder(ss.conversation_id))  # C02: a person holds the chat
 live = held or bool(ss.handoff_ticket and app_settings.live_hours_open())

@@ -715,13 +715,20 @@ MIGRATIONS = [
     PRAGMA user_version = 32;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- The support form asks for an email too (optional). Real customer detail like contact_phone: staff only.
+    ALTER TABLE handoff_tickets ADD COLUMN contact_email TEXT;
+    PRAGMA user_version = 33;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
                    "renderer_version", "price_version", "case_count", "passed", "failed", "unknown", "cached",
                    "blocked", "cost_usd")
 TICKET_FIELDS = ("reason", "summary", "urgency", "request_type", "plate", "contact_name", "contact_phone",
-                 "preferred_contact_time", "language", "payload")
+                 "contact_email", "preferred_contact_time", "language", "payload")
 
 
 def connect(write=False):
@@ -1181,9 +1188,10 @@ def create_ticket(conversation_id, kind, fields, idempotency_key=None, max_ticke
                 with conn.savepoint():  # row 3: a failed INSERT aborts a Postgres transaction without one
                     return conn.insert_returning_id(
                         "INSERT INTO handoff_tickets (conversation_id, kind, reason, summary, urgency, request_type, "
-                        "plate, contact_name, contact_phone, preferred_contact_time, language, payload, "
-                        "idempotency_key, ref) VALUES (:conversation_id, :kind, :reason, :summary, :urgency, "
-                        ":request_type, :plate, :contact_name, :contact_phone, :preferred_contact_time, :language, "
+                        "plate, contact_name, contact_phone, contact_email, preferred_contact_time, language, "
+                        "payload, idempotency_key, ref) VALUES (:conversation_id, :kind, :reason, :summary, "
+                        ":urgency, :request_type, :plate, :contact_name, :contact_phone, :contact_email, "
+                        ":preferred_contact_time, :language, "
                         ":payload, :idempotency_key, :ref)",
                         values | {"conversation_id": conversation_id, "kind": kind,
                                   "idempotency_key": idempotency_key, "ref": _new_ref()},

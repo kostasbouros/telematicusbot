@@ -102,7 +102,12 @@
   background thread; the local ticket stays the source of truth and a failure never breaks the chat (log = exception
   class only, error_code handoff_mcp_failed). HANDOFF_MCP_URL holds the access key: a portal-managed secret (RUNTIME_SECRETS),
   never committed, logged or shown; httpx loggers are held at WARNING because they print URLs. Needs HANDOFF_MCP_DEPARTMENT_ID
-  and HANDOFF_MCP_CONTACT_ID (shared bot contact); HANDOFF_MCP_ORG_ID optional. Tests fake the transport.
+  and HANDOFF_MCP_CONTACT_ID (shared bot contact); HANDOFF_MCP_ORG_ID optional. Tests fake the transport. The Desk
+  description is HTML (Details / Summary / Customer / Conversation, every value escaped) and carries the customer's whole
+  chat (customer and Eva text only, redacted as stored; newest part when over 30000 characters), decided 2026-12-16.
+- Support form (app.py, 2026-12-16): phone required; email optional (handoff_tickets.contact_email, migration 33, real
+  detail like the phone: staff editors only, HIDDEN for viewers); the contact time is a picked date and time stored as
+  "YYYY-MM-DD HH:MM" in preferred_contact_time (server-local wall clock, like LIVE_CHAT_HOURS).
 - Admin settings: app_settings.SETTINGS is the registry (help text, ranges, locks). Overrides live in settings_values,
   history in append-only settings_revisions; app_settings.refresh() (app.py, staff.require_staff, ops.py) reloads
   config when the version changes, keeping locked attributes. Only STAFF_ADMINS (env-only) may save; locked settings

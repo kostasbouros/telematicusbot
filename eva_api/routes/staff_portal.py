@@ -23,7 +23,7 @@ MAX_PAGE = 200
 MAX_CURSOR_ROWS = 1000
 MAX_WINDOW_DAYS = 93
 REDACTED_FIELDS = frozenset({
-    "client_ip", "user_agent", "contact_phone", "plate", "contact_name", "preferred_contact_time", "payload",
+    "client_ip", "user_agent", "contact_phone", "plate", "contact_name", "contact_email", "preferred_contact_time", "payload",
 })
 ERRORS = problems_for(401, 403, 404, 409, 422, 429, 503, 500)
 

@@ -48,7 +48,8 @@ NOT_IDS = {"turn_id", "linked_case_id", "idempotency_key", "args_hash", "error_c
 
 
 HIDDEN_CONVERSATION = ("client_ip", "user_agent", "resume_hash", "device_hash", "verified_customer_id")
-CHAT_TICKET = ("id", "ref", "kind", "created_at", "plate", "contact_phone", "contact_name", "preferred_contact_time")
+CHAT_TICKET = ("id", "ref", "kind", "created_at", "plate", "contact_phone", "contact_name", "contact_email",
+               "preferred_contact_time")
 
 
 def project(value):

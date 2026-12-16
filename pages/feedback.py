@@ -131,6 +131,7 @@ if tickets:
           "urgency": t["urgency"], "plate": contact(t["plate"], redacted=not sees_contact()),
           "phone": contact(t["contact_phone"], redacted=not sees_contact()),
           "name": contact(t["contact_name"], redacted=not sees_contact()),
+          "email": contact(t["contact_email"], redacted=not sees_contact()),
           "call": contact(t["preferred_contact_time"], redacted=not sees_contact()),
           "language": t["language"], "summary": t["summary"],
           "reason": t["reason"], "conversation": t["conversation_id"],

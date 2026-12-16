@@ -7,6 +7,7 @@
   "no_key": 5,
   "tickets": [
    {
+    "contact_email": null,
     "contact_name": null,
     "contact_phone": null,
     "conversation_id": 2,
@@ -25,6 +26,7 @@
     "urgency": "medium"
    },
    {
+    "contact_email": null,
     "contact_name": null,
     "contact_phone": null,
     "conversation_id": 2,
@@ -43,6 +45,7 @@
     "urgency": "medium"
    },
    {
+    "contact_email": null,
     "contact_name": null,
     "contact_phone": "6900000001",
     "conversation_id": 2,

@@ -198,7 +198,7 @@ def run(scenario, target):
 
 # Routed, but name no existing conversation (nothing to prove): lookups by a secret, global reads and the limiter.
 NO_CONVERSATION = {"create_conversation", "settings_version", "resumable_conversation", "device_conversations", "forget_device",
-                   "spend_between", "take_token", "record_budget_alert", "current_content", "published_snapshot",
+                   "spend_between", "take_token", "record_budget_alert", "record_error", "current_content", "published_snapshot",
                    "content_by_revision_ids", "active_lessons", "lessons_by_ids"}
 # The chat scope's answer differs from db's by design (DESIGN 3.4): the staff email is withheld, only "a person holds it" is told.
 RESULT_PROJECTION = {"takeover_holder": lambda holder: "staff" if holder else None}
@@ -437,7 +437,8 @@ _STAFF_FUNCTIONS = {
     "add_review", "current_reviews", "review_history", "latest_scores", "score_spend_since",
     "admin_conversations", "message_timeline", "usage_by_model", "usage_by_day", "usage_rows",
     "usage_breakdown", "thinking_billing_stats", "tool_counts", "reply_sources", "conversation_facts",
-    "repeat_contacts", "repeat_contacts_by_device", "list_budget_alerts", "list_eval_runs", "get_eval_result",
+    "repeat_contacts", "repeat_contacts_by_device", "list_budget_alerts", "list_errors", "acknowledge_error",
+    "list_eval_runs", "get_eval_result",
     "find_conversations", "verified_customer_ids", "export_conversations", "erase_conversations",
     "list_erasures", "purge_older_than", "staff_seen", "staff_idle", "reset_bucket",
 }

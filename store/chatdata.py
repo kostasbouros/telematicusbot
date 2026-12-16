@@ -117,6 +117,13 @@ def record_budget_alert(period, level, spend_usd, cap_usd):
     return client.get().request("POST", "/v1/budget-alerts", body=body)["created"]
 
 
+def record_error(severity, source, code, error_class=None, conversation_id=None, request_id=None):
+    """Never retried by the caller (errorlog drops a failed write); one attempt, no Idempotency-Key needed for a log row."""
+    body = {"severity": severity, "source": source, "code": code, "error_class": error_class,
+            "conversation_id": conversation_id, "request_id": request_id}
+    return codec.field(client.get().request("POST", "/v1/error-events", body=body, never_retry=True), "id", int)
+
+
 def current_content(now=None):
     return codec.field(client.get().request("GET", "/v1/content/current", params=_now(now)), "items", list)
 

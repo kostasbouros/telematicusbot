@@ -630,11 +630,41 @@ GRANT UPDATE (product) ON lessons TO eva_app;
 GRANT SELECT (product, continued_from) ON conversations TO eva_ro;
 """
 
+ERROR_LOG = """
+-- Error log (Admin > Errors), same as SQLite migration 32: critical and functional failures only; class names and
+-- fixed codes, never message text. conversation_id has no FK on purpose (it survives an erasure, as usage_log does).
+CREATE TABLE error_events (
+    id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    created_at      timestamptz(3) NOT NULL DEFAULT eva_now_ms(),
+    severity        text NOT NULL CHECK (severity IN ('critical', 'functional')),
+    source          text NOT NULL CHECK (source IN ('chat', 'api', 'model', 'tool', 'mail', 'data')),
+    code            text NOT NULL,
+    error_class     text,
+    conversation_id bigint,
+    request_id      text
+);
+CREATE INDEX idx_error_events_created ON error_events (created_at);
+CREATE TABLE error_acks (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    error_id   bigint NOT NULL UNIQUE REFERENCES error_events (id),
+    actor      text NOT NULL,
+    note       text NOT NULL DEFAULT '',
+    created_at timestamptz(3) NOT NULL DEFAULT eva_now_ms()
+);
+CREATE TRIGGER error_events_no_update BEFORE UPDATE ON error_events
+    FOR EACH ROW EXECUTE FUNCTION eva_refuse('error events are append-only');
+CREATE TRIGGER error_acks_no_update BEFORE UPDATE ON error_acks
+    FOR EACH ROW EXECUTE FUNCTION eva_refuse('error acknowledgements are append-only');
+GRANT SELECT, INSERT, DELETE ON error_events, error_acks TO eva_app;   -- DELETE: the retention purge only
+GRANT SELECT ON error_events, error_acks TO eva_ro;
+"""
+
 PG_MIGRATIONS = [
     (28, "baseline = SQLite migrations 1-28", BASELINE),
     (29, "perf indexes (prompt 9)", PERF_INDEXES),
     (30, "api idempotency records (API prompt 4)", API_IDEMPOTENCY),
     (31, "product-scoped chat (product MVP)", PRODUCT_SCOPE),
+    (32, "error log (Admin > Errors)", ERROR_LOG),
 ]
 NEWER = "database is newer than this code: deploy the newer code or restore"
 

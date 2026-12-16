@@ -111,6 +111,9 @@ transaction per call and fixed row shapes do not need it.
 | 73 | `POST /v1/rate-limit-resets` | admin:write | editor | `reset_bucket` | 204 |  | Login buckets only; the key is never logged. |
 | 74 | `POST /v1/budget-alerts` | chat | - | `record_budget_alert` | 200 |  | created is true only the first time (db). |
 | 75 | `GET /v1/budget-alerts` | admin:read | viewer | `list_budget_alerts` | 200 |  |  |
+| 75a | `POST /v1/error-events` | chat | - | `record_error` | 201 |  | Admin > Errors: critical and functional failures only; a fixed code and class names, never text (errorlog.py). |
+| 75b | `GET /v1/error-events` | admin:read | viewer | `list_errors` | 200 |  | Window of at most 93 days (422 window_too_large). |
+| 75c | `POST /v1/error-events/{id}/acknowledgement` | admin:write | editor | `acknowledge_error` | 200 |  | Final; `acknowledged` is true only the first time. |
 | 76 | `GET /v1/analytics/usage-by-model` | admin:read | viewer | `usage_by_model` | 200 |  | Unbounded db result: the window cap is the bound (422 window_too_large). |
 | 77 | `GET /v1/analytics/usage-by-day` | admin:read | viewer | `usage_by_day` | 200 |  | Unbounded db result: the window cap is the bound (422 window_too_large). |
 | 78 | `GET /v1/analytics/usage-rows` | admin:read | viewer | `usage_rows` | 200 |  | Unbounded db result: the window cap is the bound (422 window_too_large). |

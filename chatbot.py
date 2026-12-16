@@ -690,6 +690,9 @@ class ChatBot:
         try:
             yield from self._attempts(start, candidates, self._turn_started + config.TURN_DEADLINE_S, protected)
         except Exception as exc:
+            log.error("reply failed: %s", type(exc).__name__, extra={
+                "error_code": "reply_failed", "source": "model", "error_class": type(exc).__name__,
+                "conversation_id": getattr(self.ss, "conversation_id", None)})
             partial = self._fail(start, protected)  # no words: no ticket (audit F2); the app offers Try again
             if isinstance(exc, ReplyFailed) and not partial:
                 raise
@@ -1006,6 +1009,8 @@ class ChatBot:
                 output = self.handle_tool_use(block.name, block.input)
             except Exception as exc:
                 self._tool_failed = True  # a real failure, not a validation error the model can fix
+                log.error("tool failed: %s", type(exc).__name__, extra={
+                    "error_code": "tool_failed", "source": "tool", "error_class": type(exc).__name__})
                 output = {"error": "Tool failed: [ERROR]"}  # don't send exception text to model (may contain PII)
             results.append({"type": "tool_result", "tool_use_id": block.id,
                             "content": json.dumps(output), "is_error": "error" in output})

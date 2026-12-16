@@ -55,7 +55,7 @@ the page to move between them.
 | Address | Name | Used for |
 |---|---|---|
 | `/inbox` | Inbox | Handed-off chats: pick one up and reply inside the customer's chat (editors) |
-| `/admin` | Admin | Content, Analytics, Settings |
+| `/admin` | Admin | Content, Analytics, Errors, Settings |
 | `/audit` | Usage & audit | Cost, tokens, budget, reliability, every conversation, erasure requests |
 | `/feedback` | Feedback | Support requests, rated answers, proposing lessons, unsupported figures |
 | `/review` | Weekly review | A weekly sample of conversations and the quality numbers |
@@ -200,6 +200,25 @@ They choose their own password, so you never need to know it.
 - In password mode, 5 wrong tries lock a username for 15 minutes. A wrong username and a wrong password show
   the same message, on purpose.
 - **Sign out** is at the top of every staff page, next to "Signed in as ...".
+
+---
+
+## 3b. Errors: what went wrong
+
+Open `/admin` and choose **Errors** (**Content · Analytics · Errors · Settings**). It lists only **critical** and
+**functional** failures, never routine events:
+
+- **critical**: the service itself failed (for example the data API hit an unhandled error or a start-up step failed).
+- **functional**: one feature failed for someone (a reply could not be produced, a tool call failed, a handoff email
+  was not sent, a customer's message could not be processed).
+
+Pick a period (up to 90 days), then filter by severity, source or status. Each row shows when it happened (UTC), the
+source, a short code, the error class, the conversation number (if any) and a request id you can match to the
+server log. **No customer text, error message or stack trace is stored.**
+
+Editors can select open errors, add a short note about what was done and press **Acknowledge selected**. An
+acknowledgement is final and records who did it. Viewers can read the list but not acknowledge. Rows are deleted
+after `RETENTION_DAYS` (90 by default), with the conversations.
 
 ---
 

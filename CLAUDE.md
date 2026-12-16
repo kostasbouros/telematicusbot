@@ -84,6 +84,16 @@
   DB; app_settings.RUNTIME_SECRETS reach the chat token raw (other secrets never). Never read, print, log or commit
   secrets; history and UI show only app_settings.display.
 - Product scoping (decided 2026-12-14/15; docs/api/DESIGN.md 15): config.PRODUCTS (empty = off) lists the products; a chat freezes db.product_snapshot / product_lessons at start (renderer unchanged), conversations.product and continued_from are staff data, starter questions are items of categories with purpose 'starters' (never in a seed). A product is never switched silently: keyword guess (products.match) and the model's suggest_product_switch (tools.active(), only while PRODUCTS is set) both end in a customer button, and a switch is a NEW linked chat.
+- Error log (Admin > Errors, 2026-12-16): critical and functional failures only, never informational events.
+  errorlog.ErrorHandler (root logger, ERROR and above; installed by app.py as "chat" and eva_api.create_app as "api")
+  writes one error_events row (append-only; error_acks = the editor's final acknowledgement; migration 32 on both
+  backends). A row holds severity (CRITICAL level = critical, ERROR = functional), source, a fixed `error_code`, class
+  names, conversation_id and request_id: the record's message, str(exc) and tracebacks are never read. To record a
+  failure, `log.error(..., extra={"error_code": "snake_case", "source": "chat|api|model|tool|mail|data"})`; warnings
+  are not recorded. The write runs in a daemon thread, is throttled (once a minute per source+code+class, 30 a minute
+  in all), ignores the store/httpx loggers and its own thread's logs, and is dropped (never raised) if it fails. The
+  chat app writes over HTTP (store.record_error, chat scope); the API through store.direct(). Rows go with
+  purge_older_than (RETENTION_DAYS). The page is staff_errors.py (every staff role reads, editors acknowledge).
 - Handoff email (handoff_mail.py, 2026-12-15): escalation.create_handoff emails HANDOFF_NOTIFY_EMAILS once per new
   ticket (full details, background thread, TLS unless localhost, log = exception class only). The address is set in
   Admin > Settings only: never commit it (the repository is public); never show it to the customer or a model.

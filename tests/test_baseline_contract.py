@@ -874,6 +874,41 @@ def c_record_budget_alert(w, tmp):
             "alerts": db.list_budget_alerts()}
 
 
+def _error_window():
+    """Yesterday to tomorrow (UTC): inside the API's 93-day window cap, and never in the goldens (created_at is tokenised)."""
+    from datetime import datetime, timedelta, timezone
+    today = datetime.now(timezone.utc).date()
+    return (today - timedelta(days=1)).isoformat(), (today + timedelta(days=1)).isoformat()
+
+
+@case
+def c_record_error(w, tmp):
+    return {"first": db.record_error("functional", "mail", "handoff_mail_failed", "SMTPException", 7, "req-1"),
+            "second": db.record_error("critical", "api", "api_unhandled"),
+            "listed": db.list_errors(*_error_window())}
+
+
+@case
+def c_list_errors(w, tmp):
+    first = db.record_error("functional", "tool", "tool_failed", "KeyError")
+    db.record_error("critical", "api", "api_unhandled")
+    db.acknowledge_error(first, "ed@example.com", "checked")
+    window = _error_window()
+    return {"all": db.list_errors(*window), "open": db.list_errors(*window, status="open"),
+            "acknowledged": db.list_errors(*window, status="acknowledged"),
+            "critical": db.list_errors(*window, severity="critical"), "tool": db.list_errors(*window, source="tool"),
+            "limit1": db.list_errors(*window, limit=1), "past": db.list_errors("2000-01-01", "2000-01-02")}
+
+
+@case
+def c_acknowledge_error(w, tmp):
+    error_id = db.record_error("functional", "tool", "tool_failed")
+    return {"first": db.acknowledge_error(error_id, "ed@example.com", "restarted"),
+            "again": db.acknowledge_error(error_id, "other@example.com", "later"),
+            "unknown": attempt(db.acknowledge_error, 999, "ed@example.com"),
+            "listed": db.list_errors(*_error_window(), status="acknowledged")}
+
+
 @case
 def c_list_budget_alerts(w, tmp):
     return {"all": db.list_budget_alerts(), "limit0": db.list_budget_alerts(limit=0)}

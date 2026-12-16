@@ -1,7 +1,7 @@
 """The rest of the customer chat's data (API prompt 4, slice 2): resume and device lookups, spend, audit rows, ratings, usage,
 rate limits, budget alerts and the takeover flag. Chat scope only. Every route wraps db unchanged; a chat is reachable
 only with its proof (DESIGN 3.3) and the Idempotency-Key rules of DESIGN 5 apply to the creating POSTs."""
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
@@ -36,6 +36,16 @@ def _csv_ids(text, limit):
     if ids is None or len(ids) > limit:
         raise ProblemError("validation_failed", errors=[{"field": "ids", "message": f"comma-separated integers, at most {limit}"}])
     return ids
+
+
+class ErrorEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    severity: Literal["critical", "functional"]
+    source: Literal["chat", "api", "model", "tool", "mail", "data"]
+    code: str = Field(pattern=r"^[A-Za-z0-9_]{1,60}$")
+    error_class: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.]{1,80}$")
+    conversation_id: int | None = None
+    request_id: str | None = Field(default=None, max_length=64)
 
 
 class ResumeLookup(BaseModel):
@@ -209,6 +219,13 @@ def rate_limit_check(body: RateCheck, principal=Depends(RATE_CHECK)):
     if principal.kind == "admin" and not body.key.startswith(STAFF_BUCKETS):
         raise ProblemError("forbidden_scope")
     return JSONResponse({"allowed": dbcall.call(db.take_token, body.key, body.capacity, body.per_second, body.now)})
+
+
+@_route("post", "/v1/error-events", ["record_error"], "post_error_events",
+        "Record a critical or functional failure (class names and fixed codes only, never text)", status_code=201)
+def error_event(body: ErrorEvent, _=Depends(CHAT)):
+    return JSONResponse({"id": dbcall.call(db.record_error, body.severity, body.source, body.code, body.error_class,
+                                           body.conversation_id, body.request_id)}, status_code=201)
 
 
 @_route("post", "/v1/budget-alerts", ["record_budget_alert"], "post_budget_alerts", "Record a crossed budget level (created only the first time)")

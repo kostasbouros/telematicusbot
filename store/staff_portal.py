@@ -205,6 +205,19 @@ def list_budget_alerts(limit=20):
     return codec.field(_request("GET", "/v1/budget-alerts", params={"limit": limit}), "items", list)
 
 
+def list_errors(start, end, severity=None, source=None, status=None, limit=500):
+    params = {"start": start, "end": end, "limit": limit}
+    params.update({k: v for k, v in (("severity", severity), ("source", source), ("status", status)) if v})
+    return codec.field(_request("GET", "/v1/error-events", params=params), "items", list)
+
+
+def acknowledge_error(error_id, actor, note=""):
+    identity = client.staff_identity()
+    client.require_staff_actor(actor or (identity[0] if identity else None))
+    body = _request("POST", f"/v1/error-events/{error_id}/acknowledgement", body={"note": note or ""})
+    return codec.field(body, "acknowledged", bool)
+
+
 def list_eval_runs():
     return _collect("/v1/eval-runs")
 

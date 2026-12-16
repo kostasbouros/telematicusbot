@@ -22,6 +22,7 @@ import limits
 import products
 import routing
 import staff_analytics
+import staff_errors
 import staff_settings
 from guardrails import instruction_flags, url_hosts
 from prompts import (CONFIRM_ITEMS, confirm_mode, knowledge_tokens, seed_messages,
@@ -496,12 +497,14 @@ def _content_section():
 
 
 _SECTIONS = {"Content": ":material/library_books: Content", "Analytics": ":material/insights: Analytics",
-             "Settings": ":material/tune: Settings"}
+             "Errors": ":material/error: Errors", "Settings": ":material/tune: Settings"}
 # A switcher, not st.tabs: only the chosen section runs, and it reads as the page's main menu above the inner tabs.
 SECTION = st.segmented_control("Section", list(_SECTIONS), default="Content", key="admin_section", required=True,
                                format_func=_SECTIONS.get, label_visibility="collapsed")
 if SECTION == "Analytics":
     staff_analytics.render()
+elif SECTION == "Errors":
+    staff_errors.render(EDITOR, staff_email())
 elif SECTION == "Settings":
     staff_settings.render(is_admin(), staff_email())
 else:

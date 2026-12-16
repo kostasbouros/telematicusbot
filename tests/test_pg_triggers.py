@@ -39,6 +39,8 @@ SEED = [
      ("de", "Deutsch", "German", "a@example.com")),
     ("INSERT INTO ui_languages (code, label, name_en, created_by) VALUES (?, ?, ?, ?)",
      ("fr", "Français", "French", "a@example.com")),
+    ("INSERT INTO error_events (severity, source, code) VALUES (?, ?, ?)", ("critical", "api", "probe")),
+    ("INSERT INTO error_acks (error_id, actor) VALUES (1, ?)", ("a@example.com",)),
     ("INSERT INTO ui_strings (key) VALUES (?)", ("used",)),
     ("INSERT INTO ui_strings (key) VALUES (?)", ("unused",)),
     ("INSERT INTO ui_translations (key, lang, text, actor, status) VALUES (?, ?, ?, ?, ?)",
@@ -58,6 +60,8 @@ PROBES = {
     "content_revisions_no_edit": "UPDATE content_revisions SET body = 'changed' WHERE body = 'published'",
     "scores_no_delete": "DELETE FROM conversation_scores",
     "scores_no_update": "UPDATE conversation_scores SET verdict = 'fail'",
+    "error_acks_no_update": "UPDATE error_acks SET note = 'changed'",
+    "error_events_no_update": "UPDATE error_events SET code = 'changed'",
     "lessons_case_locked": "UPDATE lessons SET linked_case_id = 'case-1' WHERE text = 'approved lesson'",
     "lessons_no_delete": "DELETE FROM lessons WHERE text = 'proposed lesson'",
     "lessons_no_edit": "UPDATE lessons SET owner = 'someone' WHERE text = 'proposed lesson'",
@@ -85,7 +89,7 @@ def expected(sqlite_ref):
 
 @pytest.mark.no_eva_db
 def test_every_trigger_has_a_probe(expected):
-    assert len(expected) == 26  # 25 + lessons_product_locked (migration 31)
+    assert len(expected) == 28  # 25 + lessons_product_locked (migration 31) + the two error-log triggers (migration 32)
     assert sorted(PROBES) == sorted(expected)
 
 

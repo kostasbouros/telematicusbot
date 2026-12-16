@@ -329,3 +329,30 @@ def test_overview_warns_about_a_model_near_retirement(monkeypatch, sign_in):
     monkeypatch.setattr(config, "MODELS", models)
     at = _logged_in(sign_in)
     assert any("claude-haiku-5-5" in w.value and soon in w.value for w in at.warning)
+
+
+def _errors_section(at):
+    at.session_state["admin_section"] = "Errors"
+    return at.run(timeout=30)
+
+
+def test_the_errors_section_lists_failures_and_an_editor_can_acknowledge(sign_in):
+    error_id = db.record_error("critical", "api", "api_unhandled", "KeyError")
+    at = _errors_section(_logged_in(sign_in))
+    assert not at.exception
+    assert [m.label for m in at.metric] == ["Open critical", "Open functional", "Last 24 hours"]
+    assert at.metric[0].value == "1"
+    assert any("Acknowledge" in (m.label or "") for m in at.multiselect)
+    at.multiselect[-1].set_value([error_id])
+    next(b for b in at.button if b.label == "Acknowledge selected").click()
+    at.run(timeout=30)
+    assert not at.exception
+    assert db.list_errors("2000-01-01", "2100-01-01", status="acknowledged")[0]["id"] == error_id
+
+
+def test_a_viewer_reads_the_errors_but_cannot_acknowledge(sign_in):
+    db.record_error("functional", "mail", "handoff_mail_failed")
+    at = _errors_section(_logged_in(sign_in, role="viewer"))
+    assert not at.exception and at.metric[1].value == "1"
+    assert not [b for b in at.button if b.label == "Acknowledge selected"]
+    assert any("editors can acknowledge" in c.value for c in at.caption)

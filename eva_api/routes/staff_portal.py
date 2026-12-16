@@ -1,6 +1,6 @@
 """Staff-portal routes for review, takeover, audit, analytics and data protection."""
 from datetime import date, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
@@ -134,6 +134,11 @@ class ReviewCreate(BaseModel):
 class StaffReply(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=config.MAX_INPUT_CHARS)
+
+
+class AckBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str = Field(default="", max_length=500)
 
 
 class IdsBody(BaseModel):
@@ -411,6 +416,21 @@ def repeat_contacts(start: str, end: str, days: Annotated[int, Query(ge=0, le=36
 @_route("get", "/v1/budget-alerts", ["list_budget_alerts"], "get_budget_alerts", "Recorded budget crossings")
 def budget_alerts(limit: Annotated[int, Query(ge=0, le=200)] = 20, _=Depends(VIEWER)):
     return JSONResponse({"items": dbcall.call(db.list_budget_alerts, limit)})
+
+
+@_route("get", "/v1/error-events", ["list_errors"], "get_error_events", "Critical and functional errors in a window")
+def error_events(start: str, end: str, severity: Literal["critical", "functional"] | None = None,
+                 source: Literal["chat", "api", "model", "tool", "mail", "data"] | None = None,
+                 status: Literal["open", "acknowledged"] | None = None,
+                 limit: Annotated[int, Query(ge=1, le=1000)] = 500, _=Depends(VIEWER)):
+    _window(start, end)
+    return JSONResponse({"items": dbcall.call(db.list_errors, start, end, severity, source, status, limit)})
+
+
+@_route("post", "/v1/error-events/{id}/acknowledgement", ["acknowledge_error"], "post_error_events_id_acknowledgement",
+        "Acknowledge an error (final; false if it already was)", role="editor")
+def acknowledge_error(error_id: Annotated[int, Path(alias="id")], body: AckBody, principal: Principal = Depends(EDITOR)):
+    return JSONResponse({"acknowledged": dbcall.call(db.acknowledge_error, error_id, principal.actor, body.note)})
 
 
 @_route("get", "/v1/eval-runs", ["list_eval_runs"], "get_eval_runs", "Stored evaluation runs")

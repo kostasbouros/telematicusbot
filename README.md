@@ -315,7 +315,7 @@ in `.env.app` or by an admin in Admin > Settings (decided 2026-12-15): a key sav
 with database or backup access can read them), shown only masked and never written to the settings history. A change
 applies within seconds, without a restart.
 
-The Content tab has inner tabs: Content, Categories, Expiry queue, Unverified and Never verified.
+The Content section has a status line and the Publish box (prefilled reason) at the top, then inner tabs: Work queue (filters: Needs action, My drafts, Awaiting review, Ready to publish, Expiring, Unverified, Never verified; bulk submit/approve with defaults), Content and Categories. Settings changes are staged and applied together with one reason.
 
 ## Weekly review and KPIs (V2)
 The **Weekly review** page (`/review`, `pages/review.py`, `kpi.py`) shows a stratified weekly sample of chats plus
@@ -608,8 +608,8 @@ Knowledge governance (K1): every save is a **draft**. An editor submits it for r
 publish is a new row in `content_publications`: the published pointer. A new conversation freezes the pointer's
 approved, unexpired revisions. Archiving an item or retiring a version takes effect at once, with no publish.
 Rollback means restoring an old version as a new draft, then approving and publishing it. With
-`CONTENT_TWO_PERSON=true` an author cannot approve their own version. The admin page has an **Expiry queue** and an
-**Unverified** tab. Content rows are never deleted: SQLite triggers refuse it.
+`CONTENT_TWO_PERSON=true` an author cannot approve their own version. The admin Work queue has **Expiring** and
+**Unverified** filters. Content rows are never deleted: SQLite triggers refuse it.
 
 Each conversation also freezes `seed_renderer_version`. A change to how `prompts.seed_messages` renders the seed must
 add a new `_render_vN` to `prompts._RENDERERS` and bump `SEED_RENDERER_VERSION`. Never edit an old renderer: resumed
@@ -673,7 +673,7 @@ If the build machine's antivirus or proxy re-signs HTTPS (for example Avast's HT
 `docker build --secret id=extra_ca,src=root.pem -t ... .` (trusted only while packages install, never stored in the image).
 
 ## Before go-live
-- **Content verification pass** (decided 2026-12-06): Admin > Content > **Never verified** lists every published
+- **Content verification pass** (decided 2026-12-06): Admin > Content > Work queue > **Never verified** lists every published
   version that no editor has checked (the first-run defaults and anything approved by migration 18). Open each
   one under Content and re-verify it (the approve form prefills a review date 180 days ahead,
   `CONTENT_REVIEW_DAYS`), or publish a corrected version. Go live when the tab shows none.

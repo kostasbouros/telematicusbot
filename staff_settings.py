@@ -53,9 +53,16 @@ def _input(s, value, help_text, disabled, secret_hint=None):
     return st.text_input(title(s.name), value, key=key, help=help_text, disabled=disabled)
 
 
-def _is_pending(name):
-    pending = st.session_state.get("settings_pending")
-    return bool(pending) and pending["name"] == name
+def _staged():
+    """The changes waiting for one reason: name -> {"raw": text} or {"reset": True}, in the order they were added."""
+    return st.session_state.setdefault("settings_staged", {})
+
+
+def _stage(name, change):
+    staged = _staged()
+    staged.pop(name, None)  # re-adding moves it last: the panel opens under the newest row
+    staged[name] = change
+    st.rerun()
 
 
 def _row(s, overrides, last, admin, secret_set):
@@ -75,63 +82,89 @@ def _row(s, overrides, last, admin, secret_set):
         if error:
             field.error(error, icon=":material/error:")
         elif normalised != value or s.kind == "secret":
-            pending = st.session_state.get("settings_pending")
-            if not (pending and pending["name"] == s.name) and action.button("Review change", key=f"rev_{s.name}", type="primary"):
-                st.session_state.settings_pending = {"name": s.name, "raw": raw}
-                st.rerun()
-    elif source == "override" and not _is_pending(s.name) and action.button("Use .env value", key=f"reset_{s.name}",
-                                                help="Remove the change made here: the value from .env "
-                                                     "(or the default) applies again."):
-        st.session_state.settings_pending = {"name": s.name, "reset": True}
-        st.rerun()
+            if _staged().get(s.name, {}).get("raw") != raw and action.button(
+                    "Review change", key=f"rev_{s.name}", type="primary",
+                    help="Adds it to the changes below; several can be applied together with one reason."):
+                _stage(s.name, {"raw": raw})
+    elif source == "override" and s.name not in _staged() and action.button(
+            "Use .env value", key=f"reset_{s.name}",
+            help="Remove the change made here: the value from .env (or the default) applies again."):
+        _stage(s.name, {"reset": True})
 
 
-def _apply(pending, reason, actor):
-    name = pending["name"]
-    try:
-        if pending.get("reset"):
-            aps.reset(name, actor, reason, is_admin=True)
-        else:
-            aps.save(name, pending["raw"], actor, reason, is_admin=True)
-    except Exception as exc:  # refused (ValueError, PermissionError) or database busy: say so, keep the page
-        st.session_state.settings_error = friendly_error(exc)
-    else:
-        st.session_state.settings_notice = f"{name} updated. It applies from the next message, no restart needed."
-    st.session_state.pop("settings_pending", None)
-    st.session_state.pop(f"set_{name}", None)
+def _apply_all(reason, actor):
+    """Apply the staged changes in order, one history row each, all with the same reason. A change that fails stays
+    staged and is reported; the ones before it are already saved."""
+    staged, done, failed = _staged(), [], []
+    for name, change in list(staged.items()):
+        try:
+            if change.get("reset"):
+                aps.reset(name, actor, reason, is_admin=True)
+            else:
+                aps.save(name, change["raw"], actor, reason, is_admin=True)
+        except Exception as exc:  # refused (ValueError, PermissionError) or database busy: say so, keep the page
+            failed.append(f"{name}: {friendly_error(exc)}")
+            continue
+        done.append(name)
+        staged.pop(name)
+        st.session_state.pop(f"set_{name}", None)
+    if len(done) == 1:
+        st.session_state.settings_notice = f"{done[0]} updated. It applies from the next message, no restart needed."
+    elif done:
+        st.session_state.settings_notice = (f"{len(done)} settings updated ({', '.join(done)}). They apply from the "
+                                            "next message, no restart needed.")
+    if failed:
+        st.session_state.settings_error = "Not applied (still listed): " + " · ".join(failed)
     st.rerun()
 
 
-def _confirm(pending, actor):
-    """The diff, a required reason, Apply / Cancel. A value that fails a cross-check never gets an Apply button."""
-    name, s = pending["name"], aps.SETTINGS[pending["name"]]
+def _diff(name, change):
+    """(old, new) for the confirm list, or raises ValueError with the friendly message."""
+    if change.get("reset"):
+        return aps.display(name, aps.current(name)[0]), "the value from .env (or the default)"
+    _, old, new = aps.preview(name, change["raw"])
+    return old, new
+
+
+def _confirm(actor):
+    """Every staged change with its diff, one required reason, Apply / Cancel. A change that fails a cross-check shows
+    its message and a Remove button, and nothing is applied until it is gone."""
+    staged = _staged()
     with st.container(border=True):
-        st.markdown(f"**Confirm change to `{name}`**")
-        try:
-            if pending.get("reset"):
-                old, new = aps.display(name, aps.current(name)[0]), "the value from .env (or the default)"
+        st.markdown("**Confirm " + (f"change to `{next(iter(staged))}`" if len(staged) == 1
+                                    else f"{len(staged)} changes") + "**")
+        blocked = False
+        for name in list(staged):
+            s = aps.SETTINGS[name]
+            try:
+                old, new = _diff(name, staged[name])
+            except ValueError as exc:
+                blocked = True
+                st.error(f"`{name}`: {friendly_error(exc)}", icon=":material/error:")
             else:
-                _, old, new = aps.preview(name, pending["raw"])
-        except ValueError as exc:
-            st.error(friendly_error(exc), icon=":material/error:")
-            if st.button("Back to the settings"):
-                st.session_state.pop("settings_pending", None)
-                st.rerun()
-            return
-        before, after = st.columns(2)
-        before.text_input("Now", old, disabled=True, key="conf_old")
-        after.text_input("After", new, disabled=True, key="conf_new")
-        if s.warn:
-            st.warning(s.warn, icon=":material/warning:")
-        reason = st.text_input("Reason (kept in the history)", key="conf_reason",
+                label_col, old_col, new_col = st.columns([2, 3, 3], vertical_alignment="bottom")
+                label_col.markdown(f"`{name}`" if len(staged) > 1 else "")
+                old_col.text_input("Now", old, disabled=True, key=f"conf_old_{name}")
+                new_col.text_input("After", new, disabled=True, key=f"conf_new_{name}")
+                if s.warn:
+                    st.warning(s.warn, icon=":material/warning:")
+            if len(staged) > 1 or blocked:
+                if st.button(f"Remove {name} from this list", key=f"conf_drop_{name}"):
+                    staged.pop(name)
+                    st.rerun()
+        reason = st.text_input("Reason (kept in the history of every change)", key="conf_reason",
                                placeholder="e.g. too many customers hit the limit at lunchtime")
         apply_col, cancel_col = st.columns([1, 5])
-        if apply_col.button("Apply", type="primary", disabled=not reason.strip(),
-                            help="Add a reason first." if not reason.strip() else None):
-            _apply(pending, reason, actor)
+        ready = bool(reason.strip()) and not blocked
+        if apply_col.button("Apply" if len(staged) == 1 else f"Apply all {len(staged)}", type="primary",
+                            disabled=not ready,
+                            help=None if ready else "Add a reason first." if not blocked else "Remove the change "
+                                                                                              "that cannot be applied."):
+            _apply_all(reason, actor)
         if cancel_col.button("Cancel"):
-            st.session_state.pop("settings_pending", None)
-            st.session_state.pop(f"set_{name}", None)
+            for name in staged:
+                st.session_state.pop(f"set_{name}", None)
+            staged.clear()
             st.rerun()
 
 
@@ -154,8 +187,7 @@ def _history(admin):
                              "the history keeps both. Secrets cannot be reverted: paste the old key instead.")
     if pick and st.button("Review revert"):
         raw = "" if pick["old_display"] == "(empty)" else pick["old_display"]
-        st.session_state.settings_pending = {"name": pick["name"], "raw": raw}
-        st.rerun()
+        _stage(pick["name"], {"raw": raw})
 
 
 def render(admin, actor):
@@ -169,7 +201,8 @@ def render(admin, actor):
     else:
         st.info("Read-only: only administrators can change settings. Ask someone listed in STAFF_ADMINS.",
                 icon=":material/visibility:")
-    pending = st.session_state.get("settings_pending")
+    staged = _staged()
+    newest = next(reversed(staged), None)  # the confirm list opens under the row that was added last
     query = st.text_input("Find a setting", placeholder="e.g. budget, rate, gemini", key="set_query").strip().lower()
     overrides = db.settings_overrides()
     secret_set = uidata.settings_secret_set()
@@ -179,15 +212,15 @@ def render(admin, actor):
     for group in aps.GROUPS:
         items = [s for s in aps.SETTINGS.values() if s.group == group
                  and (not query or query in s.name.lower() or query in s.help.lower()
-                      or (pending and s.name == pending["name"]))]
+                      or s.name in staged)]
         if not items:
             continue
         changed = sum(s.name in overrides for s in items)
         title = f"{group} ({len(items)})" + (f" · {changed} changed here" if changed else "")
-        holds_pending = bool(pending) and any(s.name == pending["name"] for s in items)
+        holds_pending = any(s.name in staged for s in items)
         with st.expander(title, expanded=bool(query) or holds_pending, icon=":material/lock:" if group == "Locked" else None):
             for s in items:
                 _row(s, overrides, last, admin, secret_set)
-                if holds_pending and s.name == pending["name"]:
-                    _confirm(pending, actor)  # right under the row that was changed, not at the top of the page
+                if s.name == newest:
+                    _confirm(actor)  # right under the row that was changed last, not at the top of the page
     _history(admin)

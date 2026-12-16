@@ -602,10 +602,11 @@ def _bulk_bar(rows):
     drafts = [i for i in picked if i["status"] == "draft"]
     reviews = [i for i in picked if i["status"] == "in_review" and not _own(i)]
     own = [i for i in picked if i["status"] == "in_review" and _own(i)]
+    note = st.empty()  # a fixed slot: a caption that appears and disappears would shift the rows and collapse them
     if own:
-        st.caption(f":material/group: {len(own)} selected version{'s were' if len(own) != 1 else ' was'} written by you "
-                   "and will be skipped: the two-person rule needs another editor to approve "
-                   f"({', '.join(i['title'] for i in own)}).")
+        note.caption(f":material/group: {len(own)} selected version{'s were' if len(own) != 1 else ' was'} written by "
+                     "you and will be skipped: the two-person rule needs another editor to approve "
+                     f"({', '.join(i['title'] for i in own)}).")
     submit_col, approve_col = st.columns(2)
     if submit_col.button(f"Submit selected for review ({len(drafts)})", disabled=not drafts, key="q_bulk_submit"):
         _bulk(drafts, lambda i: db.move_revision(i["revision_id"], "submit"), "Submitted for review")

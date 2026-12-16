@@ -2,6 +2,7 @@
 import re
 
 import config
+import products
 from guardrails import _norm
 
 _VIN = re.compile(r"\[VIN\]|\b[A-HJ-NPR-Z0-9]{17}\b")
@@ -12,7 +13,12 @@ MISSING_PLATE = ("Missing vehicle plate: ask the customer for the registration p
                  "enough). / Λείπει η πινακίδα του οχήματος: ζητήστε τον αριθμό κυκλοφορίας.")
 # S4: staff read model-written ticket text as untrusted.
 AI_MARK = "[AI-generated] "
-SCHEMAS = {t["name"]: t["input_schema"] for t in config.TOOLS}
+SCHEMAS = {t["name"]: t["input_schema"] for t in config.TOOLS + [config.PRODUCT_SWITCH_TOOL]}
+
+
+def active():
+    """The tools the model gets: the two request tools, plus suggest_product_switch while product scoping is on."""
+    return config.TOOLS + ([config.PRODUCT_SWITCH_TOOL] if products.enabled() else [])
 # C4: a customer's explicit yes, matched on _norm() text at the start of a short message. [CONFIRM] word list.
 _YES = re.compile(r"^\W*(?:yes|yeah|yep|ok|okay|sure|confirm\w*|correct|go ahead|submit|ναι|εντα[ξκ]ει|οκ|σωστα|"
                   r"επιβεβαιων\w*|μαλιστα|καταχωρησ\w*|nai|entaxei|swsta|sosta)(?!\w)")

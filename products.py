@@ -4,6 +4,7 @@ Customer-facing names are screen text (name_key) on the Translations page; the i
 import re
 
 import config
+from guardrails import _norm
 
 UNSURE = "unsure"  # "I'm not sure": the shared content only; reserved, never a product id
 ID = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$")
@@ -32,6 +33,42 @@ def name_key(product):
 def default_name(product):
     """The English first-run name: "product-a" -> "Product A". Staff replace it on the Translations page."""
     return " ".join(word.capitalize() for word in product.split("-"))
+
+
+def keywords():
+    """{product id: [normalised keyword phrases]} from config.PRODUCT_KEYWORDS, for the configured products only."""
+    found = {}
+    for entry in config.PRODUCT_KEYWORDS.split(";"):
+        product, _, words = entry.partition(":")
+        product = product.strip()
+        if product in config.PRODUCTS:
+            found[product] = [phrase for phrase in (" ".join(re.findall(r"\w+", _norm(w))) for w in words.split(","))
+                              if phrase]
+    return found
+
+
+def match(text):
+    """The product ids whose keywords appear in `text` as whole words (case and accents ignored). Code only: no model
+    call, so it costs nothing and gives the same answer every time. The caller asks the customer to confirm."""
+    padded = f" {' '.join(re.findall(r'\w+', _norm(text or '')))} "
+    return [product for product, phrases in keywords().items() if any(f" {phrase} " in padded for phrase in phrases)]
+
+
+def check_keywords(text):
+    """(normalised text, None) or (None, a message): Admin > Settings validation of PRODUCT_KEYWORDS."""
+    entries = []
+    for entry in (text or "").split(";"):
+        if not entry.strip():
+            continue
+        product, colon, words = entry.partition(":")
+        product = product.strip()
+        phrases = [w.strip() for w in words.split(",") if w.strip()]
+        if not colon or not ID.match(product) or product == UNSURE or not phrases:
+            return None, f"Write each entry as “product-id: word, another word”, separated by semicolons; “{entry.strip()}” is not."
+        if any(len(p) > 40 for p in phrases):
+            return None, "Keep each keyword under 40 characters."
+        entries.append(f"{product}: {', '.join(phrases)}")
+    return "; ".join(entries), None
 
 
 def check_list(values):

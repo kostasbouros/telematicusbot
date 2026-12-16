@@ -3359,6 +3359,49 @@ paths:
           "$ref": "#/components/responses/P503"
         "500":
           "$ref": "#/components/responses/P500"
+  "/v1/conversations/{id}/continuations":
+    get:
+      operationId: "get_conversations_id_continuations"
+      tags:
+        - "conversations"
+      summary: "conversation_continuations"
+      description: "The chats a product switch started from this one (staff). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "conversation_continuations"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
   "/v1/conversations/{id}/takeover-claims":
     post:
       operationId: "post_conversations_id_takeover_claims"

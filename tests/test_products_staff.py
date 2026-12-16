@@ -109,3 +109,16 @@ def test_a_staff_transcript_names_the_chats_product(monkeypatch, sign_in, scoped
     assert not at.exception
     captions = [c.value for c in at.caption if c.value.startswith("Product:")]
     assert captions == ([shown] if shown else [])
+
+
+def test_a_staff_transcript_links_a_switched_chat_in_both_directions(monkeypatch, sign_in, scoped):
+    sign_in("ana@example.com", "viewer")
+    old = db.create_conversation("old", product="tracker")
+    new = db.create_conversation("new", product="dashcam", continued_from=old)
+    for cid in (old, new):
+        db.append_messages(cid, [{"role": "user", "content": "hi"}])
+    links = lambda cid: [c.value for c in AppTest.from_function(_render_transcript, args=(cid,)).run(timeout=30).caption
+                         if "Continued" in c.value]
+    assert links(old) == [f"Continued in chat #{new} (dashcam)"]
+    assert links(new) == [f"Continued from chat #{old}"]
+    assert links(db.create_conversation("plain")) == []

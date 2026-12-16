@@ -2037,6 +2037,15 @@ def handback(conversation_id, actor):
     return True
 
 
+def conversation_continuations(conversation_id):
+    """The chats started from this one by "Continue with <product>", oldest first: [{"id", "created_at", "product"}].
+    Staff links the old chat to the new one with it; the new chat's own row holds continued_from."""
+    with connect() as conn:
+        rows = conn.execute("SELECT id, created_at, product FROM conversations WHERE continued_from = ? ORDER BY id",
+                            (conversation_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
 def takeover_events(conversation_id):
     with connect() as conn:
         rows = conn.execute("SELECT created_at, actor, action FROM takeover_events WHERE conversation_id = ? "

@@ -249,6 +249,7 @@ Work through these in order. The values are suggestions: decide them with whoeve
 | Rate limits | **Trusted proxy hops** | Leave at 0 unless a reverse proxy sits in front of Eva. Then set the number of proxies. Too high a value lets visitors fake their address. |
 | Models & replies | **Competitors** | Names Eva must hide in answers, separated by commas. |
 | Models & replies | **Model** and **Fast model** | Keep the defaults unless you have run the golden set (Part 6) on the new model. |
+| Content & lessons | **Product keywords** | Optional. Words that point to a product, written `product-a: tracker x1, fleet app; product-b: dashcam`. When a customer types a question before picking a product and it matches exactly one product, Eva asks "This looks like a question about X. Is that right?" and sends nothing until they say yes. Whole words; case and accents ignored. Several matches, or none, show the normal picker. No model is called, so it costs nothing. Empty = no guessing. |
 | Content & lessons | **Products** | The fixed list of product ids the customer picks from, e.g. `tracker,camera` (lowercase letters, digits and hyphens; at most 12; `unsure` is reserved). The default is the placeholders `product-a,product-b`. **Empty switches the picker off** and every chat gets all content, as before. Part 5 explains how to tag content per product. |
 | Notifications | **Handoff notify emails**, **SMTP host / port / TLS / from / username / password** | Eva emails these staff addresses (comma-separated) when a customer asks for a person. Empty recipients, host or sender = no email. The email holds the customer's name, phone and plate, so use company mailboxes only. Enter the address here, never in a file. Port 587 + STARTTLS (Microsoft 365, Gmail) or 465 + SSL; **none** works only for a mail server on the same machine. The password is a secret (see below). |
 | Privacy & operations | **Retention days** | Chats older than this are deleted by the data service when it starts and then daily; default 90. Agree the number with your privacy adviser and state it in your privacy notice. |
@@ -490,6 +491,12 @@ This is a chat as the customer lives it. Use it to train the team and to answer 
    sent or stored) and is sent right after the choice. A page link with `?product=<id>`, or the widget's `data-product`,
    skips the picker. The chosen product shows above the box with **Change product**, which starts a new chat (the old one
    stays in History). **New chat** keeps the product. The one-tap questions are that product's starter questions.
+   If the question typed before picking matches exactly one product by keyword (Settings > Product keywords), Eva asks
+   "This looks like a question about X. Is that right?" with **Yes, X** and **Choose another product**; she never
+   switches on her own. **Mid-chat:** when a customer clearly asks about another listed product, Eva tells them this chat
+   covers a different product and a button **Continue with Y** appears under her reply. The button starts a new chat for Y,
+   linked to the old one, with the customer's last question ready to send with one tap. No summary of the old chat is sent
+   to the model, and the old chat is not changed. Staff see "Continued in chat #..." / "Continued from chat #..." on both.
 2. **Language.** **Ελληνικά** or **English** at the top right (Greek by default), plus any language staff
    switched on. The whole screen and Eva's answers use only that language; a screen text that has no approved
    translation yet shows in English. The choice is saved with the conversation.

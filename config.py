@@ -45,6 +45,9 @@ COMPETITORS = [c.strip() for c in _env("COMPETITORS", "").split(",") if c.strip(
 # Product-scoped chat (MVP, products.py): product ids, in picker order. Set but empty (PRODUCTS= or an empty value in
 # Admin > Settings) = no picker, every chat gets all content; unlike other settings, empty does not mean the default.
 PRODUCTS = [p.strip() for p in os.environ.get("PRODUCTS", "product-a,product-b").split(",") if p.strip()]
+# Words that point to a product, "id: word, two words; id2: word" (products.keywords). A question typed before the
+# customer picks a product that matches exactly one product gets a "Is this about X?" confirmation. No model call.
+PRODUCT_KEYWORDS = os.environ.get("PRODUCT_KEYWORDS", "")
 DB_PATH = _env("DB_PATH", "data/eva.db")  # SQLite only; ignored when DATABASE_URL is set
 # PostgreSQL (docs/postgres/DESIGN.md 1.3, 1.4). Empty DATABASE_URL = SQLite at DB_PATH. Secrets: never logged.
 DATABASE_URL = _env("DATABASE_URL", "")  # the app role, eva_app
@@ -357,3 +360,13 @@ TOOLS = [
         },
     ),
 ]
+# Sent to the model only while product scoping is on (tools.active()); with PRODUCTS empty the model's tools are
+# exactly TOOLS, as before. It changes nothing by itself: the customer gets a "Continue with <product>" button.
+PRODUCT_SWITCH_TOOL = _tool(
+    "suggest_product_switch",
+    "Call when the customer clearly asks about a different product from the one this chat covers (one of the listed "
+    "product ids). Do not answer that question from this chat's knowledge. The customer is shown a button to continue "
+    "in a new chat about that product; tell them so in one or two sentences. Never call it for the product this chat "
+    "already covers, or when unsure which product they mean.",
+    {"product": {"type": "string", "description": "The product id the customer is asking about"}},
+)

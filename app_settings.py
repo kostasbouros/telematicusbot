@@ -165,6 +165,10 @@ SETTINGS = {s.name: s for s in [
        "Each chat then gets the shared content plus that product's. Names are on the Translations page "
        "(product_name_<id>). Empty = no picker: every chat gets all content.",
        warn="Tag content items by product in Admin > Content before customers see a new product."),
+    _s("PRODUCT_KEYWORDS", "Content & lessons", "text", "",
+       "Words that point to a product, for a customer who types a question before picking one: "
+       "“product-a: tracker x1, fleet app; product-b: dashcam”. If a question matches exactly one product, Eva asks "
+       "“Is this about X?” and never switches on her own. Whole words, case and accents ignored. Empty = no guessing."),
     _s("REVIEW_RANDOM_SAMPLE", "Content & lessons", "int", "12", "Random chats added to each weekly review sample.", 0, 100),
     _s("KPI_MIN_N", "Content & lessons", "int", "10", "Rates with fewer cases than this are greyed as low sample.", 1, 1000),
     _s("ABANDON_AFTER_HOURS", "Content & lessons", "float", "24",
@@ -373,6 +377,8 @@ def validate(name, raw):
         if text and not text.startswith(("http://", "https://")):
             return None, f"Needs a full address starting with http:// or https://, e.g. http://localhost:11434; you typed “{text}”."
         return text.rstrip("/"), None
+    if name == "PRODUCT_KEYWORDS":
+        return products.check_keywords(text)
     if name == "PRODUCTS":
         ids, problem = products.check_list([p.strip() for p in text.split(",") if p.strip()])
         return (None, problem) if problem else (",".join(ids), None)

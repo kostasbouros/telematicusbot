@@ -186,3 +186,74 @@ def test_an_empty_product_list_turns_the_picker_off_and_an_unset_one_uses_the_pl
     assert importlib.reload(config).PRODUCTS == []  # Admin > Settings: clearing the list switches scoping off
     monkeypatch.delenv("PRODUCTS")
     assert importlib.reload(config).PRODUCTS == ["product-a", "product-b"]
+
+
+# --- step 5: guessing the product from keywords, with the customer's confirmation ------------------------------------
+
+def _guess_app(monkeypatch, keywords="product-a: tracker x1, fleet app; product-b: dashcam"):
+    monkeypatch.setattr(config, "PRODUCTS", ["product-a", "product-b"])
+    monkeypatch.setattr(config, "PRODUCT_KEYWORDS", keywords)
+    client = FakeClient(message(text("Answer.")))
+    monkeypatch.setattr(chatbot, "_default_client", lambda: client)
+    return AppTest.from_file(APP, default_timeout=30), client
+
+
+def test_a_question_that_matches_one_product_asks_before_anything_is_sent(monkeypatch):
+    at, client = _guess_app(monkeypatch)
+    at.run()
+    at.chat_input[0].set_value("My Tracker X1 is offline").run()
+    assert [b.key for b in at.button if b.key == "product_guess_yes"] and client.calls == []
+    assert any("Product A" in i.value for i in at.info)
+    assert db.list_conversations() == [] if hasattr(db, "list_conversations") else True  # nothing stored yet
+
+
+def test_yes_starts_the_scoped_chat_and_sends_the_question(monkeypatch):
+    at, client = _guess_app(monkeypatch)
+    at.run()
+    at.chat_input[0].set_value("My Tracker X1 is offline").run()
+    next(b for b in at.button if b.key == "product_guess_yes").click().run()
+    assert at.session_state["product"] == "product-a" and client.calls
+    assert any("Tracker X1" in str(c["messages"]) for c in client.calls)  # the waiting question was sent
+
+
+def test_choose_another_keeps_the_picker_and_the_waiting_question(monkeypatch):
+    at, client = _guess_app(monkeypatch)
+    at.run()
+    at.chat_input[0].set_value("My Tracker X1 is offline").run()
+    next(b for b in at.button if b.key == "product_guess_no").click().run()
+    assert not [b for b in at.button if b.key == "product_guess_yes"]
+    assert [b.key for b in at.button if (b.key or "").startswith("product_")][:2] == ["product_product-a", "product_product-b"]
+    assert client.calls == [] and at.session_state["pick_pending"]["prompt"] == "My Tracker X1 is offline"
+
+
+@pytest.mark.parametrize("question", ["Fleet app and my dashcam", "How do I reset my password?"])
+def test_no_guess_when_several_or_no_products_match(monkeypatch, question):
+    at, _ = _guess_app(monkeypatch)
+    at.run()
+    at.chat_input[0].set_value(question).run()
+    assert not [b for b in at.button if b.key == "product_guess_yes"]
+    assert any(i.value for i in at.info)  # "Pick a product first"
+
+
+def test_no_keywords_means_no_guessing(monkeypatch):
+    at, _ = _guess_app(monkeypatch, keywords="")
+    at.run()
+    at.chat_input[0].set_value("My Tracker X1 is offline").run()
+    assert not [b for b in at.button if b.key == "product_guess_yes"]
+
+
+def test_the_matcher_ignores_case_and_accents_and_needs_whole_words(monkeypatch):
+    monkeypatch.setattr(config, "PRODUCTS", ["product-a", "product-b"])
+    monkeypatch.setattr(config, "PRODUCT_KEYWORDS", "product-a: Κάμερα Οχήματος, x1; product-b: dashcam")
+    assert products.match("η ΚΑΜΕΡΑ οχηματος δεν δουλεύει") == ["product-a"]
+    assert products.match("model X1.") == ["product-a"] and products.match("x10") == []
+    assert products.match("dashcams") == []  # whole words only
+    monkeypatch.setattr(config, "PRODUCTS", ["product-b"])
+    assert products.match("x1") == []  # a keyword of a product no longer listed is ignored
+
+
+@pytest.mark.parametrize("value, ok", [("product-a: tracker, fleet app; product-b: dashcam", True), ("", True),
+                                       ("product-a tracker", False), ("Product A: tracker", False),
+                                       ("unsure: tracker", False), ("product-a:", False)])
+def test_the_keywords_setting_is_validated(value, ok):
+    assert (app_settings.validate("PRODUCT_KEYWORDS", value)[1] is None) is ok

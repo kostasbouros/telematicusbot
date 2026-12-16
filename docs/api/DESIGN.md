@@ -587,8 +587,16 @@ production TTL). conftest's `real_main_module` puts pytest's `__main__` back aft
   one chat would receive (`_worst_lesson_view`); with no product tags it is the old plain total. The product id is
   validated by db (a bad id is `business_rule_refused` 409 with db's text), not by a route pattern, so the API and
   the direct call give the same error.
-- **Not built yet** (plan: keyword detection with customer confirmation, moving a chat via `suggest_product_switch`,
-  evals per product).
+- **Detection and moving (step 5).** `PRODUCT_KEYWORDS` (`products.match`, code only, whole words, case and accents
+  ignored) -> the app asks "Is this about X?" when exactly one product matches a question typed before picking; nothing is
+  sent or stored before the customer says yes. The model gets the tool `suggest_product_switch(product)` only while
+  `PRODUCTS` is set (`tools.active()`; with it empty the tools are exactly `config.TOOLS`). It validates the id against
+  `config.PRODUCTS`, writes a normal tool_audit row, and only remembers the offer (`ss.switch_offer`): app.py shows
+  "Continue with <product>", and the button starts a NEW conversation (`ChatBot.new_conversation(product,
+  continued_from=old)`) with the customer's last stored (redacted) text ready to send. No summary crosses chats. Staff:
+  `GET /v1/conversations/{id}/continuations` -> `conversation_continuations` (viewer) so a transcript links both ways.
+  The guidance for the model is the tool description; no default knowledge item was added (staff may add an example).
+- **Not built yet** (evals per product).
 - **Handoff email and portal-managed keys (2026-12-15).** `escalation.create_handoff` calls `handoff_mail.notify` in the
   app process (the chat-scope ticket projection hides contact fields, so the mail is built from the values the app
   already holds). `/v1/settings/overrides` returns `app_settings.RUNTIME_SECRETS` raw to the chat scope (D10 reversed).

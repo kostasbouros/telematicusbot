@@ -442,6 +442,17 @@ def c_active_lessons(w, tmp):
 
 
 @case
+def c_conversation_continuations(w, tmp):
+    first = db.create_conversation("Tracker question", product="product-a")
+    second = db.create_conversation("Camera question", product="product-b", continued_from=first)
+    third = db.create_conversation("Another", product="product-b", continued_from=first)
+    other = db.create_conversation("Unrelated")
+    return {"of_first": [r | {"created_at": "T"} for r in db.conversation_continuations(first)],
+            "ids": [second, third], "of_second": db.conversation_continuations(second),
+            "of_other": db.conversation_continuations(other), "unknown": db.conversation_continuations(999999)}
+
+
+@case
 def c_product_lessons(w, tmp):
     def active(text, product, tokens=5):
         lid = db.propose_lesson(text, synth.EDITOR, tokens, product=product)

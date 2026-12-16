@@ -17,6 +17,7 @@ import uuid
 from types import SimpleNamespace
 
 import config
+import tools as tools_module
 
 _GEMINI_STOP = {"MAX_TOKENS": "max_tokens", "SAFETY": "refusal", "PROHIBITED_CONTENT": "refusal",
                 "BLOCKLIST": "refusal", "SPII": "refusal"}
@@ -149,7 +150,7 @@ class GeminiStream(_Stream):
         from google.genai import types
         tools = types.Tool(function_declarations=[types.FunctionDeclaration(
             name=t["name"], description=t["description"], parameters_json_schema=t["input_schema"])
-            for t in config.TOOLS])
+            for t in tools_module.active()])
         settings = types.GenerateContentConfig(system_instruction=self.system, tools=[tools],
                                                max_output_tokens=self.max_tokens)
         text, calls, meta, finish = [], [], None, None
@@ -179,7 +180,7 @@ class GeminiStream(_Stream):
 class OllamaStream(_Stream):
     def _run(self):
         tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
-                                                   "parameters": t["input_schema"]}} for t in config.TOOLS]
+                                                   "parameters": t["input_schema"]}} for t in tools_module.active()]
         text, calls, usage, stop = [], [], None, None
         for chunk in _ollama().chat(model=self.model, messages=to_ollama(self.messages, self.system), tools=tools,
                                     stream=True, options={"num_ctx": config.OLLAMA_NUM_CTX,

@@ -629,7 +629,7 @@ Defaults come from `config.py`. Most app settings can be initialized in `.env` a
 | Budgets | `DAILY_BUDGET_USD`, `MONTHLY_BUDGET_USD` (off), `BUDGET_ALERT_RATIO` (0.8), `CONVERSATION_SOFT_CAP_USD` (0.25), `CONVERSATION_HARD_CAP_USD` (1.00), `SCORING_MONTHLY_BUDGET_USD` (20, judge scoring; 0 = off) |
 | Rate limits | `RATE_SESSION_BURST/PER_MIN` (10/10), `RATE_IP_BURST/PER_MIN` (30/30), `TRUSTED_PROXY_HOPS` (0) |
 | Reliability | `TURN_DEADLINE_S` (25), `MAX_ATTEMPTS_PER_MODEL` (3), `BACKOFF_BASE_S/CAP_S` (0.5/4), `BREAKER_FAILURES/WINDOW_S/COOLDOWN_S` (5/60/45), `PROVIDER_DISABLE_S` (3600), `SPEND_CAP_CODES` (empty), `MAX_CONCURRENT_MODEL_CALLS` (6) 🔒 |
-| Products | `PRODUCTS` (product-a,product-b; empty = no picker, all content for every chat) |
+| Products | `PRODUCTS` (product-a,product-b; empty = no picker, all content for every chat), `PRODUCT_KEYWORDS` (empty; "id: word, word; id2: word", for the "Is this about X?" confirmation) |
 | Content | `CONTENT_EXPIRY_WARN_DAYS` (14), `CONTENT_REVIEW_DAYS` (180), `KNOWLEDGE_WARN_TOKENS` (60000), `CONTENT_TWO_PERSON` (false) 🔒 |
 | Lessons | `LESSON_MAX_ACTIVE` (5), `LESSON_MAX_TOKENS` (400), `LESSON_REVIEW_DAYS` (90), `LESSON_MAX_CHARS` (500), `LESSON_VERBATIM_WORDS` (8) |
 | Review/KPI | `REVIEW_RANDOM_SAMPLE` (12), `KPI_MIN_N` (10), `ABANDON_AFTER_HOURS` (24), `REPEAT_CONTACT_DAYS` (7), `REPEAT_CONTACT_USE_IP` (false) 🔒 |

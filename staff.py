@@ -332,6 +332,11 @@ def transcript(conversation):
     scope = product_label(conversation.get("product"))
     if scope:  # product-scoped chat: which knowledge it had (not personal data; every staff role sees it)
         st.caption(f"Product: {scope}")
+    links = [f"Continued from chat #{conversation['continued_from']}"] if conversation.get("continued_from") else []
+    later = db.conversation_continuations(conversation["id"])
+    links += [f"Continued in chat #{c['id']} ({product_label(c['product']) or 'all content'})" for c in later]
+    if links:  # a "Continue with <product>" switch starts a new chat; staff can follow the customer in both directions
+        st.caption(" · ".join(links))
     for m in db.message_timeline(conversation["id"]):
         content = m["content"]
         user = m["role"] == "user"

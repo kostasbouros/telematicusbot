@@ -199,6 +199,31 @@ def _pick_product(product):
         ss.pending_prompt, ss.pending_image = pending["prompt"], pending["image"]
 
 
+def _product_guess():
+    """The one product a typed-before-picking question points to by keyword, or None (no match, several, or the
+    customer already said no). Matched in code on the redacted text; nothing is sent to a model."""
+    pending = ss.get("pick_pending")
+    if not pending or not pending.get("prompt") or ss.get("pick_declined"):
+        return None
+    found = products.match(redact_pii(pending["prompt"]))
+    return found[0] if len(found) == 1 else None
+
+
+def _continue_with(product):
+    """The customer took the offered "Continue with <product>": a NEW chat for that product (the history is append-only),
+    linked to this one, with their last question ready to send. No summary of the old chat reaches the model."""
+    ss = st.session_state
+    bot = ChatBot(ss)
+    question, previous = bot.last_customer_text(), ss.conversation_id
+    bot.new_conversation(product, continued_from=previous)
+    ss.moved_question = question or None
+
+
+def _send_moved():
+    ss = st.session_state
+    ss.pending_prompt = ss.pop("moved_question", None)
+
+
 def _change_product():
     """A new chat with the picker: the history is append-only, so a chat never changes product. This one stays in History."""
     ChatBot(st.session_state).new_conversation()
@@ -478,6 +503,7 @@ if not prompt and not image:  # a question with an image, typed before the produ
 prompt = (prompt or "").strip() or ("" if image else ss.pop("pending_prompt", None))  # blank input is no message
 if picking and (prompt or image):  # kept until the customer picks a product; nothing is sent or stored before
     ss.pick_pending = {"prompt": prompt, "image": image}
+    ss.pick_declined = False
     prompt, image = "", None
 shown = " ".join(filter(None, [prompt, image and t["image_attached"]]))  # the image itself is never echoed
 
@@ -489,7 +515,16 @@ def _hero(title, body):
 
 if picking:
     _hero(t["product_pick_title"], t["product_pick_body"])
-    if ss.get("pick_pending"):
+    guess = _product_guess()
+    if guess:  # keywords matched exactly one product: ask, never switch silently
+        name = i18n.product_name(t, guess)
+        st.info(t["product_guess"].format(name=name), icon=":material/help:")
+        yes, no = st.columns(2)
+        yes.button(t["product_guess_yes"].format(name=name), key="product_guess_yes", type="primary",
+                   use_container_width=True, on_click=_pick_product, args=(guess,))
+        no.button(t["product_guess_no"], key="product_guess_no", use_container_width=True,
+                  on_click=lambda: ss.update(pick_declined=True))
+    elif ss.get("pick_pending"):
         st.info(t["product_pick_first"], icon=":material/touch_app:")
     choices = [(product, i18n.product_name(t, product)) for product in products.ids()]
     with st.container(key="product_picker"):
@@ -504,6 +539,10 @@ elif not ss.display and not shown:
     _hero(t["hero_title"], t["hero_body"])
     if ss.get("product") not in (None, products.UNSURE):
         st.caption(t["product_current"].format(name=i18n.product_name(t, ss.product)))
+    if ss.get("moved_question"):
+        st.info(t["product_moved_note"].format(name=i18n.product_name(t, ss.product)), icon=":material/swap_horiz:")
+        st.button(t["product_moved_ask"].format(question=ss.moved_question[:120]), key="moved_ask", icon=":material/send:",
+                  use_container_width=True, type="primary", on_click=_send_moved)
     st.markdown(f'<div class="eva-hint">{escape(t["try"], quote=False)}</div>', unsafe_allow_html=True)
     starters = db.starter_questions(ss.product, ss.lang) if ss.get("product") is not None else []
     suggestions = ([(":material/help:", row["text"]) for row in starters] if starters  # staff-approved, per product
@@ -552,6 +591,12 @@ for i, entry in enumerate(ss.display):
                         st.form_submit_button(t["send_feedback"], icon=":material/send:",
                                               on_click=_send_reply_comment, args=(entry, question))
 
+offer = ss.get("switch_offer")
+if offer and offer in products.ids() and offer != ss.get("product") and ss.display:
+    st.button(t["product_switch_offer"].format(name=i18n.product_name(t, offer)), key="product_switch",
+              icon=":material/swap_horiz:", help=t["product_switch_help"].format(name=i18n.product_name(t, offer)),
+              on_click=_continue_with, args=(offer,))
+
 if ss.get("unresolved_turns", 0) >= UNRESOLVED_LIMIT - 1 and not ss.handoff_ticket:
     st.info(t["offer_human"], icon=":material/person:")  # display-only; the next unresolved turn opens a ticket
 elif ss.get("soft_capped") and not ss.handoff_ticket:
@@ -581,6 +626,7 @@ if shown and held:  # C02: the AI does not answer; the colleague reads it in the
     st.rerun()
 if shown or retry:
     ss.announce_reply = True  # A1: the run after this turn's rerun tells screen readers a reply arrived
+    ss.switch_offer = ss.moved_question = None  # a new message: an earlier offer or waiting question is stale
     if shown:
         ss.display.append({"role": "user", "content": shown})
         with st.chat_message("user", avatar=AVATARS["user"]):

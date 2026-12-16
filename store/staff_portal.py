@@ -59,6 +59,10 @@ def takeover_events(conversation_id):
     return codec.field(_request("GET", f"/v1/conversations/{conversation_id}/takeover-events"), "items", list)
 
 
+def conversation_continuations(conversation_id):
+    return codec.field(_request("GET", f"/v1/conversations/{conversation_id}/continuations"), "items", list)
+
+
 def list_tickets(conversation_id=None, limit=-1):
     if conversation_id is not None:
         from store import conversations

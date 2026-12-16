@@ -358,13 +358,21 @@ When **Products** is set (Settings), each chat starts with the customer's chosen
 content plus that product's content only**. This keeps answers on the right manual and the prompt smaller and cheaper.
 "I'm not sure" gives only the shared content.
 
-- **Tag an item:** open it on the Content tab and pick under **Products**: leave it empty for *All products (shared)*,
-  pick one product, or pick **several** when the same text applies to more than one (a battery rule shared by two
-  devices, for example). Use *shared* for guardrails, tone, business hours, escalation rules and general FAQ. The same
-  works for starter questions. A change applies to new chats at once, without publishing. If a tagged product is later removed from the list, the item keeps its tag and is marked
-  "(not in the product list)"; nothing silently becomes shared.
+- **Tag an item:** open it on the Content tab and use the **Products** box (it sits next to Language and Tags):
+  - **Leave it empty** for *All products (shared)*. Use this for guardrails, tone, business hours, escalation rules and
+    the general FAQ. Every chat gets the item.
+  - **Pick one product** for text that belongs to a single manual.
+  - **Pick several products** when the same text applies to more than one, such as a battery rule that is true for both
+    the tracker and the dashcam. Write it once; a chat about either product gets it. Do not copy the text into two items.
+
+  Click **Save**. The tag applies to new chats at once, without publishing, like archiving; chats already started keep
+  what they began with. The item's heading in the list shows its products, for example "· dashcam, tracker".
+  - A product is matched by its exact id: `tracker` and `tracker-pro` are two different products.
+  - An item counts toward the size of **every** product it is tagged with (see the Overview tab below).
+  - If a tagged product is later removed from the Products setting, the item keeps its tag and the box shows it as
+    "(not in the product list)"; nothing silently becomes shared. Untick it to remove the tag.
 - **Starter questions per product:** on the **Categories** sub-tab add a category with **Used for: Starter questions**
-  (it cannot be changed later). Each item in it is one question; tag it with a product, or leave it shared. Up to four are
+  (it cannot be changed later). Each item in it is one question; tag it with one product, several, or leave it shared. Up to four are
   shown, in the customer's language (the item's language, or *both*). They follow the normal approval and publishing
   steps. A product with none shows the four general questions. Starter categories never go into Eva's knowledge.
 - **Product names** on the customer screen are edited on the **Translations** page (keys `product_name_<id>`), with the

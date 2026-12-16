@@ -230,3 +230,23 @@ def test_the_store_round_trip_over_http(api, monkeypatch):
     assert store.list_errors(*WIDE)[0]["id"] == error_id
     assert store.acknowledge_error(error_id, "ed@example.test", "checked the relay") is True
     assert store.list_errors(*WIDE, status="acknowledged")[0]["ack_note"] == "checked the relay"
+
+
+# --- the 24-hour card: real times, whichever backend wrote them ---------------------------------------------
+
+def test_recent_count_compares_times_in_both_stored_formats():
+    from datetime import datetime, timedelta, timezone
+    import staff_errors
+    now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    rows = [{"created_at": "2026-12-16 11:00:00.000"},         # SQLite, 1 h ago
+            {"created_at": "2026-12-15T13:00:00.000+00:00"},   # PostgreSQL, 23 h ago
+            {"created_at": "2026-12-15T11:59:59+00:00"},       # 24 h and 1 s ago
+            {"created_at": "2026-12-15 11:00:00.000"}]         # 25 h ago, same day as the cutoff
+    assert staff_errors.recent_count(rows, now) == 2
+    assert staff_errors.recent_count(rows, now, hours=2) == 1
+    assert staff_errors._utc("2026-12-16T14:00:00+02:00") == now
+
+
+def test_period_options_do_not_claim_24_hours():
+    import staff_errors
+    assert "Last 24 hours" not in staff_errors._PERIODS and staff_errors._PERIODS["Today (UTC)"] == 1

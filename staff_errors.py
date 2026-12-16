@@ -12,7 +12,7 @@ import config
 import store as db
 from staff import friendly_error
 
-_PERIODS = {"Last 24 hours": 1, "Last 7 days": 7, "Last 30 days": 30, "Last 90 days": 90}
+_PERIODS = {"Today (UTC)": 1, "Last 7 days": 7, "Last 30 days": 30, "Last 90 days": 90}
 _SEVERITY = {"critical": ":material/error: critical", "functional": ":material/warning: functional"}
 _SOURCES = {"chat": "Chat app", "api": "Data API", "model": "Model replies", "tool": "Tools", "mail": "Handoff email",
             "data": "Data layer"}
@@ -22,7 +22,8 @@ LIMIT = 500
 def _filters():
     """The period (UTC days, today included) and the three filters."""
     first, second, third, fourth = st.columns(4)
-    days = _PERIODS[first.selectbox("Period", list(_PERIODS), index=1, key="err_period")]
+    days = _PERIODS[first.selectbox("Period", list(_PERIODS), index=1, key="err_period",
+                                    help="Whole UTC days, today included. The Last 24 hours card ignores this.")]
     severity = second.selectbox("Severity", [None, *_SEVERITY], format_func=lambda v: "All" if v is None else v,
                                 key="err_severity")
     source = third.selectbox("Source", [None, *_SOURCES], format_func=lambda v: "All" if v is None else _SOURCES[v],
@@ -33,18 +34,33 @@ def _filters():
     return (today - timedelta(days=days - 1)).isoformat(), today.isoformat(), severity, source, status
 
 
+def _utc(value):
+    """A stored time as an aware UTC datetime, whichever backend wrote it: '2026-12-16 18:42:12.123' (SQLite) or
+    '2026-12-16T18:42:12.123+00:00' (PostgreSQL through the API)."""
+    when = datetime.fromisoformat(str(value).replace(" ", "T", 1))
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
+def recent_count(rows, now, hours=24):
+    """How many rows were created in the `hours` before `now` (compared as times, not as text)."""
+    cutoff = now - timedelta(hours=hours)
+    return sum(_utc(r["created_at"]) >= cutoff for r in rows)
+
+
 def _cards(start, end):
-    """Counts over the period whatever the filters say, so the cards do not move when a filter does."""
+    """Open counts over the period whatever the other filters say, so the cards do not move when a filter does. The
+    24-hour card is its own window: it does not depend on the period either."""
     rows = db.list_errors(start, end, limit=1000)
     open_rows = [r for r in rows if not r["acknowledged_at"]]
-    day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+    now = datetime.now(timezone.utc)
+    recent = db.list_errors((now - timedelta(days=1)).date().isoformat(), now.date().isoformat(), limit=1000)
     one, two, three = st.columns(3)
     one.metric("Open critical", sum(r["severity"] == "critical" for r in open_rows),
                help="Service-level failures nobody has acknowledged yet: an unhandled API error, a start-up failure.")
     two.metric("Open functional", sum(r["severity"] == "functional" for r in open_rows),
                help="A feature failed for someone: a reply, a tool call, a handoff email.")
-    three.metric("Last 24 hours", sum(str(r["created_at"]) >= day_ago for r in rows),
-                 help="Every error recorded in the last 24 hours, acknowledged or not.")
+    three.metric("Last 24 hours", recent_count(recent, now),
+                 help="Every error recorded in the last 24 hours, acknowledged or not, whatever the period.")
 
 
 def _table(rows):

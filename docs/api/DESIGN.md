@@ -13,7 +13,7 @@ proceed with my recommendations on three open points, so they are decisions here
 
 | # | decision | consequence |
 |---|---|---|
-| D10 | **Provider API keys are environment-only.** `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, and `GOOGLE_TRANSLATE_API_KEY` are not database-managed. | Replaces the former UI-managed key policy. Prompt 5 locks these settings to restart-time environment configuration. `GET /v1/settings/overrides` never returns secrets to the chat scope. |
+| D10 | ~~Provider API keys are environment-only.~~ **Reversed 2026-12-15 (owner decision):** `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_TRANSLATE_API_KEY` and `SMTP_PASSWORD` are editable in Admin > Settings (admins only), plain text in `settings_values`, portal wins over `.env`, Reset falls back to `.env`. | `GET /v1/settings/overrides` returns these `app_settings.RUNTIME_SECRETS` raw to every caller, the chat scope included, because the Streamlit process calls the providers; every other secret stays hidden from the chat. Risk accepted: database or backup access reveals the keys. |
 | D11 | **A chat can only reach conversations it can prove it holds.** Chat-scope requests carry `X-Eva-Proofs` (the resume hashes of this browser session's chats and the device hash). | One **additive** `db` function, `conversation_access(conversation_id, proofs)`, is added in prompt 4 with its golden case. Existing `db.*` signatures do not change. Section 3.3. |
 | D12 | **Chat-scope reads return projections**, not `SELECT *` rows. | Section 3.4. Withheld keys are present with `null`, so `store` keeps `db`'s key set. |
 
@@ -433,7 +433,7 @@ Connect 2 s, read 10 s (30 s for `exports` and `erasures`), pooled keep-alive, o
 | database env | `DB_PATH` or `DATABASE_URL`, `DATABASE_MIGRATOR_URL`, `DB_POOL_MAX`, `DB_STATEMENT_TIMEOUT_MS`, `DB_LOCK_TIMEOUT_MS`, `DB_SSLMODE`, `DB_SSLROOTCERT` | **none**: `boot_guard.py` refuses to start the app with `DB_PATH` (naming a file with data) or any `DATABASE_*URL` (prompt 8) |
 | auth env | `EVA_API_CHAT_TOKEN_SHA256`, `EVA_API_ADMIN_TOKEN_SHA256` (+`_NEXT`) | `EVA_API_URL`, `EVA_API_TOKEN` (chat), `EVA_API_ADMIN_TOKEN` (portal) |
 | locked settings it must share with the app | `STAFF_EDITORS/VIEWERS/TRANSLATORS/ADMINS`, `CONTENT_TWO_PERSON`, `REPEAT_CONTACT_USE_IP`, `LESSON_*` defaults, review vocabularies, `ENVIRONMENT` | same values (one `.env`, two processes) |
-| provider keys | none | `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, ... (D10: env-only) |
+| provider keys | settings_values (plain text) | `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, ... (D10 reversed 2026-12-15) |
 | in-process state | settings cache (own `app_settings.refresh()`), DB pool, rate-limit buckets, idempotency job | breakers, model slots, `app_settings` cache (reads `settings/overrides`) |
 
 - **Config fingerprint (planned):** a future health-report route could expose a SHA-256 over the *locked* settings that `db.py` reads, never their values. Neither the route nor the fingerprint comparison at app startup is implemented; the service currently has `/healthz` and `/readyz` only.
@@ -483,7 +483,7 @@ Connect 2 s, read 10 s (30 s for `exports` and `erasures`), pooled keep-alive, o
 3. **HTTP latency per turn.** Measured in prompt 7 over real loopback HTTP against PostgreSQL (`docs/api/PERF.md`): one customer adds about 124 ms p95 per turn (15.5 ms per call), inside the 150 ms turn budget with little margin and just over the 15 ms per-call budget; about half of it is this Windows machine's HTTP floor (6.5 ms for a no-op). With 4 and 8 concurrent clients on one laptop sharing cores with PostgreSQL the whole turn is 199 and 322 ms p95, which is over budget there. A same-region Linux run is the figure that settles it and has not been made.
 4. **Config divergence** between app and API (locked settings, allowlists): the planned fingerprint check is not implemented; a wrong `.env` on the API can silently change the two-person rule.
 5. **Old chats without a resume hash** are unreachable from the chat scope unless device-linked (3.3.5). Confirm that is acceptable.
-6. **Provider key storage policy:** D10 replaces the former UI-managed policy with environment-only keys; putting provider keys back in database settings would violate the current security decision.
+6. **Provider key storage policy:** D10 was reversed on 2026-12-15 at the owner's request: keys are portal-managed again, stored in plain text. Encrypting them with a master key (a new dependency) was offered and declined; revisit if backups leave the host.
 7. **Cursor lists are bounded at 1000 rows deep** and windows at 93 days because `db` has no `before_id`/paging arguments; a future need for deeper paging means a `db` change.
 8. **`ValueError` -> 409 depends on message text** for `tickets_full`, lesson and approval codes. If a `db` message is reworded the code falls back to `business_rule_refused`; a test pins each text.
 9. **Body size:** 8 MiB message bodies (images, thinking blocks) occupy a worker thread; the API limits concurrent large bodies by the thread cap.
@@ -564,3 +564,43 @@ production TTL). conftest's `real_main_module` puts pytest's `__main__` back aft
 - **Runbook**: docs/api/RUNBOOK.md (install, upgrade, PostgreSQL switch, token rotation, backups on the API host,
   rollback, incidents, rehearsal log).
 
+
+## 15. Product-scoped chat (steps 1 to 3), 2026-12-15
+
+- **Migration 31** (SQLite and PostgreSQL, same number): `content_items.product` (NULL = shared by every product),
+  `content_categories.purpose` (`knowledge` | `starters`), `conversations.product` and `conversations.continued_from`,
+  `lessons.product` (a trigger fixes it once the lesson is approved; not yet used by the chat, planned step 4).
+- **Routes** (all additive; db names, arguments and return shapes unchanged apart from optional kwargs):
+  `GET /v1/content/snapshot?product=` -> `product_snapshot` (no `product` = `published_snapshot`; `unsure` = shared items
+  only); `GET /v1/starter-questions?product=&language=` -> `starter_questions` (chat scope, ETag, at most 4);
+  `product` and `continued_from` in the `POST /v1/conversations` body; `product` on the content item update and `purpose`
+  on category creation (editor routes).
+- **Scoping happens at chat start.** The conversation freezes the ids of `product_snapshot(product)`; the seed renderer
+  is unchanged, so no `SEED_RENDERER_VERSION` bump and a resumed chat is byte-identical. Starter categories never enter
+  the snapshot.
+- **Setting** `PRODUCTS` (Admin > Settings > Content & lessons); empty switches the feature off. A change re-runs
+  `ensure_default_ui_text` in the API so `product_name_<id>` appears on the Translations page.
+- **Product lessons (step 4).** `propose_lesson(..., product=None)` (fixed once approved by the migration-31 trigger);
+  `product_lessons(product, now)` = shared plus that product's active, unexpired lessons (`unsure`/None = shared only),
+  routed as `GET /v1/lessons?status=active&product=` (the store client sends `unsure` for None, because an absent
+  parameter means every lesson). `activate_lesson` checks `LESSON_MAX_ACTIVE` / `LESSON_MAX_TOKENS` on the largest set
+  one chat would receive (`_worst_lesson_view`); with no product tags it is the old plain total. The product id is
+  validated by db (a bad id is `business_rule_refused` 409 with db's text), not by a route pattern, so the API and
+  the direct call give the same error.
+- **Detection and moving (step 5).** `PRODUCT_KEYWORDS` (`products.match`, code only, whole words, case and accents
+  ignored) -> the app asks "Is this about X?" when exactly one product matches a question typed before picking; nothing is
+  sent or stored before the customer says yes. The model gets the tool `suggest_product_switch(product)` only while
+  `PRODUCTS` is set (`tools.active()`; with it empty the tools are exactly `config.TOOLS`). It validates the id against
+  `config.PRODUCTS`, writes a normal tool_audit row, and only remembers the offer (`ss.switch_offer`): app.py shows
+  "Continue with <product>", and the button starts a NEW conversation (`ChatBot.new_conversation(product,
+  continued_from=old)`) with the customer's last stored (redacted) text ready to send. No summary crosses chats. Staff:
+  `GET /v1/conversations/{id}/continuations` -> `conversation_continuations` (viewer) so a transcript links both ways.
+  The guidance for the model is the tool description; no default knowledge item was added (staff may add an example).
+- **Evals and reports (step 6).** A golden case may carry `product` (validated like a product id, or `unsure`);
+  `run_evals.answer` calls `new_conversation(product)`, the cache key and the leak check use that product's seed, and the
+  estimate uses the largest seed. `admin_conversations` also returns `product` and `continued_from` (additive keys), and
+  Usage & audit shows cost by product. Everything in the product plan is now built; nothing is deferred except a
+  per-product cost cap and model-based product detection (see the plan).
+- **Handoff email and portal-managed keys (2026-12-15).** `escalation.create_handoff` calls `handoff_mail.notify` in the
+  app process (the chat-scope ticket projection hides contact fields, so the mail is built from the values the app
+  already holds). `/v1/settings/overrides` returns `app_settings.RUNTIME_SECRETS` raw to the chat scope (D10 reversed).

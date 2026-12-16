@@ -19,6 +19,7 @@ import streamlit as st
 import config
 import store as db
 import limits
+import products
 import routing
 import staff_analytics
 import staff_settings
@@ -86,13 +87,28 @@ def _pending_review():
             st.rerun()
 
 
+PURPOSES = {"knowledge": "Knowledge", "starters": "Starter questions"}
+SHARED = "All products (shared)"
+
+
 def _category_label(category):
-    return category["name"] + ("" if category["active"] else " (archived)")
+    return (category["name"] + (" · starter questions" if category.get("purpose") == "starters" else "")
+            + ("" if category["active"] else " (archived)"))
+
+
+def _product_options(current):
+    """"" (shared) first, then the configured ids; an item still tagged with a removed product keeps its tag visible."""
+    return [""] + products.ids() + ([current] if current and current not in products.ids() else [])
+
+
+def _product_text(product):
+    return SHARED if not product else product + ("" if product in products.ids() else " (not in the product list)")
 
 
 def _overview():
     content = db.current_content()
-    seed = seed_messages(content, [lesson["text"] for lesson in db.active_lessons()])  # as ChatBot.new_conversation
+    lessons = [lesson["text"] for lesson in db.active_lessons()]
+    seed = seed_messages(content, lessons)  # as ChatBot.new_conversation without product scoping
     tokens = knowledge_tokens(seed)  # K3: the block a new conversation gets
     items_col, size_col = st.columns(2)
     items_col.metric("Published items", len(content),
@@ -115,8 +131,30 @@ def _overview():
     budget = limits.budget_state()["level"]  # O3: details on the audit page
     if budget != limits.OK:
         st.warning(f"Spend budget: {budget}. See the Usage & audit page.", icon=":material/savings:")
+    if products.enabled():
+        _product_sizes()
     with st.expander("Preview what a new conversation receives (published knowledge and active lessons)"):
+        scope = (st.selectbox("For", ["(every product)"] + products.ids() + [products.UNSURE], key="preview_scope",
+                              help="With product scoping on, a chat gets the shared items plus its product's.")
+                 if products.enabled() else "(every product)")
+        if scope != "(every product)":
+            seed = seed_messages(db.product_snapshot(scope)[1], lessons)
         st.code(seed_text(seed[0]), language="markdown", wrap_lines=True)
+
+
+def _product_sizes():
+    """K3 per product: what one product-scoped chat receives (shared items plus that product's)."""
+    rows = []
+    for product in products.ids() + [products.UNSURE]:
+        content = db.product_snapshot(product)[1]
+        tokens = knowledge_tokens(seed_messages(content, [x["text"] for x in db.product_lessons(product)]))
+        rows.append({"Product": "not sure (shared only)" if product == products.UNSURE else product,
+                     "Items": len(content), "Knowledge block (tokens)": tokens})
+        if tokens > config.KNOWLEDGE_WARN_TOKENS:
+            st.warning(f"Product “{product}”: the knowledge block is about {tokens:,} tokens, above the "
+                       f"{config.KNOWLEDGE_WARN_TOKENS:,}-token warning threshold.")
+    st.caption("Per product: a chat gets the shared items plus its own product's.")
+    st.dataframe(rows, hide_index=True)
 
 
 def _publish_panel():
@@ -205,7 +243,8 @@ def _approve_form(item):
 
 def _item_editor(item, categories):
     status = (f" · {item['status'].replace('_', ' ')}" if item["active"] else " · archived")
-    with st.expander(f"{item['title']}{status} · updated {item['updated_at']}"):
+    scope = f" · {item['product']}" if item.get("product") else ""
+    with st.expander(f"{item['title']}{status}{scope} · updated {item['updated_at']}"):
         if not EDITOR:
             st.code(item["body"], language="markdown", wrap_lines=True)
             _review(item)
@@ -252,12 +291,18 @@ def _item_form(item, categories):
         languages = ["both", "el", "en"]
         language = language_col.selectbox("Language", languages, index=languages.index(item["language"]))
         tags = tags_col.text_input("Tags (comma-separated)", ", ".join(json.loads(item["tags"])))
+        options = _product_options(item.get("product"))
+        product = st.selectbox("Product", options, index=options.index(item.get("product") or ""),
+                               format_func=_product_text,
+                               help="Shared items reach every chat. A product's items reach only chats about that "
+                                    "product (Admin > Settings > PRODUCTS). Takes effect at once, like archiving.")
         if st.form_submit_button("Save", type="primary"):
             if not title.strip() or not body.strip():
                 st.error("Title and content are required.")
             else:
                 fields = {"title": title.strip(), "position": int(position), "category_id": category_id,
-                          "language": language, "tags": [t.strip() for t in tags.split(",") if t.strip()]}
+                          "language": language, "tags": [t.strip() for t in tags.split(",") if t.strip()],
+                          "product": product}
                 _save(item["body"], body.strip(), ("revise", item["id"], body.strip(), fields),
                       "Saved a new draft. Submit it for review when it is ready.")
 
@@ -340,8 +385,8 @@ def _content_tab(categories):
 
 def _categories_tab(categories):
     if not EDITOR:
-        st.dataframe([{"Category": _category_label(c), "Active items": c["active_items"]} for c in categories],
-                     hide_index=True)
+        st.dataframe([{"Category": _category_label(c), "Used for": PURPOSES.get(c.get("purpose"), "Knowledge"),
+                       "Active items": c["active_items"]} for c in categories], hide_index=True)
         return
     for category in categories:
         with st.form(f"category_{category['id']}"):
@@ -350,6 +395,7 @@ def _categories_tab(categories):
             position = position_col.number_input("Order", value=category["position"], step=1)
             items_col.metric("Active items", category["active_items"],
                              help="Items in this category that are not archived.")
+            st.caption(f"Used for: {PURPOSES.get(category.get('purpose'), 'Knowledge')} (fixed when it was created)")
             save_col, archive_col = st.columns(2)
             save = save_col.form_submit_button("Save")
             toggle = archive_col.form_submit_button("Restore" if not category["active"] else "Archive")
@@ -370,9 +416,12 @@ def _categories_tab(categories):
                 st.rerun()
     with st.form("new_category", clear_on_submit=True):
         name = st.text_input("New category (for example Products)")
+        purpose = st.radio("Used for", list(PURPOSES), format_func=PURPOSES.get, horizontal=True,
+                           help="Starter questions are the buttons on the chat's first screen, never part of Eva's "
+                                "knowledge. Tag each one by product and language. Fixed once the category exists.")
         if st.form_submit_button("Add category") and name.strip():
             try:
-                db.create_category(name.strip())
+                db.create_category(name.strip(), purpose=purpose)
             except (ValueError, db.DBError) as exc:
                 st.error(friendly_error(exc))
             else:

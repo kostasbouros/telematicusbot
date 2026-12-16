@@ -1,6 +1,6 @@
 # Branch protection on master
 
-`master` only accepts changes whose GitHub Actions checks `pytest (3.11)` and `pytest (3.14)` have passed. The jobs are defined in `.github/workflows/tests.yml`. The rule applies to admins too, and force-pushes and deleting the branch are blocked.
+`master` only accepts changes whose GitHub Actions check `pytest (3.14)` has passed. The jobs are defined in `.github/workflows/tests.yml`. The rule applies to admins too, and force-pushes and deleting the branch are blocked.
 
 Run these commands with the GitHub CLI (`gh`), signed in as a repository admin.
 

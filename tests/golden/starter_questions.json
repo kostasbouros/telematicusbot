@@ -1,0 +1,57 @@
+{
+ "function": "starter_questions",
+ "result": {
+  "a_de": [
+   {
+    "revision_id": 8,
+    "text": "Shared?"
+   }
+  ],
+  "a_el": [
+   {
+    "revision_id": 8,
+    "text": "Shared?"
+   },
+   {
+    "revision_id": 9,
+    "text": "A in Greek?"
+   }
+  ],
+  "a_en": [
+   {
+    "revision_id": 8,
+    "text": "Shared?"
+   },
+   {
+    "revision_id": 10,
+    "text": "A in English?"
+   }
+  ],
+  "b_el": [
+   {
+    "revision_id": 8,
+    "text": "Shared?"
+   },
+   {
+    "revision_id": 11,
+    "text": "B?"
+   }
+  ],
+  "default_now": [
+   {
+    "revision_id": 8,
+    "text": "Shared?"
+   },
+   {
+    "revision_id": 9,
+    "text": "A in Greek?"
+   }
+  ],
+  "unsure": [
+   {
+    "revision_id": 8,
+    "text": "Shared?"
+   }
+  ]
+ }
+}

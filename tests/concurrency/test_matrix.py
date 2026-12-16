@@ -70,17 +70,29 @@ def test_ticket_cap_race():
 
 
 def test_ticket_ref_clash(monkeypatch):
-    lock, counter = threading.Lock(), itertools.count()
+    lock, pairs, fresh = threading.Lock(), itertools.count(), itertools.count()
+    first_draw_done, retries = set(), []
 
-    def paired_ref():  # every ref is drawn twice, so half the inserts clash on idx_ticket_ref and draw again
+    def paired_ref():
+        """Each thread's first ref is drawn twice (it and one other thread get the same one), so half the inserts
+        clash on idx_ticket_ref; a retry gets a fresh ref. Every forced clash then happens exactly once: the test
+        proves a clash is retried and refs stay unique, without depending on thread timing (5 losses in a row)."""
         with lock:
-            return f"R{next(counter) // 2}"
+            me = threading.get_ident()
+            if me not in first_draw_done:
+                first_draw_done.add(me)
+                return f"R{next(pairs) // 2}"
+            retries.append(me)
+            return f"F{next(fresh)}"
     monkeypatch.setattr(db, "_new_ref", paired_ref)
     for _ in range(ROUNDS):
+        first_draw_done.clear()
+        retries.clear()
         convs = [db.create_conversation() for _ in range(N)]
         ids = results(race([lambda c=c: db.create_ticket(c, "request", {}) for c in convs]))
         refs = [db.request_number(i) for i in ids]
         assert len(set(refs)) == N
+        assert len(retries) == N // 2  # each pair clashed once and its loser drew again
 
 
 # --- rows 4, 6, 17, 27: content ------------------------------------------------------------------------------------

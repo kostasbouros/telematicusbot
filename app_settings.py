@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import config
+import products
 import store as db  # the data API (in the API process itself: the database, inside store.direct())
 
 RIGHTS = "Locked: decides who can sign in or change things. Set it in .env, so nobody can grant themselves rights."
@@ -82,12 +83,12 @@ SETTINGS = {s.name: s for s in [
     _s("COMPETITORS", "Models & replies", "list", "", "Competitor names hidden from replies, separated by commas."),
     # --- Providers
     _s("ANTHROPIC_API_KEY", "Providers", "secret", "",
-       "Claude API key from the Claude Console (starts with sk-ant-). Environment-only; change it there and restart.",
-       lock=RESTART,
+       "Claude API key from the Claude Console (starts with sk-ant-). " "Set it here or in .env: a value saved here wins, and clearing it here goes back to .env. Stored in plain "
+       "text in the database: anyone with database or backup access can read it.",
        warn="A wrong key stops every Claude reply until it is fixed."),
     _s("GEMINI_API_KEY", "Providers", "secret", "",
-       "Google Gemini API key. Environment-only; change it there and restart. Gemini also needs paid terms confirmed below.",
-       lock=RESTART),
+       "Google Gemini API key. Gemini also needs paid terms confirmed below. " "Set it here or in .env: a value saved here wins, and clearing it here goes back to .env. Stored in plain "
+       "text in the database: anyone with database or backup access can read it."),
     _s("GEMINI_PAID_TIER_CONFIRMED", "Providers", "bool", "false",
        "Tick only once the Google account is on paid terms. Unpaid terms let Google use customer chats.",
        warn="Customer conversations go to Google when this is on and a key is set."),
@@ -159,6 +160,15 @@ SETTINGS = {s.name: s for s in [
     _s("LESSON_MAX_CHARS", "Content & lessons", "int", "500", "Longest lesson text, in characters.", 50, 5000),
     _s("LESSON_VERBATIM_WORDS", "Content & lessons", "int", "8",
        "A lesson repeating this many consecutive customer words is refused.", 3, 50),
+    _s("PRODUCTS", "Content & lessons", "list", "product-a,product-b",
+       "Product ids customers pick from before their first question (lowercase letters, digits, hyphens; picker order). "
+       "Each chat then gets the shared content plus that product's. Names are on the Translations page "
+       "(product_name_<id>). Empty = no picker: every chat gets all content.",
+       warn="Tag content items by product in Admin > Content before customers see a new product."),
+    _s("PRODUCT_KEYWORDS", "Content & lessons", "text", "",
+       "Words that point to a product, for a customer who types a question before picking one: "
+       "“product-a: tracker x1, fleet app; product-b: dashcam”. If a question matches exactly one product, Eva asks "
+       "“Is this about X?” and never switches on her own. Whole words, case and accents ignored. Empty = no guessing."),
     _s("REVIEW_RANDOM_SAMPLE", "Content & lessons", "int", "12", "Random chats added to each weekly review sample.", 0, 100),
     _s("KPI_MIN_N", "Content & lessons", "int", "10", "Rates with fewer cases than this are greyed as low sample.", 1, 1000),
     _s("ABANDON_AFTER_HOURS", "Content & lessons", "float", "24",
@@ -193,9 +203,24 @@ SETTINGS = {s.name: s for s in [
     # --- Translations
     _s("GOOGLE_TRANSLATE_API_KEY", "Translations", "secret", "",
        "Google Cloud Translation API key for the Pre-translate button (a project with the Cloud Translation API "
-       "enabled; 500,000 characters a month free). Environment-only; change it there and restart. Empty hides the button.",
-       lock=RESTART,
+       "enabled; 500,000 characters a month free). Empty hides the button. " "Set it here or in .env: a value saved here wins, and clearing it here goes back to .env. Stored in plain "
+       "text in the database: anyone with database or backup access can read it.",
        warn="The English screen texts are sent to Google. Customer and model text never is."),
+    # --- Notifications (handoff email: handoff_mail.py)
+    _s("HANDOFF_NOTIFY_EMAILS", "Notifications", "list", "",
+       "Staff addresses emailed when a customer asks for a person (a callback request or a handoff), separated by "
+       "commas. Never shown to customers. Empty = no email. The email holds the customer's name, phone and plate.",
+       warn="The email carries personal data: send it only to company mailboxes."),
+    _s("SMTP_HOST", "Notifications", "text", "", "Mail server for the handoff email, e.g. smtp.office365.com. "
+       "Empty = no email."),
+    _s("SMTP_PORT", "Notifications", "int", "587", "Mail server port: 587 for STARTTLS, 465 for SSL.", 1, 65535),
+    _s("SMTP_TLS", "Notifications", "choice", "starttls",
+       "Encryption to the mail server. 'none' is allowed only for a server on this machine (localhost).",
+       choices=("starttls", "ssl", "none")),
+    _s("SMTP_FROM", "Notifications", "text", "", "Sender address of the handoff email, e.g. eva-noreply@example.com."),
+    _s("SMTP_USERNAME", "Notifications", "text", "", "Mail account to sign in with. Empty = no sign-in (a relay)."),
+    _s("SMTP_PASSWORD", "Notifications", "secret", "", "Password of the mail account. " "Set it here or in .env: a value saved here wins, and clearing it here goes back to .env. Stored in plain "
+       "text in the database: anyone with database or backup access can read it."),
     # --- Data API (API prompt 4: everything but how a process reaches its data is kept in the database)
     _s("STORE_CONNECT_TIMEOUT_S", "Data API", "float", "2", "How long the app waits to reach the data API before it counts as down.", 0.2, 30),
     _s("STORE_READ_TIMEOUT_S", "Data API", "float", "10", "How long the app waits for one data API answer.", 1, 120),
@@ -268,6 +293,10 @@ SETTINGS = {s.name: s for s in [
 ]}
 EDITABLE = [n for n, s in SETTINGS.items() if not s.lock]
 SECRETS = [n for n, s in SETTINGS.items() if s.kind == "secret" and not s.lock]
+# Secrets the chat process itself uses (model clients, Pre-translate, the handoff email): the data API gives their raw
+# values to the chat token too, so a key saved in Admin > Settings reaches the code that calls the provider (decided
+# 2026-12-15). Other secrets (token hashes) stay hidden from the chat.
+RUNTIME_SECRETS = ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_TRANSLATE_API_KEY", "SMTP_PASSWORD")
 GROUPS = list(dict.fromkeys(s.group for s in SETTINGS.values()))
 # config attributes a reload must not change (locked) plus the derived one that goes with EVAL_JUDGE_MODEL.
 _KEEP = [n for n, s in SETTINGS.items() if s.lock] + ["EVAL_JUDGE_PRICES"]
@@ -316,6 +345,16 @@ def validate(name, raw):
     """(normalised value, None) or (None, a message saying what is wrong and how to fix it)."""
     s = SETTINGS[name]
     text = "" if raw is None else str(raw).strip()
+    if name == "HANDOFF_NOTIFY_EMAILS" or name == "SMTP_FROM":
+        addresses = [p.strip() for p in text.split(",") if p.strip()]
+        bad = next((a for a in addresses if not _EMAIL.fullmatch(a)), None)
+        if bad or (name == "SMTP_FROM" and len(addresses) > 1):
+            return None, f"Needs {'one email address' if name == 'SMTP_FROM' else 'email addresses separated by commas'}; “{bad or text}” is not."
+        return ",".join(addresses), None
+    if name in ("SMTP_HOST", "SMTP_USERNAME"):  # empty allowed: no email / no sign-in
+        if " " in text or len(text) > 200:
+            return None, "Needs a single name without spaces (at most 200 characters)."
+        return text, None
     if s.kind == "bool":
         return ("true" if text.lower() in ("1", "true", "yes", "on") else "false"), None
     if s.kind == "choice":
@@ -338,6 +377,11 @@ def validate(name, raw):
         if text and not text.startswith(("http://", "https://")):
             return None, f"Needs a full address starting with http:// or https://, e.g. http://localhost:11434; you typed “{text}”."
         return text.rstrip("/"), None
+    if name == "PRODUCT_KEYWORDS":
+        return products.check_keywords(text)
+    if name == "PRODUCTS":
+        ids, problem = products.check_list([p.strip() for p in text.split(",") if p.strip()])
+        return (None, problem) if problem else (",".join(ids), None)
     if s.kind == "list":
         return ",".join(p.strip() for p in text.split(",") if p.strip()), None
     if name == "LIVE_CHAT_HOURS":
@@ -349,6 +393,7 @@ def validate(name, raw):
     return text, None
 
 
+_EMAIL = re.compile(r"[^@\s,]+@[^@\s,]+\.[^@\s,]+")
 _HOURS = re.compile(r"([1-7])-([1-7]) (\d\d):([0-5]\d)-(\d\d):([0-5]\d)")
 
 

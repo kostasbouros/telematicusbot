@@ -7,6 +7,7 @@
   "rows": [
    {
     "client_ip": null,
+    "continued_from": null,
     "cost_usd": 0,
     "created_at": "<now:ts>",
     "deleted_at": null,
@@ -19,12 +20,14 @@
      ""
     ],
     "outcome": "abandoned",
+    "product": null,
     "title": "Old chat",
     "tokens": 0,
     "user_agent": null
    },
    {
     "client_ip": null,
+    "continued_from": null,
     "cost_usd": 0,
     "created_at": "<now:ts>",
     "deleted_at": null,
@@ -37,12 +40,14 @@
      ""
     ],
     "outcome": null,
+    "product": null,
     "title": "Device linked",
     "tokens": 0,
     "user_agent": null
    },
    {
     "client_ip": "203.0.113.7",
+    "continued_from": null,
     "cost_usd": 0,
     "created_at": "<now:ts>",
     "deleted_at": null,
@@ -55,12 +60,14 @@
      ""
     ],
     "outcome": null,
+    "product": null,
     "title": "Handoff",
     "tokens": 0,
     "user_agent": "Mozilla/5.0 (synthetic)"
    },
    {
     "client_ip": "203.0.113.8",
+    "continued_from": null,
     "cost_usd": 0.0005,
     "created_at": "<now:ts>",
     "deleted_at": null,
@@ -73,12 +80,14 @@
      "gemini-test"
     ],
     "outcome": "solved",
+    "product": null,
     "title": "Login help",
     "tokens": 1700,
     "user_agent": "Firefox (synthetic)"
    },
    {
     "client_ip": "203.0.113.7",
+    "continued_from": null,
     "cost_usd": 0.0431,
     "created_at": "<now:ts>",
     "deleted_at": null,
@@ -92,6 +101,7 @@
      "claude-sonnet-5-5"
     ],
     "outcome": null,
+    "product": null,
     "title": "Ερώτηση για μπαταρία",
     "tokens": 6800,
     "user_agent": "Mozilla/5.0 (synthetic)"

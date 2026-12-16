@@ -9,6 +9,7 @@ import streamlit as st
 import config
 import store as db
 import lesson_policy
+import products
 from guardrails import ECHOED, safe_markdown
 from staff import (contact, friendly_error, notify, reply_details, require_staff, sees_contact, show_notices, staff_email,
                    staff_nav)
@@ -27,6 +28,20 @@ for col, row in zip(st.columns(max(len(stats), 1)), stats):
                help="Share of this model's rated replies that customers marked helpful (thumbs-up).")
 outcomes = db.outcome_stats()
 st.caption("Conversations: " + ", ".join(f"{k} {v}" for k, v in sorted(outcomes.items())))
+
+def _lesson_product(item):
+    """Which product's chats the lesson is for: this chat's product by default, or all products. Fixed once approved."""
+    if not products.enabled():
+        return None
+    chat = db.get_conversation(item["conversation_id"]) if item.get("conversation_id") else None
+    own = (chat or {}).get("product")
+    options = [None] + products.ids()
+    index = options.index(own) if own in options else 0
+    return st.selectbox("Lesson applies to", options, index=index, key=f"lesson_product_{item['id']}",
+                        format_func=lambda p: "All products" if p is None else p,
+                        help="A product lesson reaches only chats about that product. It cannot be changed after "
+                             "approval: retire it and propose a new one.")
+
 
 st.subheader("To review")
 QUEUE_LIMIT, TICKET_LIMIT = 100, 200
@@ -52,6 +67,7 @@ for item in queue:
             key=f"lesson_{item['id']}",
             help="Write it in your own words. Never paste the customer's text or personal data.",
         )
+        product = _lesson_product(item)
         flagged = lesson_policy.flags(lesson) if lesson.strip() else []
         acknowledged = True
         if flagged:
@@ -61,7 +77,7 @@ for item in queue:
         if approve.button("Propose lesson", key=f"approve_{item['id']}",
                           disabled=not lesson.strip() or not acknowledged):
             try:
-                lesson_policy.propose(lesson, staff_email(), feedback_id=item["id"])
+                lesson_policy.propose(lesson, staff_email(), feedback_id=item["id"], product=product)
             except (ValueError, db.DBError) as exc:
                 st.error(friendly_error(exc))
             else:

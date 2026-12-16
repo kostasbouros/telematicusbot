@@ -42,6 +42,12 @@ IMAGE_UPLOADS = _bool("IMAGE_UPLOADS", False)
 IMAGE_TYPES = [t.strip().lower() for t in _env("IMAGE_TYPES", "png,jpeg").split(",") if t.strip()]
 IMAGE_MAX_BYTES = int(_env("IMAGE_MAX_BYTES", "2000000"))
 COMPETITORS = [c.strip() for c in _env("COMPETITORS", "").split(",") if c.strip()]
+# Product-scoped chat (MVP, products.py): product ids, in picker order. Set but empty (PRODUCTS= or an empty value in
+# Admin > Settings) = no picker, every chat gets all content; unlike other settings, empty does not mean the default.
+PRODUCTS = [p.strip() for p in os.environ.get("PRODUCTS", "product-a,product-b").split(",") if p.strip()]
+# Words that point to a product, "id: word, two words; id2: word" (products.keywords). A question typed before the
+# customer picks a product that matches exactly one product gets a "Is this about X?" confirmation. No model call.
+PRODUCT_KEYWORDS = os.environ.get("PRODUCT_KEYWORDS", "")
 DB_PATH = _env("DB_PATH", "data/eva.db")  # SQLite only; ignored when DATABASE_URL is set
 # PostgreSQL (docs/postgres/DESIGN.md 1.3, 1.4). Empty DATABASE_URL = SQLite at DB_PATH. Secrets: never logged.
 DATABASE_URL = _env("DATABASE_URL", "")  # the app role, eva_app
@@ -105,6 +111,15 @@ STAFF_TRANSLATION_ADMINS = {e.strip().lower() for e in _env("STAFF_TRANSLATION_A
 # Machine pre-translation (machine_translate.py): Google Cloud Translation. Empty hides the Pre-translate button.
 GOOGLE_TRANSLATE_API_KEY = _env("GOOGLE_TRANSLATE_API_KEY", "")
 STAFF_IDLE_MINUTES = float(_env("STAFF_IDLE_MINUTES", "30"))  # accepted default 2026-12-06
+# Handoff email (handoff_mail.py, decided 2026-12-15): staff are emailed when a ticket is created. Empty recipients or
+# host = no email. The addresses are set in Admin > Settings only (never committed: the repository is public).
+HANDOFF_NOTIFY_EMAILS = [e.strip() for e in os.environ.get("HANDOFF_NOTIFY_EMAILS", "").split(",") if e.strip()]
+SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
+SMTP_PORT = int(_env("SMTP_PORT", "587"))
+SMTP_TLS = _env("SMTP_TLS", "starttls")
+SMTP_FROM = os.environ.get("SMTP_FROM", "").strip()
+SMTP_USERNAME = os.environ.get("SMTP_USERNAME", "").strip()
+SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
 # C4: tickets the model may open in one conversation (code-triggered safety tickets are not limited). [CONFIRM]
 MAX_TICKETS_PER_CONVERSATION = int(_env("MAX_TICKETS_PER_CONVERSATION", "3"))
 # K1: an author may not approve their own content version. An env setting, not an admin toggle, so an editor cannot
@@ -345,3 +360,13 @@ TOOLS = [
         },
     ),
 ]
+# Sent to the model only while product scoping is on (tools.active()); with PRODUCTS empty the model's tools are
+# exactly TOOLS, as before. It changes nothing by itself: the customer gets a "Continue with <product>" button.
+PRODUCT_SWITCH_TOOL = _tool(
+    "suggest_product_switch",
+    "Call when the customer clearly asks about a different product from the one this chat covers (one of the listed "
+    "product ids). Do not answer that question from this chat's knowledge. The customer is shown a button to continue "
+    "in a new chat about that product; tell them so in one or two sentences. Never call it for the product this chat "
+    "already covers, or when unsure which product they mean.",
+    {"product": {"type": "string", "description": "The product id the customer is asking about"}},
+)

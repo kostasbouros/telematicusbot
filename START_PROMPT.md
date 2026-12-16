@@ -6,7 +6,7 @@ Paste this into Claude Code in plan mode (Shift+Tab until it shows plan mode on)
 Read SUPPORT_PLAN.md. Build "Eva", a customer support chatbot for Acme Insurance, following the
 architecture of Anthropic's "Customer support agent" use-case guide, plus streaming.
 
-Stack: Python 3.11+, Streamlit (>=1.68), anthropic SDK (>=2.0), python-dotenv, pytest, and the standard
+Stack: Python 3.14+, Streamlit (>=1.68), anthropic SDK (>=2.0), python-dotenv, pytest, and the standard
 library sqlite3 module for ALL persistence (no ORM, no extra dependency).
 
 Files:

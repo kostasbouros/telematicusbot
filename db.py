@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 import config
 import dbcore
 import guardrails
+import products
 from dbcore import DBError, IntegrityError, OperationalError  # noqa: F401  (db.DBError, ... for callers)
 
 # Append new migrations; never edit an old one. Each ends by setting its own user_version.
@@ -667,6 +668,23 @@ MIGRATIONS = [
     PRAGMA user_version = 30;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- Product-scoped chat (MVP): a product id from config.PRODUCTS; NULL = shared by every product. Starter questions
+    -- live in categories of purpose 'starters', which never reach a seed. A moved chat points at the one it came from.
+    ALTER TABLE content_items ADD COLUMN product TEXT;
+    ALTER TABLE content_categories ADD COLUMN purpose TEXT NOT NULL DEFAULT 'knowledge'
+        CHECK (purpose IN ('knowledge', 'starters'));
+    ALTER TABLE conversations ADD COLUMN product TEXT;
+    ALTER TABLE conversations ADD COLUMN continued_from INTEGER REFERENCES conversations(id) ON DELETE SET NULL;
+    CREATE INDEX IF NOT EXISTS idx_conversations_continued_from ON conversations(continued_from)
+        WHERE continued_from IS NOT NULL;
+    ALTER TABLE lessons ADD COLUMN product TEXT;
+    CREATE TRIGGER IF NOT EXISTS lessons_product_locked BEFORE UPDATE OF product ON lessons
+        WHEN OLD.status != 'proposed' BEGIN SELECT RAISE(ABORT, 'the product is fixed once approved'); END;
+    PRAGMA user_version = 31;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
@@ -700,16 +718,22 @@ def schema_version():
 
 def create_conversation(title="", lesson_ids=(), content_revision_ids=(), language="el", client_ip=None,
                         user_agent=None, disclosure_shown_at=None, publication_id=None, seed_renderer_version=1,
-                        knowledge_tokens=None, resume_hash=None):
-    """ChatBot always passes seed_renderer_version (prompts.SEED_RENDERER_VERSION); db cannot import prompts."""
+                        knowledge_tokens=None, resume_hash=None, product=None, continued_from=None):
+    """ChatBot always passes seed_renderer_version (prompts.SEED_RENDERER_VERSION); db cannot import prompts.
+    product: the id the customer picked, PRODUCT_UNSURE, or None (product scoping off); continued_from: the chat this
+    one was moved from (a product switch starts a new chat: history is append-only)."""
+    values = (title, json.dumps(list(lesson_ids)), json.dumps(list(content_revision_ids)), language, client_ip,
+              user_agent, disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens, resume_hash)
     with connect(write=True) as conn:
+        if product is None and continued_from is None:  # an unscoped chat: the same INSERT as before migration 31
+            return conn.insert_returning_id(
+                "INSERT INTO conversations (title, lesson_ids, content_revision_ids, language, client_ip, user_agent, "
+                "disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens, resume_hash) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", values)
         return conn.insert_returning_id(
             "INSERT INTO conversations (title, lesson_ids, content_revision_ids, language, client_ip, user_agent, "
-            "disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens, resume_hash) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (title, json.dumps(list(lesson_ids)), json.dumps(list(content_revision_ids)), language, client_ip,
-             user_agent, disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens, resume_hash),
-        )
+            "disclosure_shown_at, publication_id, seed_renderer_version, knowledge_tokens, resume_hash, product, "
+            "continued_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", values + (product, continued_from))
 
 
 def resumable_conversation(resume_hash, minutes):
@@ -1245,18 +1269,26 @@ LESSON_SELF_APPROVAL = "Someone other than the lesson's author must approve it."
 LESSON_NO_CASE = "Link a regression case from the golden set before approving."
 
 
-def propose_lesson(text, owner, token_estimate, source_conversation_id=None, feedback_id=None):
+def propose_lesson(text, owner, token_estimate, source_conversation_id=None, feedback_id=None, product=None):
     """A new lesson in 'proposed': it reaches no conversation until approved and activated. Marks the source
-    feedback item as handled. Returns the lesson id."""
+    feedback item as handled. Returns the lesson id. product: a product id when the lesson applies to that
+    product's chats only; None = every product. Fixed once approved (a trigger enforces it)."""
     if not owner:
         raise ValueError("Proposing a lesson needs a signed-in editor.")
+    if product is not None and not PRODUCT_ID.fullmatch(product):
+        raise ValueError(PRODUCT_ID_RULE)
     with connect(write=True) as conn:
         if feedback_id is not None:
             conn.execute("UPDATE feedback SET status = 'approved' WHERE id = ?", (feedback_id,))
+        if product is None:  # the same statement as before migration 31
+            return conn.insert_returning_id(
+                "INSERT INTO lessons (text, status, owner, token_estimate, source_conversation_id) "
+                "VALUES (?, 'proposed', ?, ?, ?)",
+                (text, owner.lower(), int(token_estimate), source_conversation_id))
         return conn.insert_returning_id(
-            "INSERT INTO lessons (text, status, owner, token_estimate, source_conversation_id) "
-            "VALUES (?, 'proposed', ?, ?, ?)",
-            (text, owner.lower(), int(token_estimate), source_conversation_id))
+            "INSERT INTO lessons (text, status, owner, token_estimate, source_conversation_id, product) "
+            "VALUES (?, 'proposed', ?, ?, ?, ?)",
+            (text, owner.lower(), int(token_estimate), source_conversation_id, product))
 
 
 def _lesson(conn, lesson_id, lock=False):
@@ -1314,15 +1346,42 @@ def activate_lesson(lesson_id, actor, now=None):
         row = _lesson(conn, lesson_id, lock=True)
         if row["status"] != "approved":
             raise ValueError("Only an approved lesson can be activated.")
-        count, tokens = conn.execute("SELECT COUNT(*), COALESCE(SUM(token_estimate), 0) FROM lessons "
-                                     "WHERE status = 'active'").fetchone()
-        if count + 1 > config.LESSON_MAX_ACTIVE:
+        active = conn.execute("SELECT product, token_estimate FROM lessons WHERE status = 'active'").fetchall()
+        count, tokens = _worst_lesson_view(active, row["product"], row["token_estimate"] or 0)
+        if count > config.LESSON_MAX_ACTIVE:
             raise ValueError(f"At most {config.LESSON_MAX_ACTIVE} active lessons: retire one to add one.")
-        if tokens + (row["token_estimate"] or 0) > config.LESSON_MAX_TOKENS:
+        if tokens > config.LESSON_MAX_TOKENS:
             raise ValueError(f"Active lessons would exceed {config.LESSON_MAX_TOKENS} tokens: retire one first.")
         conn.execute(
             "UPDATE lessons SET status = 'active', activated_at = ?, expires_at = ? WHERE id = ?",
             (now, _shift(now, -int(config.LESSON_REVIEW_DAYS)), lesson_id))
+
+
+def _worst_lesson_view(active, product, tokens):
+    """(count, tokens) of the largest set of lessons one chat would receive once this lesson is added. A chat gets the
+    shared lessons (product NULL) plus its own product's, so a product-tagged lesson is counted against its product's
+    view, and a shared one against every view that exists. With no product tags this is the plain total, as before."""
+    rows = [(r["product"], r["token_estimate"] or 0) for r in active] + [(product, tokens)]
+    shared = [t for p, t in rows if p is None]
+    views = {p for p, _ in rows if p is not None} or {None}
+    worst = max(((len(shared) + sum(1 for p, _ in rows if p == v and v is not None),
+                  sum(shared) + sum(t for p, t in rows if p == v and v is not None)) for v in views))
+    return worst
+
+
+def product_lessons(product, now=None):
+    """What a new product-scoped chat freezes: active, unexpired lessons that are shared or tagged with this product,
+    oldest first. products.UNSURE (or None) = the shared lessons only."""
+    scoped = product not in (None, PRODUCT_UNSURE)
+    if scoped and not PRODUCT_ID.fullmatch(product):
+        raise ValueError(PRODUCT_ID_RULE)
+    sql = ("SELECT id, text FROM lessons WHERE status = 'active' AND expires_at > ? "
+           "AND (product IS NULL OR product = ?) ORDER BY id") if scoped else (
+          "SELECT id, text FROM lessons WHERE status = 'active' AND expires_at > ? AND product IS NULL ORDER BY id")
+    params = (now or _utcnow(), product) if scoped else (now or _utcnow(),)
+    with connect() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return [dict(r) for r in rows]
 
 
 def active_lessons(now=None):
@@ -1401,6 +1460,9 @@ def list_categories(include_archived=True):
 
 
 DUPLICATE_CATEGORY = "A category with that name already exists."
+# Product-scoped chat: ids come from config.PRODUCTS. PRODUCT_UNSURE ("I'm not sure") gets the shared content only.
+PRODUCT_UNSURE, PRODUCT_ID, PRODUCT_ID_RULE = products.UNSURE, products.ID, products.ID_RULE
+STARTER_LIMIT = 4
 
 
 def _category_key(name):
@@ -1416,14 +1478,20 @@ def _check_category_name(conn, name, category_id=None):
             raise ValueError(DUPLICATE_CATEGORY)
 
 
-def create_category(name, position=None):
+CATEGORY_PURPOSES = ("knowledge", "starters")
+
+
+def create_category(name, position=None, purpose="knowledge"):
+    """purpose 'starters': its items are a product's starter questions, never part of a seed. Fixed at creation."""
+    if purpose not in CATEGORY_PURPOSES:
+        raise ValueError("A category is for knowledge or starter questions.")
     try:
         with connect(write=True) as conn:
             _check_category_name(conn, name)
             if position is None:
                 position = conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM content_categories").fetchone()[0]
             return conn.insert_returning_id(
-                "INSERT INTO content_categories (name, position) VALUES (?, ?)", (name, position)
+                "INSERT INTO content_categories (name, position, purpose) VALUES (?, ?, ?)", (name, position, purpose)
             )
     except IntegrityError as exc:
         raise ValueError(DUPLICATE_CATEGORY) from exc
@@ -1492,15 +1560,20 @@ def _insert_item(conn, category_id, title, body, position=None, actor=None, flag
     return item_id
 
 
-def update_item(item_id, title=None, position=None, active=None, category_id=None, language=None, tags=None):
-    """Archiving (active=False) and restoring apply at once, without a publish: staff can pull a wrong item fast."""
+def update_item(item_id, title=None, position=None, active=None, category_id=None, language=None, tags=None,
+                product=None):
+    """Archiving (active=False) and restoring apply at once, without a publish: staff can pull a wrong item fast.
+    product: a product id, "" = shared by every product (NULL), None = unchanged."""
+    if product is not None and product != "" and not PRODUCT_ID.match(product):
+        raise ValueError(PRODUCT_ID_RULE)
     with connect(write=True) as conn:
         conn.execute(
             "UPDATE content_items SET title = COALESCE(?, title), position = COALESCE(?, position), "
             "active = COALESCE(?, active), category_id = COALESCE(?, category_id), language = COALESCE(?, language), "
-            "tags = COALESCE(?, tags) WHERE id = ?",
+            "tags = COALESCE(?, tags), product = CASE WHEN ? THEN product ELSE ? END WHERE id = ?",
             (title, position, None if active is None else bool(active), category_id, language,
-             None if tags is None else json.dumps(list(tags), ensure_ascii=False), item_id),
+             None if tags is None else json.dumps(list(tags), ensure_ascii=False), product is None, product or None,
+             item_id),
         )
 
 
@@ -1600,19 +1673,49 @@ def _publish(conn, actor, reason):
     return publication_id
 
 
-def published_snapshot(now=None):
-    """(publication id, content) for a new conversation: the published pointer's revisions that are still approved
-    and unexpired, of active items in active categories, in display order. (None, []) before any publish."""
+_PUBLISHED = ("FROM content_publication_items p JOIN content_revisions r ON r.id = p.revision_id "
+              "JOIN content_items i ON i.id = r.item_id JOIN content_categories c ON c.id = i.category_id "
+              "WHERE p.publication_id = ? AND r.status = 'approved' AND (r.expires_at IS NULL OR r.expires_at > ?) "
+              "AND i.active = TRUE AND c.active = TRUE AND c.purpose = ? ")
+_FOR_PRODUCT = "AND (i.product IS NULL OR i.product = ?) "  # PRODUCT_UNSURE / None match no item's product: shared only
+
+
+def _snapshot(now, product, scoped):
     with connect() as conn:
         publication_id = conn.execute("SELECT MAX(id) FROM content_publications").fetchone()[0]
         rows = conn.execute(
-            "SELECT r.id AS revision_id, i.id AS item_id, c.name AS category, i.title, r.body FROM content_publication_items p "
-            "JOIN content_revisions r ON r.id = p.revision_id "
-            "JOIN content_items i ON i.id = r.item_id JOIN content_categories c ON c.id = i.category_id "
-            "WHERE p.publication_id = ? AND r.status = 'approved' AND (r.expires_at IS NULL OR r.expires_at > ?) "
-            "AND i.active = TRUE AND c.active = TRUE ORDER BY c.position, c.id, i.position, i.id",
-            (publication_id, now or _utcnow())).fetchall()
+            "SELECT r.id AS revision_id, i.id AS item_id, c.name AS category, i.title, r.body " + _PUBLISHED
+            + (_FOR_PRODUCT if scoped else "") + "ORDER BY c.position, c.id, i.position, i.id",
+            (publication_id, now or _utcnow(), "knowledge") + ((product or PRODUCT_UNSURE,) if scoped else ())
+        ).fetchall()
     return publication_id, [dict(r) for r in rows]
+
+
+def published_snapshot(now=None):
+    """(publication id, content) for a new conversation: the published pointer's revisions that are still approved
+    and unexpired, of active items in active knowledge categories, in display order. (None, []) before any publish.
+    Every product's items: what a chat gets while product scoping is off (config.PRODUCTS empty)."""
+    return _snapshot(now, None, scoped=False)
+
+
+def product_snapshot(product, now=None):
+    """published_snapshot for one product: the shared items (product NULL) plus that product's. PRODUCT_UNSURE or
+    None = the shared items only."""
+    return _snapshot(now, product, scoped=True)
+
+
+def starter_questions(product, language, now=None):
+    """A product's starter questions for the chat screen: published, approved, unexpired items of active 'starters'
+    categories, shared (product NULL) or that product's, in `language` or 'both'; display order, at most
+    STARTER_LIMIT. [{"revision_id", "text"}]; [] when none (the chat falls back to its general suggestions)."""
+    with connect() as conn:
+        publication_id = conn.execute("SELECT MAX(id) FROM content_publications").fetchone()[0]
+        rows = conn.execute(
+            "SELECT r.id AS revision_id, r.body AS text " + _PUBLISHED + _FOR_PRODUCT
+            + "AND i.language IN (?, 'both') ORDER BY c.position, c.id, i.position, i.id LIMIT ?",
+            (publication_id, now or _utcnow(), "starters", product or PRODUCT_UNSURE, language, STARTER_LIMIT)
+        ).fetchall()
+    return [dict(r) for r in rows]
 
 
 def publish_preview():
@@ -1815,7 +1918,7 @@ def admin_conversations(start, end, limit=500):
         rows = conn.execute(dbcore.pick(
             conn,
             sqlite="SELECT c.id, c.title, c.language, c.created_at, c.ended_at, c.outcome, c.deleted_at, c.client_ip, "
-                   "c.user_agent, c.knowledge_tokens, "
+                   "c.user_agent, c.knowledge_tokens, c.product, c.continued_from, "
                    "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS messages, "
                    "COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) "
                    "AS tokens, COALESCE(SUM(u.cost_usd), 0) AS cost_usd, GROUP_CONCAT(DISTINCT u.model) AS models "
@@ -1823,7 +1926,7 @@ def admin_conversations(start, end, limit=500):
                    "WHERE c.created_at >= ? AND c.created_at < ? "
                    "GROUP BY c.id ORDER BY c.id DESC LIMIT ?",
             postgres="SELECT c.id, c.title, c.language, c.created_at, c.ended_at, c.outcome, c.deleted_at, "
-                     "c.client_ip, c.user_agent, c.knowledge_tokens, "
+                     "c.client_ip, c.user_agent, c.knowledge_tokens, c.product, c.continued_from, "
                      "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS messages, "
                      "COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) "
                      "AS tokens, COALESCE(SUM(u.cost_usd), 0) AS cost_usd, string_agg(DISTINCT u.model, ',') AS models "
@@ -1932,6 +2035,15 @@ def handback(conversation_id, actor):
             return False
         _event(conn, conversation_id, actor, "handback")
     return True
+
+
+def conversation_continuations(conversation_id):
+    """The chats started from this one by "Continue with <product>", oldest first: [{"id", "created_at", "product"}].
+    Staff links the old chat to the new one with it; the new chat's own row holds continued_from."""
+    with connect() as conn:
+        rows = conn.execute("SELECT id, created_at, product FROM conversations WHERE continued_from = ? ORDER BY id",
+                            (conversation_id,)).fetchall()
+    return [dict(r) for r in rows]
 
 
 def takeover_events(conversation_id):

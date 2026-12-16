@@ -1,0 +1,24 @@
+{
+ "function": "conversation_continuations",
+ "result": {
+  "ids": [
+   8,
+   9
+  ],
+  "of_first": [
+   {
+    "created_at": "T",
+    "id": 8,
+    "product": "product-b"
+   },
+   {
+    "created_at": "T",
+    "id": 9,
+    "product": "product-b"
+   }
+  ],
+  "of_other": [],
+  "of_second": [],
+  "unknown": []
+ }
+}

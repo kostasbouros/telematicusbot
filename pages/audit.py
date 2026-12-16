@@ -14,7 +14,7 @@ import streamlit as st
 
 import store as db
 import limits
-from staff import browser, contact, require_staff, sees_contact, staff_email, staff_nav, transcript
+from staff import browser, contact, product_label, require_staff, sees_contact, staff_email, staff_nav, transcript
 
 st.title("Usage & audit")
 ROLE = require_staff()
@@ -63,6 +63,20 @@ def _csv(rows, start, end):
                        icon=":material/download:")
 
 
+def _product_costs(conversations):
+    """Cost per conversation, split by product (only when some chat has one): what each product's chats cost on average."""
+    groups = {}
+    for c in conversations:
+        group = groups.setdefault(product_label(c.get("product")) or "no product", [0, 0.0])
+        group[0] += 1
+        group[1] += c["cost_usd"]
+    if len(groups) > 1 or "no product" not in groups:
+        st.markdown("**Cost by product** (the conversations above)")
+        st.dataframe([{"Product": name, "Conversations": n, "Cost (USD)": round(cost, 4),
+                       "Average per conversation (USD)": round(cost / n, 4)} for name, (n, cost) in sorted(groups.items())],
+                     hide_index=True)
+
+
 def _conversations(start, end):
     st.subheader("Conversations")
     conversations = db.admin_conversations(start, end)
@@ -74,9 +88,10 @@ def _conversations(start, end):
                    "Deleted by customer": c["deleted_at"] or "",
                    "IP": contact(c["client_ip"], redacted=not sees_contact()) or "",
                    "Browser": "hidden (editors only)" if not sees_contact() else browser(c["user_agent"]),
-                   "Messages": c["messages"], "Models": c["models"],
+                   "Product": product_label(c.get("product")) or "", "Messages": c["messages"], "Models": c["models"],
                    "Knowledge tokens": c["knowledge_tokens"], "Tokens": c["tokens"], "Cost (USD)": round(c["cost_usd"], 4)} for c in conversations],
                  hide_index=True)
+    _product_costs(conversations)
     st.caption("“Deleted by customer” is a soft delete: the chat is hidden from them but kept here. It is not "
                "erasure; use “Erasure request” below.")
     by_id = {c["id"]: c for c in conversations}

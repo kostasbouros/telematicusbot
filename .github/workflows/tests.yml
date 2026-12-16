@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       matrix:
-        python-version: ["3.11", "3.14"]  # the CLAUDE.md minimum, and the local dev version
+        python-version: ["3.14"]  # the CLAUDE.md minimum, the Dockerfile version and the local dev version
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -61,6 +61,7 @@ PROBES = {
     "lessons_case_locked": "UPDATE lessons SET linked_case_id = 'case-1' WHERE text = 'approved lesson'",
     "lessons_no_delete": "DELETE FROM lessons WHERE text = 'proposed lesson'",
     "lessons_no_edit": "UPDATE lessons SET owner = 'someone' WHERE text = 'proposed lesson'",
+    "lessons_product_locked": "UPDATE lessons SET product = 'tracker' WHERE text = 'approved lesson'",  # migration 31
     "lessons_retired_final": "UPDATE lessons SET status = 'active' WHERE text = 'retired lesson'",
     "reviews_no_delete": "DELETE FROM reviews",
     "reviews_no_update": "UPDATE reviews SET reviewer = 'other@example.com'",
@@ -84,7 +85,7 @@ def expected(sqlite_ref):
 
 @pytest.mark.no_eva_db
 def test_every_trigger_has_a_probe(expected):
-    assert len(expected) == 25
+    assert len(expected) == 26  # 25 + lessons_product_locked (migration 31)
     assert sorted(PROBES) == sorted(expected)
 
 

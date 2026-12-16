@@ -24,6 +24,7 @@ import store as db  # the data API: the app has no other way to its data (docs/a
 import escalation
 import limits
 import logs
+import products
 import providers
 import routing
 import tools
@@ -264,9 +265,18 @@ class ChatBot:
 
     # --- conversation state -------------------------------------------------------------
 
-    def new_conversation(self):
-        lessons = db.active_lessons()
-        self.ss.publication_id, content = db.published_snapshot()  # K1: frozen with the revision ids
+    def new_conversation(self, product=None, continued_from=None):
+        """A fresh chat. With product scoping on (config.PRODUCTS), `product` is the customer's pick (products.UNSURE =
+        shared content only); None = not picked yet (app.py shows the picker and re-seeds once it is). A product given
+        while scoping is off, or one no longer listed, is ignored: the chat gets all content, as before."""
+        self.ss.product = product if products.enabled() and product is not None and products.valid(product) else None
+        self.ss.continued_from = continued_from if self.ss.product is not None else None
+        self.ss.switch_offer = self.ss.moved_question = None
+        lessons = db.active_lessons() if self.ss.product is None else db.product_lessons(self.ss.product)
+        if self.ss.product is None:
+            self.ss.publication_id, content = db.published_snapshot()  # K1: frozen with the revision ids
+        else:  # the shared items plus that product's (none of its own for UNSURE)
+            self.ss.publication_id, content = db.product_snapshot(self.ss.product)
         self.ss.lesson_ids = [lesson["id"] for lesson in lessons]
         self.ss.content_revision_ids = [c["revision_id"] for c in content]
         self.ss.seed_renderer_version = SEED_RENDERER_VERSION
@@ -290,6 +300,8 @@ class ChatBot:
         if conversation is None:
             return self.new_conversation()
         rows = db.load_messages(conversation_id)
+        self.ss.product = conversation.get("product")  # the frozen content below already is that product's
+        self.ss.continued_from = conversation.get("continued_from")
         self.ss.lesson_ids = conversation["lesson_ids"]
         # Conversations from before staff-managed content froze nothing: they get today's content.
         self.ss.content_revision_ids = conversation["content_revision_ids"] or [
@@ -350,7 +362,8 @@ class ChatBot:
                 getattr(self.ss, "client_ip", None), getattr(self.ss, "user_agent", None),
                 getattr(self.ss, "disclosure_shown_at", None),  # set by app.py when the AI notice renders
                 getattr(self.ss, "publication_id", None), getattr(self.ss, "seed_renderer_version", 1),
-                getattr(self.ss, "knowledge_tokens", None), _resume_hash(token))
+                getattr(self.ss, "knowledge_tokens", None), _resume_hash(token),
+                product=getattr(self.ss, "product", None), continued_from=getattr(self.ss, "continued_from", None))
             self.ss.resume_tokens[self.ss.conversation_id] = token
             self._bind_proofs()
             log.info("knowledge block", extra={"knowledge_tokens": getattr(self.ss, "knowledge_tokens", None)})
@@ -553,7 +566,7 @@ class ChatBot:
 
     def _params(self, messages, max_tokens, model):
         params = {
-            "model": model, "max_tokens": max_tokens, "system": identity(self.ss.lang), "tools": config.TOOLS,
+            "model": model, "max_tokens": max_tokens, "system": identity(self.ss.lang), "tools": tools.active(),
             "messages": messages, "betas": [BINDING_BETA],
             "thinking": {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
             "cache_control": {"type": "ephemeral"},  # caches the conversation so far; the seed has its own breakpoint
@@ -857,7 +870,8 @@ class ChatBot:
                   "request_type": _REQUEST_TYPE.get(category, "other"), "language": self.ss.lang,
                   "payload": json.dumps(payload, ensure_ascii=False)}
         ticket = escalation.create_handoff(cid, "escalation", fields,
-                                           self._session_contact() | {k: v for k, v in (contact or {}).items() if v})
+                                           self._session_contact() | {k: v for k, v in (contact or {}).items() if v},
+                                           product=getattr(self.ss, "product", None))
         db.set_handoff_reason(cid, trigger)
         self.ss.handoff_ticket, self.ss.handoff_urgency = ticket, urgency
         return ticket
@@ -1019,6 +1033,23 @@ class ChatBot:
         audit(status=status)
         return output
 
+    def _suggest_switch(self, product):
+        """The model saw a question about another product: remember it so app.py offers "Continue with <product>". The
+        model cannot move the chat itself, and the id must be one staff listed."""
+        if not products.enabled() or product not in products.ids():
+            return "invalid", {"error": f"Unknown product. Use one of: {', '.join(products.ids()) or '(none)'}."}
+        if product == getattr(self.ss, "product", None):
+            return "invalid", {"error": "This chat already covers that product: answer it."}
+        self.ss.switch_offer = product
+        return "ok", {"status": "ok", "message": f"The customer is shown a button to continue with {product}. Tell them "
+                      "briefly that this chat covers a different product and they can use the button; do not answer "
+                      "that question here."}
+
+    def last_customer_text(self):
+        """The customer's latest message as stored (already redacted): what "Continue with <product>" carries over."""
+        texts = [_text_of(m["content"], user=True) for m in self.ss.messages[2:] if _is_plain_user(m)]
+        return texts[-1] if texts else ""
+
     def _customer_text(self):
         """Everything the customer typed in this chat, as stored (redacted): the model saw exactly this, so a raw
         phone or plate it writes that is not in here was not given by the customer."""
@@ -1029,6 +1060,8 @@ class ChatBot:
         error = tools.validate_args(func_name, func_params)
         if error:
             return ("unknown_tool" if func_name not in tools.SCHEMAS else "invalid"), {"error": error}
+        if func_name == "suggest_product_switch":
+            return self._suggest_switch(func_params["product"].strip())
         error = tools.validate_request(func_params)
         if error:
             return "invalid", {"error": error}
@@ -1062,7 +1095,8 @@ class ChatBot:
         # tickets on one conversation (the cap above bounds it).
         try:  # O1: re-checked under the conversation lock, so two parallel turns cannot both pass the cap above
             ticket = escalation.create_handoff(cid, kind, params, contact, idempotency_key=key,
-                                               max_tickets=config.MAX_TICKETS_PER_CONVERSATION)
+                                               max_tickets=config.MAX_TICKETS_PER_CONVERSATION,
+                                               product=getattr(self.ss, "product", None))
         except ValueError as exc:
             if str(exc) != db.TICKETS_FULL:
                 raise

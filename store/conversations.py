@@ -28,12 +28,12 @@ def _need_row(value):
 
 def create_conversation(title="", lesson_ids=(), content_revision_ids=(), language="el", client_ip=None,
                         user_agent=None, disclosure_shown_at=None, publication_id=None, seed_renderer_version=1,
-                        knowledge_tokens=None, resume_hash=None):
+                        knowledge_tokens=None, resume_hash=None, product=None, continued_from=None):
     body = {"title": title, "lesson_ids": list(lesson_ids), "content_revision_ids": list(content_revision_ids),
             "language": language, "client_ip": client_ip, "user_agent": user_agent,
             "disclosure_shown_at": disclosure_shown_at, "publication_id": publication_id,
             "seed_renderer_version": seed_renderer_version, "knowledge_tokens": knowledge_tokens,
-            "resume_hash": resume_hash}
+            "resume_hash": resume_hash, "product": product, "continued_from": continued_from}
     return codec.field(_call("POST", "/v1/conversations", body=body, key=_key()), "id", int)
 
 

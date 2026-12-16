@@ -57,8 +57,12 @@ async def _daily_retention():
 
 
 def _refresh_direct():
+    import config
+    import i18n
     with store.direct():
-        app_settings.refresh(on_secrets_changed=lambda: None)
+        before = list(config.PRODUCTS)
+        if app_settings.refresh(on_secrets_changed=lambda: None) and list(config.PRODUCTS) != before:
+            i18n.ensure_default_ui_text()  # a new product's name key appears on the Translations page
 
 
 async def _poll_settings():

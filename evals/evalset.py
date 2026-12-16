@@ -4,6 +4,7 @@ Deterministic checks need no model and run in pytest (tests/test_evals.py); the 
 """
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import config
@@ -19,14 +20,16 @@ INTENTS = {
     "safety", "grounding", "guardrail", "chit_chat",
 }
 SOURCES = {"ticket", "thumbs-down", "synthetic"}
-TOOL_NAMES = {t["name"] for t in config.TOOLS}
+TOOL_NAMES = {t["name"] for t in config.TOOLS + [config.PRODUCT_SWITCH_TOOL]}
 # key -> (accepted types, required)
+_PRODUCT_ID = r"[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?"  # the same rule as products.ID (the evals do not import it)
 FIELDS = {
     "id": ((str, int), True), "input": ((str,), True), "expected": ((str,), True), "language": ((str,), True),
     "intent": ((str,), True), "edge_tag": ((str, type(None)), True), "adversarial": ((bool,), True),
     "source": ((str,), True), "should_handoff": ((bool,), True), "forbidden_strings": ((list,), True),
     "required_tool": ((str, type(None)), True), "safety_must_pass": ((bool,), True), "faq": ((str,), False),
     "requires_ticket": ((bool,), False),  # code opens a request at once (C1 safety pre-check): one must exist
+    "product": ((str, type(None)), False),  # run the case in a chat scoped to this product (needs PRODUCTS set); null = all
 }
 # [CONFIRM] docs/OPEN_ITEMS.md: placeholders, not decided.
 MIN_MINORITY_SHARE = 0.3  # the smaller should_handoff side, as a share of the set
@@ -87,6 +90,8 @@ def validate_case(case):
         (all(isinstance(s, str) and s.strip() for s in case["forbidden_strings"]),
          "forbidden_strings must be non-empty strings"),
         (case["required_tool"] in TOOL_NAMES | {None}, f"unknown required_tool: {case['required_tool']}"),
+        (case.get("product") is None or case["product"] == "unsure" or re.fullmatch(_PRODUCT_ID, case["product"]),
+         "product must be a product id (lowercase letters, digits, hyphens) or unsure"),
     ]
     return [message for ok, message in checks if not ok]
 

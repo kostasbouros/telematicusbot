@@ -12,6 +12,8 @@
  *   data-position       "right" (default) or "left".
  *   data-teaser         "on" (default) or "off": the greeting bubble beside the launcher.
  *   data-teaser-delay   Milliseconds before the greeting shows. Default 4000.
+ *   data-product        A product id from Admin > Settings > PRODUCTS (e.g. "product-a"): the chat starts on that
+ *                       product and skips the picker. Leave it out on pages that are not about one product.
  *
  * Eva runs inside the panel (an iframe), loaded on the first click only, and stays loaded while the
  * visitor is on the page, so closing and reopening keeps the conversation.
@@ -30,6 +32,8 @@
   var fg = contrastWithWhite(color) >= 4.5 ? "#fff" : "#0F172A";  // A6: dark text on a light brand colour
   var side = data.position === "left" ? "left" : "right";
   var teaserOn = data.teaser !== "off";
+  // Only an id's shape is checked here; Eva ignores an id that is not in its product list (the picker shows).
+  var product = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(data.product || "") ? data.product : "";
   var teaserDelay = parseInt(data.teaserDelay, 10);
   if (isNaN(teaserDelay)) teaserDelay = 4000;
 
@@ -151,6 +155,7 @@
     url.searchParams.set("embed_options", "light_theme");
     url.searchParams.set("widget", "1");
     url.searchParams.set("lang", lang);
+    if (product) url.searchParams.set("product", product);
     return url.href;
   }
 
@@ -190,6 +195,7 @@
   root.querySelector(".expand").addEventListener("click", function () {
     var url = new URL(evaUrl.href);
     url.searchParams.set("lang", lang);
+    if (product) url.searchParams.set("product", product);
     window.open(url.href, "_blank", "noopener");
   });
   teaser.addEventListener("click", function (event) {

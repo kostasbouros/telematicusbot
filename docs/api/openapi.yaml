@@ -90,6 +90,13 @@ paths:
                   type: "integer"
                 resume_hash:
                   type: "string"
+                product:
+                  type: "string"
+                  description: "The product the customer picked, or \"unsure\" (shared content only); null when product scoping is off."
+                  pattern: "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+                continued_from:
+                  type: "integer"
+                  description: "The chat this one was moved from (a product switch starts a new chat)."
       responses:
         "201":
           description: "Result: {conversation_id}"
@@ -1874,14 +1881,23 @@ paths:
       operationId: "get_content_snapshot"
       tags:
         - "content"
-      summary: "published_snapshot"
-      description: "db returns a tuple; client rebuilds it. Never cached by the client (a new chat freezes it). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      summary: "published_snapshot / product_snapshot"
+      description: "db returns a tuple; client rebuilds it. Never cached by the client (a new chat freezes it). Without `product`: every product's knowledge (published_snapshot); with it: the shared items plus that product's (product_snapshot; \"unsure\" = shared only). Scope/role and projection rules: DESIGN.md sections 3 and 4."
       x-db-functions:
         - "published_snapshot"
+        - "product_snapshot"
       x-min-role: "none (chat scope)"
       security:
         - bearerAuth:
             - "chat"
+      parameters:
+        - name: "product"
+          in: "query"
+          required: false
+          description: "A product id, or \"unsure\""
+          schema:
+            type: "string"
+            pattern: "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
       responses:
         "200":
           description: "Result: {publication_id,items}"
@@ -1891,6 +1907,57 @@ paths:
                 type: "object"
                 additionalProperties: true
                 description: "{publication_id,items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/starter-questions":
+    get:
+      operationId: "get_starter_questions"
+      tags:
+        - "content"
+      summary: "starter_questions"
+      description: "A product's starter questions in one language (published, approved, unexpired items of 'starters' categories; at most 4). Without `product`: the shared ones only. ETag/304. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "starter_questions"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - name: "product"
+          in: "query"
+          required: false
+          description: "A product id, or \"unsure\""
+          schema:
+            type: "string"
+            pattern: "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+        - name: "language"
+          in: "query"
+          required: true
+          description: "The chat's language code"
+          schema:
+            type: "string"
+            maxLength: 16
+      responses:
+        "200":
+          description: "Result: {items: [{revision_id, text}]}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "304":
+          description: "Not modified (If-None-Match matched)."
         "401":
           "$ref": "#/components/responses/P401"
         "403":
@@ -2018,6 +2085,10 @@ paths:
                   type: "string"
                 position:
                   type: "integer"
+                purpose:
+                  type: "string"
+                  enum: ["knowledge", "starters"]
+                  description: "Fixed at creation; 'starters' items are starter questions, never part of a seed. Default knowledge."
               required:
                 - "name"
       responses:
@@ -2255,6 +2326,9 @@ paths:
                   type: "string"
                 tags:
                   type: "array"
+                product:
+                  type: "string"
+                  description: "A product id; \"\" = shared by every product; absent or null = unchanged."
       responses:
         "204":
           description: "Done. No body."
@@ -2742,11 +2816,12 @@ paths:
       operationId: "get_lessons"
       tags:
         - "lessons"
-      summary: "active_lessons, list_lessons"
-      description: "status=active is what a new chat freezes (chat or staff); status=all is list_lessons (staff). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      summary: "active_lessons, list_lessons, product_lessons"
+      description: "status=active is what a new chat freezes (chat or staff); with `product` only the shared lessons plus that product's (\"unsure\" = shared only); status=all is list_lessons (staff). Scope/role and projection rules: DESIGN.md sections 3 and 4."
       x-db-functions:
         - "active_lessons"
         - "list_lessons"
+        - "product_lessons"
       x-min-role: "viewer"
       security:
         - bearerAuth:
@@ -2758,6 +2833,12 @@ paths:
           in: "query"
           required: false
           description: "active | all (all = staff only)"
+          schema:
+            type: "string"
+        - name: "product"
+          in: "query"
+          required: false
+          description: "A product id, or \"unsure\" (only with status=active); db words the error for a bad id"
           schema:
             type: "string"
         - "$ref": "#/components/parameters/Actor"
@@ -2813,6 +2894,9 @@ paths:
                   type: "integer"
                 feedback_id:
                   type: "integer"
+                product:
+                  type: "string"
+                  description: "The product the lesson is for; omitted = all products. Fixed once approved. db validates the id."
               required:
                 - "text"
                 - "token_estimate"
@@ -3241,6 +3325,49 @@ paths:
       description: "Wraps the db function unchanged. Scope/role and projection rules: DESIGN.md sections 3 and 4."
       x-db-functions:
         - "takeover_events"
+      x-min-role: "viewer"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "Result: {items}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/conversations/{id}/continuations":
+    get:
+      operationId: "get_conversations_id_continuations"
+      tags:
+        - "conversations"
+      summary: "conversation_continuations"
+      description: "The chats a product switch started from this one (staff). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "conversation_continuations"
       x-min-role: "viewer"
       security:
         - bearerAuth:

@@ -34,6 +34,7 @@ class Proposal(BaseModel):
     token_estimate: int
     source_conversation_id: int | None = None
     feedback_id: int | None = None
+    product: str | None = None  # db validates the id and words the error (the same text the direct call gives)
 
 
 class CaseLink(BaseModel):
@@ -68,7 +69,7 @@ def propose_lesson(body: Proposal, request: Request,
     return chat.keyed(
         request, principal, "/v1/lessons", payload,
         lambda: {"lesson_id": dbcall.call(db.propose_lesson, body.text, principal.actor, body.token_estimate,
-                                          body.source_conversation_id, body.feedback_id)})
+                                          body.source_conversation_id, body.feedback_id, body.product)})
 
 
 @_route("put", "/v1/lessons/{id}/case", ["link_lesson_case"], "put_lessons_id_case",

@@ -76,7 +76,7 @@ the page to move between them.
 ## 2. Install
 
 You need about 30 minutes and these things:
-- A computer with **Python 3.11 or newer** (check with `python --version`).
+- A computer with **Python 3.14 or newer** (check with `python --version`).
 - The Eva project folder.
 - An **Anthropic API key** (see step 3). A Claude chat subscription does not pay for Eva's API calls.
 - Optional: a Gemini key or a local Ollama server (Part 4 explains when they help).
@@ -249,6 +249,9 @@ Work through these in order. The values are suggestions: decide them with whoeve
 | Rate limits | **Trusted proxy hops** | Leave at 0 unless a reverse proxy sits in front of Eva. Then set the number of proxies. Too high a value lets visitors fake their address. |
 | Models & replies | **Competitors** | Names Eva must hide in answers, separated by commas. |
 | Models & replies | **Model** and **Fast model** | Keep the defaults unless you have run the golden set (Part 6) on the new model. |
+| Content & lessons | **Product keywords** | Optional. Words that point to a product, written `product-a: tracker x1, fleet app; product-b: dashcam`. When a customer types a question before picking a product and it matches exactly one product, Eva asks "This looks like a question about X. Is that right?" and sends nothing until they say yes. Whole words; case and accents ignored. Several matches, or none, show the normal picker. No model is called, so it costs nothing. Empty = no guessing. |
+| Content & lessons | **Products** | The fixed list of product ids the customer picks from, e.g. `tracker,camera` (lowercase letters, digits and hyphens; at most 12; `unsure` is reserved). The default is the placeholders `product-a,product-b`. **Empty switches the picker off** and every chat gets all content, as before. Part 5 explains how to tag content per product. |
+| Notifications | **Handoff notify emails**, **SMTP host / port / TLS / from / username / password** | Eva emails these staff addresses (comma-separated) when a customer asks for a person. Empty recipients, host or sender = no email. The email holds the customer's name, phone and plate, so use company mailboxes only. Enter the address here, never in a file. Port 587 + STARTTLS (Microsoft 365, Gmail) or 465 + SSL; **none** works only for a mail server on the same machine. The password is a secret (see below). |
 | Privacy & operations | **Retention days** | Chats older than this are deleted by the data service when it starts and then daily; default 90. Agree the number with your privacy adviser and state it in your privacy notice. |
 | Privacy & operations | **Resume minutes** | A page refresh reopens the customer's chat if it was active within this many minutes (default 120; 0 = off). Anyone with the address-bar link can open the chat until then. |
 | Privacy & operations | **Remember device** | On by default. Customers may tick "Remember my chats on this device" (off for each customer until they tick it; hidden in the website widget). Anyone using that device later sees those chats. Counsel to confirm (docs/OPEN_ITEMS.md). |
@@ -259,16 +262,17 @@ Work through these in order. The values are suggestions: decide them with whoeve
 Eva always has the two Claude models. Two more can make her cheaper:
 - **Gemini:** set `GEMINI_API_KEY` in the app process environment, then switch on **Gemini paid tier confirmed**
   only when the Google account is on paid terms. Unpaid terms let Google use customer chats, and customers in the
-  EEA may use paid services only. Without both, Gemini stays off. The key is environment-only and is locked in Settings.
+  EEA may use paid services only. Without both, Gemini stays off. The key can also be pasted in the Providers group.
 - **Ollama (a model on your own server):** set **Ollama host**, for example `http://localhost:11434`. The model
   must support tools, and the platform manual is larger than its default memory, so it is only used for short
   conversations.
 
 ### Changing the API key later
-Provider keys are environment-only and cannot be changed in the Providers group. To rotate
-`ANTHROPIC_API_KEY` or `GEMINI_API_KEY`, update the app process's secret store and restart that process. Keep the
-new value out of the database and source control. Model-provider keys belong in the app's settings (`.env.app`), never
-in the data service's.
+The same applies to `GOOGLE_TRANSLATE_API_KEY` (Translations group) and `SMTP_PASSWORD` (Notifications group).
+An admin can paste a new `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` in the Providers group. It takes effect within
+seconds, without a restart, and overrides the key in `.env.app`; **Reset** goes back to the `.env.app` key. The page
+shows only the key's last 4 characters, and the settings history never holds the key. The key is stored in plain text
+in the database, so anyone with database or backup access can read it: rotate it if a backup leaks.
 
 ### Messages you may see in Settings
 | Message | What it means | What to do |
@@ -349,6 +353,25 @@ of the page.
 - **Unverified**: versions marked unverified, for example text that still holds `[CONFIRM]`.
 - **Never verified**: the go-live pass above.
 
+### Products: one set of content per product
+When **Products** is set (Settings), each chat starts with the customer's chosen product, and Eva receives the **shared
+content plus that product's content only**. This keeps answers on the right manual and the prompt smaller and cheaper.
+"I'm not sure" gives only the shared content.
+
+- **Tag an item:** open it on the Content tab and choose **Product**: *All products (shared)* or one product. Use
+  *shared* for guardrails, tone, business hours, escalation rules and general FAQ. A change applies to new chats at once,
+  without publishing. If a tagged product is later removed from the list, the item keeps its tag and is marked
+  "(not in the product list)"; nothing silently becomes shared.
+- **Starter questions per product:** on the **Categories** sub-tab add a category with **Used for: Starter questions**
+  (it cannot be changed later). Each item in it is one question; tag it with a product, or leave it shared. Up to four are
+  shown, in the customer's language (the item's language, or *both*). They follow the normal approval and publishing
+  steps. A product with none shows the four general questions. Starter categories never go into Eva's knowledge.
+- **Product names** on the customer screen are edited on the **Translations** page (keys `product_name_<id>`), with the
+  usual review. A product added in Settings appears there within seconds.
+- **Overview tab:** a table shows each product's knowledge size, with a warning for any product above the threshold,
+  and the preview can show what one product's chat receives.
+- **Transcripts** (Inbox, Review, Usage & audit) show "Product: ..." at the top. Every staff role sees it.
+
 ### Instruction-like text is held back
 Knowledge should describe facts, not give Eva orders. If a save looks like an instruction (for example "ignore
 previous instructions", a line starting `system:`, or a link to a website no other content mentions), the page
@@ -386,6 +409,13 @@ python evals/run_evals.py --yes
 ```
 Run it after changing models or safety content, and ask the person who owns the budget first.
 
+**Products and the golden set.** A case in `evals/cases.jsonl` may carry `"product": "product-a"` (an id from the Products
+setting, or `unsure`). The run then answers it in a chat scoped to that product: the shared content and lessons plus that
+product's, exactly what a customer who picked it gets. A case without `product` gets all content, as before. The estimate
+uses the largest product's size, and a cached result for one product is never reused for another. Add a few cases per
+product before going live, and a case with `"required_tool": "suggest_product_switch"` to check that Eva offers the
+switch when asked about another product. The shipped set has no product cases yet.
+
 ### Where Eva runs
 - **A computer in the office:** simple, fine for a trial. Eva is only reachable while it runs.
 - **A server:** the right choice for real customers. `docker compose up -d` starts the data service, the app and
@@ -411,7 +441,8 @@ appears beside it. A click opens a chat panel with Eva's name and an "Online" st
    <script src="https://YOUR-EVA-HOST/app/static/eva-widget.js" defer
            data-lang="el" data-color="#2563EB" data-position="right"></script>
    ```
-3. Options: `data-lang` (`el` or `en`), `data-color`, `data-position` (`right` or `left`), `data-teaser="off"`
+3. Options: `data-product` (a product id from Settings, so the widget on a product's page starts on that product),
+   `data-lang` (`el` or `en`), `data-color`, `data-position` (`right` or `left`), `data-teaser="off"`
    to hide the greeting, `data-teaser-delay` (milliseconds). With a light `data-color` (for example yellow),
    the button and header text switch to dark automatically, so they stay readable.
 
@@ -462,7 +493,17 @@ the backup date (Usage & audit page, erasure log).
 This is a chat as the customer lives it. Use it to train the team and to answer "what happened in this chat?".
 
 1. **Open.** The customer sees a welcome card ("Hi, I'm Eva") with four one-tap questions, or types their own.
-   A notice says they are talking to an AI, not a person.
+   A notice says they are talking to an AI, not a person. **If Products are set**, the card first asks "Which product do you
+   need help with?" with one button per product and "I'm not sure". A question typed before choosing waits (it is not
+   sent or stored) and is sent right after the choice. A page link with `?product=<id>`, or the widget's `data-product`,
+   skips the picker. The chosen product shows above the box with **Change product**, which starts a new chat (the old one
+   stays in History). **New chat** keeps the product. The one-tap questions are that product's starter questions.
+   If the question typed before picking matches exactly one product by keyword (Settings > Product keywords), Eva asks
+   "This looks like a question about X. Is that right?" with **Yes, X** and **Choose another product**; she never
+   switches on her own. **Mid-chat:** when a customer clearly asks about another listed product, Eva tells them this chat
+   covers a different product and a button **Continue with Y** appears under her reply. The button starts a new chat for Y,
+   linked to the old one, with the customer's last question ready to send with one tap. No summary of the old chat is sent
+   to the model, and the old chat is not changed. Staff see "Continued in chat #..." / "Continued from chat #..." on both.
 2. **Language.** **Ελληνικά** or **English** at the top right (Greek by default), plus any language staff
    switched on. The whole screen and Eva's answers use only that language; a screen text that has no approved
    translation yet shows in English. The choice is saved with the conversation.
@@ -579,7 +620,10 @@ Choose **Analytics** in the admin page. Pick a period (last 7, 30 or 90 days, or
    and browser, the tokens and estimated cost, and **Why this model** (how Eva picked it).
 2. If an answer was wrong, write a short instruction in your own words, for example "We do not sell dashcams;
    pass the lead to Sales", and click **Propose lesson**. Do not paste the customer's text or personal data:
-   the page refuses both. A proposed lesson reaches no customer yet.
+   the page refuses both. A proposed lesson reaches no customer yet. When Products are set, **Lesson applies to**
+   offers *All products* or one product, starting with the product of the chat that was rated. A product lesson
+   reaches only chats about that product (and never "I'm not sure" chats). The choice cannot be changed after
+   approval: retire the lesson and propose a new one.
 3. Better still, fix the knowledge itself on the Content tab. When a lesson and the knowledge disagree, Eva
    follows the knowledge.
 4. **Unsupported figures** (also on `/feedback`) lists replies that stated an amount or duration found in neither
@@ -588,8 +632,9 @@ Choose **Analytics** in the admin page. Pick a period (last 7, 30 or 90 days, or
 **Taking a lesson live** (`/lessons`):
 1. Pick the test case from the golden set that checks it, and click **Link case**.
 2. A **different** editor clicks **Approve**. You cannot approve your own lesson, whatever the settings.
-3. Click **Activate**. Only 5 lessons (about 400 tokens) can be active at once. If the page refuses, retire one
-   first.
+3. Click **Activate**. Only 5 lessons (about 400 tokens) can be active at once. With Products set, the limit is
+   checked on what **one chat** would receive (the shared lessons plus that product's), so two products can each have
+   5. A lesson for all products counts against every product. If the page refuses, retire one first.
 4. An active lesson leaves new conversations 90 days after activation. To keep it, propose it again.
 
 **Retire** takes a lesson out of new conversations. Chats already started keep it. Lessons are kept forever,
@@ -626,8 +671,8 @@ safety texts (the 112 and 100 numbers, the AI notice) ask a native speaker to re
 way. Once approved, the line's translations show as **Outdated** until someone updates them.
 
 **Pre-translate** (translation admins): the page can machine-translate all missing or outdated lines in
-the current filter with Google Cloud Translation. Set `GOOGLE_TRANSLATE_API_KEY` in the app process environment and
-restart it; the key is environment-only, not an Admin > Settings value. Machine output is saved as **under review**,
+the current filter with Google Cloud Translation. Set `GOOGLE_TRANSLATE_API_KEY` in Admin > Settings > Translations
+(or in `.env.app`). Machine output is saved as **under review**,
 never approved: read and correct it before approving. Lines where a placeholder, an emoji or the names Eva /
 Telematix went missing are listed and left for a person.
 
@@ -638,6 +683,8 @@ tick the box and click **Switch on**. From then on customers can pick it, and **
 No quality checks cover a new language, so rehearse it as a customer (Part 6). Greek and English always stay on.
 
 ### Every month: costs and housekeeping (Usage & audit)
+With Products set, the Conversations table has a **Product** column, and **Cost by product** under it shows the number of
+chats, the cost and the average cost per chat for each product (chats without a product are listed as "no product").
 Open `/audit`.
 - **Period (UTC)** defaults to the last 30 days.
 - **Estimated cost, Tokens, API calls**, then **Per model** (calls, tokens and cost for each model) and **Cost

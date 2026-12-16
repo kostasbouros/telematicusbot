@@ -32,6 +32,7 @@ class Category(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
     position: int | None = None
+    purpose: str = "knowledge"  # fixed at creation; db validates it (its own message reaches the caller)
 
 
 class CategoryUpdate(BaseModel):
@@ -57,6 +58,7 @@ class ItemUpdate(BaseModel):
     category_id: int | None = None
     language: str | None = None
     tags: list[str] | None = None
+    product: str | None = None  # a product id; "" = shared by every product; None = unchanged (db validates)
 
 
 class RevisionCreate(BaseModel):
@@ -99,7 +101,7 @@ def create_category(body: Category, request: Request,
     payload = body.model_dump()
 
     def run():
-        return {"category_id": dbcall.call(db.create_category, body.name, body.position)}
+        return {"category_id": dbcall.call(db.create_category, body.name, body.position, body.purpose)}
 
     return chat.keyed(request, principal, "/v1/content/categories", payload, run)
 

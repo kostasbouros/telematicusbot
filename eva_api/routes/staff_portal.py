@@ -209,6 +209,12 @@ def takeover_events(conversation_id: Annotated[int, Path(alias="id")], _=Depends
     return JSONResponse({"items": dbcall.call(db.takeover_events, conversation_id)})
 
 
+@_route("get", "/v1/conversations/{id}/continuations", ["conversation_continuations"],
+        "get_conversations_id_continuations", "Chats started from this one by a product switch")
+def conversation_continuations(conversation_id: Annotated[int, Path(alias="id")], _=Depends(VIEWER)):
+    return JSONResponse({"items": dbcall.call(db.conversation_continuations, conversation_id)})
+
+
 @_route("get", "/v1/tickets", ["list_tickets"], "get_tickets", "Staff ticket queue")
 def tickets(limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 100, cursor: str | None = None,
             principal: Principal = Depends(VIEWER)):

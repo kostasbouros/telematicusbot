@@ -613,10 +613,28 @@ GRANT SELECT, INSERT, DELETE ON api_idempotency TO eva_app;
 GRANT UPDATE (status_code, response_json) ON api_idempotency TO eva_app;
 """
 
+PRODUCT_SCOPE = """
+-- Product-scoped chat (MVP), same as SQLite migration 31: product NULL = shared by every product; starter questions
+-- live in categories of purpose 'starters', never in a seed; a moved chat points at the one it came from.
+ALTER TABLE content_items ADD COLUMN product text;
+ALTER TABLE content_categories ADD COLUMN purpose text NOT NULL DEFAULT 'knowledge'
+    CHECK (purpose IN ('knowledge', 'starters'));
+ALTER TABLE conversations ADD COLUMN product text;
+ALTER TABLE conversations ADD COLUMN continued_from bigint REFERENCES conversations (id) ON DELETE SET NULL;
+CREATE INDEX idx_conversations_continued_from ON conversations (continued_from) WHERE continued_from IS NOT NULL;
+ALTER TABLE lessons ADD COLUMN product text;
+CREATE TRIGGER lessons_product_locked BEFORE UPDATE OF product ON lessons
+    FOR EACH ROW WHEN (OLD.status <> 'proposed') EXECUTE FUNCTION eva_refuse('the product is fixed once approved');
+GRANT UPDATE (product) ON content_items TO eva_app;
+GRANT UPDATE (product) ON lessons TO eva_app;
+GRANT SELECT (product, continued_from) ON conversations TO eva_ro;
+"""
+
 PG_MIGRATIONS = [
     (28, "baseline = SQLite migrations 1-28", BASELINE),
     (29, "perf indexes (prompt 9)", PERF_INDEXES),
     (30, "api idempotency records (API prompt 4)", API_IDEMPOTENCY),
+    (31, "product-scoped chat (product MVP)", PRODUCT_SCOPE),
 ]
 NEWER = "database is newer than this code: deploy the newer code or restore"
 

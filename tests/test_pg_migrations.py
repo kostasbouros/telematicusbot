@@ -16,7 +16,8 @@ from tests.support import pg
 # Shipped migrations, frozen: CLAUDE.md "never edit an old migration" applies to PG_MIGRATIONS too.
 SHIPPED = {28: "00d462223500463a9741fdb1846162c0e6a6b95686958164b88ddef4168769a3",  # 5a: el/en seed rows added (owner yes)
            29: "252f50b3b0c4b82a2920dae6d41bacbb3601c3f20ad73570dd3cb284a5e55946",  # prompt 9: perf indexes
-           30: "109a0f7f1217ba404ed1b1778de564ddb6a3f8e910e8abf0b07834c79862d90f"}  # API prompt 4: api_idempotency
+           30: "109a0f7f1217ba404ed1b1778de564ddb6a3f8e910e8abf0b07834c79862d90f",  # API prompt 4: api_idempotency
+           31: "0ccc6711015aaf0cd574d9d91dff4fd344ab2601448a400cbbb08e0967df9dfa"}  # product MVP: product scoping
 
 
 @pytest.mark.no_eva_db
@@ -40,10 +41,10 @@ def test_checksum_ignores_line_endings_only():
 
 @pytest.mark.no_eva_db
 def test_check_refuses_newer_and_edited():
-    good = {28: checksum(PG_MIGRATIONS[0][2]), 29: checksum(PG_MIGRATIONS[1][2]), 30: checksum(PG_MIGRATIONS[2][2])}
+    good = {version: checksum(text) for version, _, text in PG_MIGRATIONS}
     pg_migrations.check(good)
     with pytest.raises(db.OperationalError, match="newer than this code"):
-        pg_migrations.check({**good, 31: "0" * 64})
+        pg_migrations.check({**good, max(good) + 1: "0" * 64})
     with pytest.raises(db.OperationalError, match="migration 28 was edited"):
         pg_migrations.check({28: "0" * 64})
 
@@ -70,14 +71,15 @@ def _rows(server, name):
 def test_migrate_twice_is_a_no_op(empty_db):
     server, name = empty_db
     url = server.conninfo(name, "eva_migrator")
-    assert pg_migrations.run(url) == [28, 29, 30]
+    assert pg_migrations.run(url) == [28, 29, 30, 31]
     first = _rows(server, name)
     assert pg_migrations.run(url) == []
     assert _rows(server, name) == first
     assert [(v, n, c, by) for v, n, c, _, by in first] == [
         (28, "baseline = SQLite migrations 1-28", checksum(PG_MIGRATIONS[0][2]), "eva_migrator"),
         (29, "perf indexes (prompt 9)", checksum(PG_MIGRATIONS[1][2]), "eva_migrator"),
-        (30, "api idempotency records (API prompt 4)", checksum(PG_MIGRATIONS[2][2]), "eva_migrator")]
+        (30, "api idempotency records (API prompt 4)", checksum(PG_MIGRATIONS[2][2]), "eva_migrator"),
+        (31, "product-scoped chat (product MVP)", checksum(PG_MIGRATIONS[3][2]), "eva_migrator")]
 
 
 @pytest.mark.no_eva_db
@@ -87,8 +89,8 @@ def test_parallel_start_applies_each_migration_once(empty_db):
     start_at = time.time() + 3  # all 8 processes are up by then; they then race for the advisory lock
     with multiprocessing.get_context("spawn").Pool(8) as workers:
         results = workers.starmap(pg.migrate_worker, [(url, start_at)] * 8)
-    assert sorted(v for applied in results for v in applied) == [28, 29, 30]
-    assert [r[0] for r in _rows(server, name)] == [28, 29, 30]
+    assert sorted(v for applied in results for v in applied) == [28, 29, 30, 31]
+    assert [r[0] for r in _rows(server, name)] == [28, 29, 30, 31]
 
 
 @pytest.mark.no_eva_db
@@ -107,13 +109,13 @@ def test_app_start_runs_migrations_with_the_migrator_url(empty_db, monkeypatch):
     monkeypatch.setattr(config, "DATABASE_MIGRATOR_URL", server.conninfo(name, "eva_migrator"))
     db.init_db()
     db.init_db()
-    assert db.schema_version() == 30
+    assert db.schema_version() == 31
 
 
 @pytest.mark.no_eva_db
 def test_a_newer_database_is_refused(pg_eva, owner_conn, monkeypatch):
     server, name = pg_eva
-    owner_conn.execute("INSERT INTO schema_migrations (version, name, checksum) VALUES (31, 'from the future', %s)",
+    owner_conn.execute("INSERT INTO schema_migrations (version, name, checksum) VALUES (32, 'from the future', %s)",
                        ("a" * 64,))
     owner_conn.commit()
     with pytest.raises(db.OperationalError, match="newer than this code"):
@@ -139,11 +141,11 @@ def test_an_edited_migration_is_refused(pg_eva, owner_conn):
 def test_a_failed_migration_leaves_the_previous_version(pg_eva):
     server, name = pg_eva
     import psycopg
-    broken = PG_MIGRATIONS + [(31, "broken", "CREATE TABLE eva.half_done (id int); SELECT 1/0;")]
+    broken = PG_MIGRATIONS + [(32, "broken", "CREATE TABLE eva.half_done (id int); SELECT 1/0;")]
     with pytest.raises(psycopg.errors.DivisionByZero):
         pg_migrations.run(server.conninfo(name, "eva_migrator"), broken)
     with server.admin(name) as conn:
-        assert conn.execute("SELECT MAX(version) FROM eva.schema_migrations").fetchone()[0] == 30
+        assert conn.execute("SELECT MAX(version) FROM eva.schema_migrations").fetchone()[0] == 31
         assert conn.execute("SELECT to_regclass('eva.half_done')").fetchone()[0] is None
 
 
@@ -174,7 +176,7 @@ def test_ops_migrate(empty_db, monkeypatch, capsys):
     assert ops.main(["migrate"]) == 0
     assert ops.main(["migrate"]) == 0
     out = capsys.readouterr().out
-    assert out == "schema version 30 (was 0)\nschema version 30: nothing to do\n"
+    assert out == "schema version 31 (was 0)\nschema version 31: nothing to do\n"
     assert "eva_migrator" not in out and "postgresql" not in out
 
 
@@ -192,7 +194,7 @@ def test_ops_migrate_on_sqlite(capsys, monkeypatch):
     monkeypatch.setattr(config, "DATABASE_URL", "")  # SQLite in a postgres run too (fresh_db pins DB_PATH to tmp)
     db.init_db()
     assert ops.main(["migrate"]) == 0
-    assert capsys.readouterr().out == "schema version 30: nothing to do\n"
+    assert capsys.readouterr().out == "schema version 31: nothing to do\n"
 
 
 @pytest.mark.no_eva_db
@@ -203,9 +205,29 @@ def test_perf_indexes_exist_and_a_database_at_28_upgrades(empty_db):
     assert pg_migrations.run(url, PG_MIGRATIONS[:1]) == [28]
     with server.admin(name) as conn:
         conn.execute("INSERT INTO eva.conversations (title) VALUES ('x')")
-    assert pg_migrations.run(url) == [29, 30]
+    assert pg_migrations.run(url) == [29, 30, 31]
     with server.admin(name) as conn:
         names = {r[0] for r in conn.execute("SELECT indexname FROM pg_indexes WHERE schemaname = 'eva'")}
         assert conn.execute("SELECT count(*) FROM eva.conversations").fetchone()[0] == 1
     assert {"idx_usage_message", "idx_messages_created", "idx_messages_unreviewed_flags",
             "idx_conversations_open_handoff", "idx_conversations_created"} <= names
+
+
+@pytest.mark.no_eva_db
+def test_a_database_at_30_upgrades_to_product_scoping_with_its_data_shared(empty_db):
+    """Migration 31 (product MVP) on a database that already holds data: everything existing is shared (product NULL),
+    every category stays knowledge, and the app role may tag items and lessons."""
+    server, name = empty_db
+    url = server.conninfo(name, "eva_migrator")
+    assert pg_migrations.run(url, PG_MIGRATIONS[:3]) == [28, 29, 30]
+    with server.admin(name) as conn:
+        conn.execute("INSERT INTO eva.conversations (title) VALUES ('old')")
+        conn.execute("INSERT INTO eva.content_categories (name, position) VALUES ('Old', 1)")
+    assert pg_migrations.run(url) == [31]
+    with server.admin(name) as conn:
+        assert conn.execute("SELECT product, continued_from FROM eva.conversations").fetchone() == (None, None)
+        assert conn.execute("SELECT purpose FROM eva.content_categories").fetchone()[0] == "knowledge"
+        grants = {r[0] for r in conn.execute(
+            "SELECT table_name || '.' || column_name FROM information_schema.column_privileges "
+            "WHERE grantee = 'eva_app' AND privilege_type = 'UPDATE' AND column_name = 'product'")}
+    assert grants == {"content_items.product", "lessons.product"}

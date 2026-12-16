@@ -15,7 +15,8 @@ def ui_text(lang):
 
 
 def settings_overrides():
-    """What this process may apply: raw secret settings are returned only to an allowlisted settings admin."""
+    """What this process may apply: raw secrets go only to an allowlisted settings admin, except RUNTIME_SECRETS (provider
+    keys, SMTP password), which every caller gets because this process uses them."""
     return codec.field(settings_override_details(), "overrides", dict)
 
 

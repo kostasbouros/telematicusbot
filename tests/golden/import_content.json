@@ -8,7 +8,8 @@
     "created_at": "<now:ts>",
     "id": 1,
     "name": "Ώρες λειτουργίας",
-    "position": 1
+    "position": 1,
+    "purpose": "knowledge"
    },
    {
     "active": 1,
@@ -16,7 +17,8 @@
     "created_at": "<now:ts>",
     "id": 2,
     "name": "Prices",
-    "position": 2
+    "position": 2,
+    "purpose": "knowledge"
    },
    {
     "active": 1,
@@ -24,7 +26,8 @@
     "created_at": "<now:ts>",
     "id": 3,
     "name": "FAQ ✓",
-    "position": 3
+    "position": 3,
+    "purpose": "knowledge"
    },
    {
     "active": 0,
@@ -32,7 +35,8 @@
     "created_at": "<now:ts>",
     "id": 4,
     "name": "Archive me",
-    "position": 9
+    "position": 9,
+    "purpose": "knowledge"
    }
   ],
   "duplicate": null,

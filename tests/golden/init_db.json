@@ -11,6 +11,7 @@
    {
     "client_ip": null,
     "content_revision_ids": "[]",
+    "continued_from": null,
     "created_at": "<now:ts>",
     "deleted_at": null,
     "device_hash": null,
@@ -22,6 +23,7 @@
     "language": "el",
     "lesson_ids": "[]",
     "outcome": "abandoned",
+    "product": null,
     "publication_id": null,
     "resume_hash": null,
     "seed_renderer_version": 1,
@@ -32,6 +34,7 @@
    {
     "client_ip": null,
     "content_revision_ids": "[]",
+    "continued_from": null,
     "created_at": "<now:ts>",
     "deleted_at": null,
     "device_hash": "device-hash-1",
@@ -43,6 +46,7 @@
     "language": "de",
     "lesson_ids": "[]",
     "outcome": null,
+    "product": null,
     "publication_id": null,
     "resume_hash": null,
     "seed_renderer_version": 1,
@@ -53,6 +57,7 @@
    {
     "client_ip": "203.0.113.7",
     "content_revision_ids": "[]",
+    "continued_from": null,
     "created_at": "<now:ts>",
     "deleted_at": null,
     "device_hash": null,
@@ -64,6 +69,7 @@
     "language": "el",
     "lesson_ids": "[]",
     "outcome": null,
+    "product": null,
     "publication_id": null,
     "resume_hash": null,
     "seed_renderer_version": 1,

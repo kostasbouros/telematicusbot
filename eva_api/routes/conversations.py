@@ -4,7 +4,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Path, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 import db
 from eva_api import chat, dbcall
@@ -36,6 +36,8 @@ class NewConversation(BaseModel):
     seed_renderer_version: int = 1
     knowledge_tokens: int | None = None
     resume_hash: str | None = None
+    product: str | None = Field(None, pattern=r"^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$")  # a product id or db.PRODUCT_UNSURE; None = scoping off
+    continued_from: int | None = None  # the chat this one was moved from (product switch)
 
 
 class ConversationPatch(BaseModel):

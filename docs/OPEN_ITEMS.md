@@ -301,7 +301,7 @@ Every number below is a placeholder. The report calls budget layers and loop gua
 Built 2026-12-07 (migration 26, pages/translations.py). Decided 2026-12-07: a new language also sets Eva's reply
 language; translation admins may approve their own lines; the Greek from i18n.py was seeded as approved; English
 is edited in the UI with the same review. Pre-translation now uses Google Cloud Translation v2 over stdlib
-`urllib`; `GOOGLE_TRANSLATE_API_KEY` is environment-only.
+`urllib`; `GOOGLE_TRANSLATE_API_KEY` is set in `.env.app` or Admin > Settings (2026-12-15).
 
 | Item | Placeholder in code | Who confirms |
 |---|---|---|

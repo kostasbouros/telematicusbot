@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta
 from html import escape
 from pathlib import Path
 
@@ -345,7 +346,15 @@ def test_end_chat_with_a_ticket_open_is_escalated_without_the_question(monkeypat
 
 def _fill(at, **values):
     for key, value in values.items():
-        (at.text_area if key == "message" else at.text_input)(key=f"form_{key}").set_value(value)
+        if key == "time":  # the date-and-time picker
+            at.get("datetime_input")[0].set_value(value)
+        else:
+            (at.text_area if key == "message" else at.text_input)(key=f"form_{key}").set_value(value)
+
+
+def _when(days=2, hour=17, minute=30):
+    """A convenient moment in the future, as the picker returns it (naive local time)."""
+    return (datetime.now() + timedelta(days=days)).replace(hour=hour, minute=minute, second=0, microsecond=0)
 
 
 def _submit(at):
@@ -358,13 +367,15 @@ def test_support_form_opens_one_ticket_with_the_typed_contact_details(monkeypatc
     at.query_params["lang"] = "en"
     at.run(timeout=30)
     assert at.expander[0].label == TEXT["en"]["form_title"]
-    _fill(at, name="Maria K", phone="+30 691 234 5678", plate="IKX-1234", time="after 5pm",
+    when = _when()
+    _fill(at, name="Maria K", phone="+30 691 234 5678", email="maria.k@example.com", plate="IKX-1234", time=when,
           message="Tracker stopped. Call me on 6912345678")
     _submit(at)
     assert not at.exception and client.calls == []
     ticket = db.list_tickets()[0]
-    assert (ticket["contact_name"], ticket["contact_phone"], ticket["plate"], ticket["preferred_contact_time"]) == \
-        ("Maria K", "+30 691 234 5678", "IKX-1234", "after 5pm")
+    assert (ticket["contact_name"], ticket["contact_phone"], ticket["plate"], ticket["contact_email"],
+            ticket["preferred_contact_time"]) == \
+        ("Maria K", "+30 691 234 5678", "IKX-1234", "maria.k@example.com", when.strftime("%Y-%m-%d %H:%M"))
     assert "6912345678" not in ticket["summary"] + ticket["payload"] and "[PHONE]" in ticket["summary"]
     assert db.get_conversation(at.session_state.conversation_id)["handoff_reason"] == "customer_form"
     assert "REQ-1" in at.info[0].value and len(at.expander) == 0  # the banner replaces the form
@@ -378,6 +389,36 @@ def test_support_form_rejects_a_bad_phone_and_creates_nothing():
     _fill(at, phone="call me", message="hello")
     _submit(at)
     assert [e.value for e in at.error] == [TEXT["en"]["form_phone_invalid"]] and db.list_tickets() == []
+
+
+def test_support_form_email_and_time_are_optional(monkeypatch):
+    _fake(monkeypatch)
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    _fill(at, phone="6912345678")
+    _submit(at)
+    ticket = db.list_tickets()[0]
+    assert not at.exception and not ticket["contact_email"] and not ticket["preferred_contact_time"]
+
+
+@pytest.mark.parametrize("bad", ["maria", "maria@", "maria@example", "a b@example.com", "x" * 130 + "@example.com"])
+def test_support_form_rejects_a_bad_email_and_creates_nothing(bad):
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    _fill(at, phone="6912345678", email=bad)
+    _submit(at)
+    assert [e.value for e in at.error] == [TEXT["en"]["form_email_invalid"]] and db.list_tickets() == []
+
+
+def test_the_form_asks_for_a_date_and_time_in_both_languages():
+    assert TEXT["en"]["form_email"].startswith("Email") and TEXT["el"]["form_email"].startswith("Email")
+    assert "date" in TEXT["en"]["form_time"].lower() and "Ημερομηνία" in TEXT["el"]["form_time"]
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = "en"
+    at.run(timeout=30)
+    assert len(at.get("datetime_input")) == 1 and at.get("datetime_input")[0].value is None  # empty until chosen
 
 
 def test_feedback_form_saves_the_rating_on_submit(monkeypatch):

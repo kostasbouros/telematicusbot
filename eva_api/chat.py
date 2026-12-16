@@ -18,7 +18,8 @@ _PROOF = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 _KEY = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
 # D12: withheld from the chat scope, present with null so store keeps db's key set.
 HIDDEN_CONVERSATION = ("client_ip", "user_agent", "resume_hash", "device_hash", "verified_customer_id")
-CHAT_TICKET = ("id", "ref", "kind", "created_at", "plate", "contact_phone", "contact_name", "preferred_contact_time")
+CHAT_TICKET = ("id", "ref", "kind", "created_at", "plate", "contact_phone", "contact_name", "contact_email",
+               "preferred_contact_time")
 
 
 def proofs(request: Request):

@@ -209,7 +209,7 @@ SETTINGS = {s.name: s for s in [
     # --- Notifications (handoff email: handoff_mail.py)
     _s("HANDOFF_NOTIFY_EMAILS", "Notifications", "list", "",
        "Staff addresses emailed when a customer asks for a person (a callback request or a handoff), separated by "
-       "commas. Never shown to customers. Empty = no email. The email holds the customer's name, phone and plate.",
+       "commas. Never shown to customers. Empty = no email. The email holds the customer's name, phone, email and plate.",
        warn="The email carries personal data: send it only to company mailboxes."),
     _s("SMTP_HOST", "Notifications", "text", "", "Mail server for the handoff email, e.g. smtp.office365.com. "
        "Empty = no email."),
@@ -224,10 +224,11 @@ SETTINGS = {s.name: s for s in [
     # --- Notifications (ticket mirror to Zoho Desk through the evabotticketing MCP server: handoff_mcp.py)
     _s("HANDOFF_MCP_URL", "Notifications", "secret", "",
        "Address of the evabotticketing MCP server (Zoho MCP, ends in /message). It contains the access key, so it is "
-       "kept secret. Every new handoff ticket is also created in Zoho Desk. Empty = off. "
+       "kept secret. Every new handoff ticket is also created in Zoho Desk, with the customer's name, phone, "
+       "email, plate and the whole chat. Empty = off. "
        "Set it here or in .env: a value saved here wins, and clearing it here goes back to .env. Stored in plain "
        "text in the database: anyone with database or backup access can read it.",
-       warn="Each new ticket sends the customer's name, phone, plate and the request summary to Zoho Desk."),
+       warn="Each new ticket sends the customer's name, phone, email, plate, the request summary and the whole chat with Eva to Zoho Desk."),
     _s("HANDOFF_MCP_ORG_ID", "Notifications", "text", "", "Zoho Desk organisation ID (digits). Empty = not sent."),
     _s("HANDOFF_MCP_DEPARTMENT_ID", "Notifications", "text", "", "Zoho Desk department ID (digits) that receives the tickets. Required."),
     _s("HANDOFF_MCP_CONTACT_ID", "Notifications", "text", "",

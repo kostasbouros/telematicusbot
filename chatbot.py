@@ -856,6 +856,7 @@ class ChatBot:
         if self.ss.handoff_ticket and (urgency != "urgent" or getattr(self.ss, "handoff_urgency", None) == "urgent"):
             return self.ss.handoff_ticket
         history = self.ss.messages[2:]  # stored history: customer text is already redacted
+        extra_words = list(words or [])
         words = [_text_of(m["content"], user=True) for m in history if _is_plain_user(m) and _text_of(m["content"], user=True)] + (words or [])
         blocks = [(m["role"], b) for m in history if isinstance(m["content"], list) for b in m["content"]]
         category = category or (handoff_category(words[-1]) if words else None)
@@ -874,10 +875,31 @@ class ChatBot:
                   "payload": json.dumps(payload, ensure_ascii=False)}
         ticket = escalation.create_handoff(cid, "escalation", fields,
                                            self._session_contact() | {k: v for k, v in (contact or {}).items() if v},
-                                           product=getattr(self.ss, "product", None))
+                                           product=getattr(self.ss, "product", None),
+                                           transcript=self._transcript(extra_words))
         db.set_handoff_reason(cid, trigger)
         self.ss.handoff_ticket, self.ss.handoff_urgency = ticket, urgency
         return ticket
+
+    def _transcript(self, extra_words=()):
+        """The whole discussion for staff, oldest first: [(who, text)] of customer and reply text only. No seed turn,
+        thinking, tool traffic or [sources] marker; customer text is stored redacted and replies are not unmasked, so
+        no real phone or plate beyond the form fields leaves. extra_words: stored text not in ss.messages (O3)."""
+        from guardrails import redact_pii
+        rows = []
+        for m in self.ss.messages[2:]:
+            if _is_plain_user(m):
+                who, text = "Customer", _text_of(m["content"], user=True)
+            elif m["role"] == "assistant":  # this turn's reply may still hold SDK blocks, not stored dicts
+                content = m["content"] if isinstance(m["content"], str) else [
+                    {"type": getattr(b, "type", None), "text": getattr(b, "text", "")} if not isinstance(b, dict) else b
+                    for b in m["content"]]
+                who, text = "Eva", strip_markers(filter_competitors(_text_of(content)))
+            else:
+                continue
+            if text := redact_pii(text).strip():
+                rows.append((who, text))
+        return rows + [("Customer", redact_pii(w)) for w in extra_words if w]
 
     def _session_contact(self):
         """The latest real phone, plate and name the customer typed in this session (identity from session state)."""
@@ -1101,7 +1123,8 @@ class ChatBot:
         try:  # O1: re-checked under the conversation lock, so two parallel turns cannot both pass the cap above
             ticket = escalation.create_handoff(cid, kind, params, contact, idempotency_key=key,
                                                max_tickets=config.MAX_TICKETS_PER_CONVERSATION,
-                                               product=getattr(self.ss, "product", None))
+                                               product=getattr(self.ss, "product", None),
+                                               transcript=self._transcript())
         except ValueError as exc:
             if str(exc) != db.TICKETS_FULL:
                 raise

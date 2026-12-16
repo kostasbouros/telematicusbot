@@ -32,8 +32,10 @@ _PRIORITY = {"urgent": "High", "high": "High", "medium": "Medium", "low": "Low"}
 _SECTIONS = (("Details", (("kind", "Kind"), ("urgency", "Urgency"), ("request_type", "Request type"),
                           ("reason", "Reason"), ("product", "Product"))),
              ("Summary", (("summary", None),)),
-             ("Customer", (("contact_name", "Name"), ("contact_phone", "Phone"), ("plate", "Plate"),
+             ("Customer", (("contact_name", "Name"), ("contact_phone", "Phone"), ("contact_email", "Email"),
+                           ("plate", "Plate"),
                            ("preferred_contact_time", "Preferred time"), ("language", "Language"))))
+MAX_DESCRIPTION = 30000  # Desk accepts 32000 characters in a description; leave room for the rest of the ticket
 _FOOTER = "Created by the Eva chat bot. Open the staff Inbox to see the conversation."
 
 
@@ -50,6 +52,22 @@ def _section(title, rows):
     return f"<p><b>{title}</b><br>" + "<br>".join(rows) + "</p>" if rows else ""
 
 
+def _conversation(rows, budget):
+    """The Conversation section: the newest messages that fit in `budget` characters, oldest first. A chat too long
+    for a Desk description loses its oldest messages, and the section says how many."""
+    lines = [f"<b>{html.escape(who)}:</b> {_html(text)}" for who, text in rows if _html(text)]
+    kept, size = [], 0
+    for line in reversed(lines):
+        if size + len(line) + 4 > budget:
+            break
+        kept.append(line)
+        size += len(line) + 4
+    kept.reverse()
+    if len(kept) < len(lines):
+        kept.insert(0, f"<i>({len(lines) - len(kept)} earlier messages left out: too long for a ticket)</i>")
+    return _section("Conversation", kept)
+
+
 def _description(request_number, conversation_id, details):
     first = [f"<b>Request:</b> {_html(request_number or '-')}", f"<b>Conversation:</b> #{int(conversation_id)}"]
     parts = []
@@ -57,7 +75,8 @@ def _description(request_number, conversation_id, details):
         rows = [(f"<b>{label}:</b> " if label else "") + _html(details[key])
                 for key, label in fields if details.get(key) and _html(details[key])]
         parts.append(_section(title, (first if title == "Details" else []) + rows))
-    return "".join(parts) + f"<p>{_FOOTER}</p>"
+    head, foot = "".join(parts), f"<p>{_FOOTER}</p>"
+    return head + _conversation(details.get("transcript") or [], MAX_DESCRIPTION - len(head) - len(foot)) + foot
 
 
 def compose(request_number, conversation_id, details):

@@ -110,6 +110,59 @@ def test_description_escapes_customer_text():
     assert "&lt;script&gt;" in text and "&amp;" in text
 
 
+def _chat(ss):
+    ss.messages = [{"role": "user", "content": "seed"}, {"role": "assistant", "content": "Understood"},
+                   {"role": "user", "content": "My tracker stopped. Call me on [PHONE_1]"},
+                   {"role": "assistant", "content": [{"type": "thinking", "thinking": "hidden"},
+                                                     {"type": "text", "text": "Sorry to hear that. [sources: r12]"},
+                                                     {"type": "tool_use", "id": "t1", "name": "lookup", "input": {}}]},
+                   {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "internal"}]},
+                   {"role": "assistant", "content": "Let me get a colleague."},
+                   {"role": "user", "content": "yes please"}]
+
+
+def test_whole_conversation_is_attached_in_order(mcp_on):
+    """Decided 2026-12-16: the Desk ticket carries the customer's whole discussion with the bot, oldest first: customer
+    and Eva text only (no seed turn, thinking, tool traffic or [sources] marker), still redacted as stored."""
+    ss, bot = _bot()
+    _chat(ss)
+    bot.request_human("customer_button")
+    text = mcp_on[0][1]["body"]["description"]
+    assert "<p><b>Conversation</b>" in text
+    lines = text.split("Conversation</b><br>")[1].split("</p>")[0].split("<br>")
+    assert lines == ["<b>Customer:</b> My tracker stopped. Call me on [PHONE_1]",
+                     "<b>Eva:</b> Sorry to hear that.", "<b>Eva:</b> Let me get a colleague.",
+                     "<b>Customer:</b> yes please"]
+    conversation = text.split("Conversation</b><br>")[1]
+    for hidden in ("seed", "Understood", "hidden", "internal", "sources", "6912345678"):
+        assert hidden not in conversation  # the real phone is in the Customer section only, never in the chat text
+
+
+def test_model_escalation_attaches_the_conversation_too(mcp_on):
+    ss, bot = _bot()
+    _chat(ss)
+    bot.handle_tool_use("escalate_to_human", {"reason": "theft", "summary": "Vehicle stolen", "urgency": "high",
+                                              "contact_phone": "[PHONE_1]"})
+    assert "<b>Customer:</b> yes please" in mcp_on[0][1]["body"]["description"]
+
+
+def test_conversation_text_is_escaped_and_a_huge_chat_keeps_the_newest_part():
+    big = [("Customer", f"message {n} " + "x" * 400) for n in range(200)] + [("Customer", "<b>last</b>")]
+    text = handoff_mcp.compose("REQ-1", 1, {"transcript": big})["body"]["description"]
+    assert "&lt;b&gt;last&lt;/b&gt;" in text and "<b>last</b>" not in text
+    assert len(text) <= handoff_mcp.MAX_DESCRIPTION and "message 0 " not in text
+    assert "earlier messages left out" in text
+
+
+def test_a_chat_with_no_messages_has_no_conversation_section():
+    assert "Conversation</b>" not in handoff_mcp.compose("REQ-1", 1, {"kind": "escalation"})["body"]["description"]
+
+
+def test_the_customers_email_is_in_the_customer_section():
+    text = handoff_mcp.compose("REQ-1", 1, {"contact_email": "maria.k@example.com"})["body"]["description"]
+    assert "<b>Email:</b> maria.k@example.com" in text
+
+
 def test_description_skips_empty_sections():
     text = handoff_mcp.compose("REQ-1", 1, {"kind": "escalation"})["body"]["description"]
     assert "Customer</b>" not in text and "Summary</b>" not in text

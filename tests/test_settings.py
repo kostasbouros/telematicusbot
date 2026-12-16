@@ -42,6 +42,15 @@ def test_validation_messages_name_the_rule_and_the_typed_value():
     assert aps.validate("GEMINI_LONG_ABOVE", "") == ("", None)  # optional: empty = not used
 
 
+def test_gmail_app_password_is_accepted_with_its_display_spaces():
+    # Gmail shows a 16-character app password in four groups; the spaces are not part of it
+    assert aps.validate("SMTP_PASSWORD", "abcd efgh ijkl mnop") == ("abcdefghijklmnop", None)
+    assert aps.validate("SMTP_PASSWORD", "abcdefghijklmnop") == ("abcdefghijklmnop", None)
+    assert aps.validate("SMTP_PASSWORD", "   ")[1].startswith("Paste the key")
+    assert "whole key" in aps.validate("SMTP_PASSWORD", "abc def")[1]  # still too short after the spaces go
+    assert "whole key" in aps.validate("GOOGLE_TRANSLATE_API_KEY", "abcd efgh ijkl mnop")[1]  # other keys keep the rule
+
+
 def test_cross_checks_explain_the_conflict():
     base = aps.effective()
     assert aps.cross_check(base) == []

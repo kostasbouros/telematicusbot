@@ -89,6 +89,12 @@
   DB; app_settings.RUNTIME_SECRETS reach the chat token raw (other secrets never). Never read, print, log or commit
   secrets; history and UI show only app_settings.display.
 - Product scoping (decided 2026-12-14/15; docs/api/DESIGN.md 15): config.PRODUCTS (empty = off) lists the products; a chat freezes db.product_snapshot / product_lessons at start (renderer unchanged), conversations.product and continued_from are staff data, starter questions are items of categories with purpose 'starters' (never in a seed). A product is never switched silently: keyword guess (products.match) and the model's suggest_product_switch (tools.active(), only while PRODUCTS is set) both end in a customer button, and a switch is a NEW linked chat.
+- Staff sessions (2026-12-17, STAFF_AUTH=password only): a browser refresh must not sign staff out. staff._remember puts a
+  random token in the eva_staff_session cookie (set by a zero-height script, SameSite=Strict, Secure on https) and stores
+  only its SHA-256 + email in staff_sessions (migration 36, db.create/resume/end_staff_session, routes under
+  /v1/staff-login-sessions; resume is unattributed because nobody is signed in yet). staff._password_gate resumes from the
+  cookie (st.context.cookies is read at connect time only, so the active hash is kept in session_state), idle = STAFF_IDLE_MINUTES
+  server-side plus a 30-day cap, Sign out deletes the row and the cookie. OIDC keeps Streamlit's own cookie.
 - Staff tables (2026-12-17): every staff table is staff_grid.grid(grid_id, rows) (streamlit-aggrid, Community only), never
   st.dataframe. Each person's column widths, order, hidden columns and sort per grid_id are saved (db.grid_layouts via
   store.grid_layout / save_grid_layout / reset_grid_layout; identity from the session; ids and numbers only, no cell text;

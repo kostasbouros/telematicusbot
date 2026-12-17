@@ -149,6 +149,10 @@ transaction per call and fixed row shapes do not need it.
 | 108 | `GET /v1/eval-results/{key}` | admin:read | viewer | `get_eval_result` | 200 |  | Returns null when the cache key is absent. |
 | 109 | `GET /v1/erasures` | admin:write | editor | `list_erasures` | 200 |  | Capped at 200; contains erasure metadata only. |
 | 110 | `POST /v1/retention/purges` | admin:write | editor | `purge_older_than` | 200 | required | Days cannot be shorter than configured retention. Access log records action, actor hash, status and count; response contains only the count. |
+| 111 | `GET /v1/reply-templates` | admin:write | editor | `reply_templates` | 200 |  | Query `topic`, `language`: the topic's own active templates first, then the general ones (Inbox reply suggestions, 2026-12-17). |
+| 112 | `POST /v1/reply-templates` | admin:write | editor | `add_reply_template` | 201 | required | Body `topic`, `language`, `title`, `text`; the text is redacted. A change is a new template. 422 with the db message on a bad value. |
+| 113 | `POST /v1/reply-templates/{id}/archive` | admin:write | editor | `archive_reply_template` | 204 |  | 404 when it does not exist or is archived already. Templates are never deleted. |
+| 114 | `GET /v1/reply-suggestions` | admin:write | editor | `past_staff_replies` | 200 |  | Query `topic`, `language`, optional `exclude_conversation`, `limit` (1-20, default 8): how colleagues replied, merged with a use count, no author. |
 
 **INTERNAL (no route), with the reason:**
 

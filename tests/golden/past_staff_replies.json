@@ -1,0 +1,33 @@
+{
+ "function": "past_staff_replies",
+ "result": {
+  "el": [
+   {
+    "text": "We are checking your tracker.",
+    "uses": 2
+   },
+   {
+    "text": "Is it plugged in?",
+    "uses": 1
+   }
+  ],
+  "en": [],
+  "excluding": [
+   {
+    "text": "We are checking your tracker.",
+    "uses": 2
+   },
+   {
+    "text": "Is it plugged in?",
+    "uses": 1
+   }
+  ],
+  "limited": [
+   {
+    "text": "We are checking your tracker.",
+    "uses": 2
+   }
+  ],
+  "other": []
+ }
+}

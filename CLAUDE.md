@@ -78,6 +78,11 @@
 - Live takeover (C02/A05, pages/inbox.py): a staff reply is an assistant row with messages.staff_actor (db.staff_reply,
   holder only); who holds a chat is derived from append-only takeover_events (db.takeover_holder, idle = released).
   While held the AI makes no call (ChatBot.save_held_turn). Never show staff_actor to the customer or a model.
+- Reply suggestions (2026-12-17, pages/inbox.py): while an editor holds a chat the Inbox offers reply_templates (migration 34,
+  archive-only, redacted on save, first-run defaults in reply_defaults.py) for the chat's request_type and language, and
+  db.past_staff_replies (how colleagues replied: merged texts, use count, never the author, never this or a deleted
+  chat). A Use button only fills the reply box (its callback makes no data call: callbacks run before require_staff binds
+  the person; for a data call from a callback use staff.run_signed_in). No model is involved and nothing is sent unasked.
 - Secrets in .env / .streamlit/secrets.toml, or set by an admin on Admin > Settings (db.settings_values, current value
   only; decided 2026-12-06). `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_TRANSLATE_API_KEY` and `SMTP_PASSWORD` are
   portal-managed again (decided 2026-12-15, reverses D10): .env or Admin > Settings, the portal wins, plain text in the

@@ -1,0 +1,31 @@
+{
+ "function": "add_reply_template",
+ "result": {
+  "bad_language": {
+   "message": "The language must be a code such as el or en, or both.",
+   "raises": "ValueError"
+  },
+  "bad_text": {
+   "message": "The template text must be 1 to 2000 characters.",
+   "raises": "ValueError"
+  },
+  "bad_title": {
+   "message": "Give the template a title of 1 to 80 characters.",
+   "raises": "ValueError"
+  },
+  "bad_topic": {
+   "message": "Pick a topic from the list.",
+   "raises": "ValueError"
+  },
+  "id": 1,
+  "stored": [
+   {
+    "body": "We will resend it: [PHONE]",
+    "id": 1,
+    "language": "en",
+    "title": "Invoice",
+    "topic": "billing"
+   }
+  ]
+ }
+}

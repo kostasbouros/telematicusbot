@@ -3508,6 +3508,227 @@ paths:
           "$ref": "#/components/responses/P500"
         "413":
           "$ref": "#/components/responses/P413"
+  "/v1/reply-templates":
+    get:
+      operationId: "get_reply_templates"
+      tags:
+        - "staff-portal"
+      summary: "reply_templates"
+      description: "Active reply templates for a topic and language, the topic's own first then the general ones (Inbox suggestions). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "reply_templates"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "topic"
+          in: "query"
+          required: true
+          description: "A request type or general"
+          schema:
+            type: "string"
+            maxLength: 40
+        - name: "language"
+          in: "query"
+          required: true
+          description: "The chat's language code"
+          schema:
+            type: "string"
+            maxLength: 16
+      responses:
+        "200":
+          description: "Result: {items: [{id, topic, language, title, body}]}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    post:
+      operationId: "post_reply_templates"
+      tags:
+        - "staff-portal"
+      summary: "add_reply_template"
+      description: "Add a reply template (never an edit; the text is redacted). 422 carries the db message. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "add_reply_template"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - "$ref": "#/components/parameters/IdempotencyKey"
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                topic:
+                  type: "string"
+                language:
+                  type: "string"
+                title:
+                  type: "string"
+                text:
+                  type: "string"
+              required:
+                - "topic"
+                - "language"
+                - "title"
+                - "text"
+      responses:
+        "201":
+          description: "Result: {id}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{id}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/reply-templates/{id}/archive":
+    post:
+      operationId: "post_reply_templates_id_archive"
+      tags:
+        - "staff-portal"
+      summary: "archive_reply_template"
+      description: "Archive a reply template (templates are never deleted). 404 when it does not exist or is archived already. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "archive_reply_template"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/reply-suggestions":
+    get:
+      operationId: "get_reply_suggestions"
+      tags:
+        - "staff-portal"
+      summary: "past_staff_replies"
+      description: "How colleagues replied to earlier chats on this topic and language, merged with a use count, no author. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "past_staff_replies"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "topic"
+          in: "query"
+          required: true
+          description: "A request type or general"
+          schema:
+            type: "string"
+            maxLength: 40
+        - name: "language"
+          in: "query"
+          required: true
+          description: "The chat's language code"
+          schema:
+            type: "string"
+            maxLength: 16
+        - name: "exclude_conversation"
+          in: "query"
+          required: false
+          description: "The chat being answered (left out)"
+          schema:
+            type: "integer"
+            minimum: 1
+        - name: "limit"
+          in: "query"
+          required: false
+          schema:
+            type: "integer"
+            minimum: 1
+            maximum: 20
+            default: 8
+      responses:
+        "200":
+          description: "Result: {items: [{text, uses}]}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{items}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
   "/v1/conversations/{id}/handbacks":
     post:
       operationId: "post_conversations_id_handbacks"

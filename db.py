@@ -722,6 +722,31 @@ MIGRATIONS = [
     PRAGMA user_version = 33;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- Inbox reply suggestions: a library of reply templates per topic. Staff words only (never sent by themselves);
+    -- archived, never deleted or edited (a change is a new template).
+    CREATE TABLE IF NOT EXISTS reply_templates (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        topic TEXT NOT NULL,
+        language TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now')),
+        archived_at TEXT,
+        archived_by TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_reply_templates_topic ON reply_templates(topic, language) WHERE archived_at IS NULL;
+    CREATE TRIGGER IF NOT EXISTS reply_templates_no_delete BEFORE DELETE ON reply_templates
+        BEGIN SELECT RAISE(ABORT, 'reply templates are archived, never deleted'); END;
+    CREATE TRIGGER IF NOT EXISTS reply_templates_fixed BEFORE UPDATE ON reply_templates
+        WHEN OLD.archived_at IS NOT NULL OR NEW.topic IS NOT OLD.topic OR NEW.language IS NOT OLD.language
+            OR NEW.title IS NOT OLD.title OR NEW.body IS NOT OLD.body OR NEW.created_by IS NOT OLD.created_by
+        BEGIN SELECT RAISE(ABORT, 'a reply template is not edited: archive it and add a new one'); END;
+    PRAGMA user_version = 34;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
@@ -2080,6 +2105,88 @@ def staff_reply(conversation_id, actor, text):
             (conversation_id, json.dumps([{"type": "text", "text": text}]), actor))
         _event(conn, conversation_id, actor, "reply")
     return message_id
+
+
+# --- Inbox reply suggestions (2026-12-17) -----------------------------------------------------------------------------
+
+REPLY_TOPICS = ("general", *config.REQUEST_TYPES)
+TEMPLATE_TITLE_MAX = 80
+PAST_REPLY_SCAN = 500  # the newest staff replies read to build "how colleagues replied"
+
+
+def reply_templates(topic, language):
+    """Active templates for a chat's topic and language, the topic's own first and the general ones after.
+    [{"id", "topic", "language", "title", "body"}]."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT id, topic, language, title, body FROM reply_templates WHERE archived_at IS NULL "
+            "AND topic IN (?, 'general') AND language IN (?, 'both') "
+            "ORDER BY CASE WHEN topic = ? THEN 0 ELSE 1 END, id", (topic, language, topic)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def add_reply_template(actor, topic, language, title, body):
+    """A new template (never an edit). The text is redacted like any staff reply. Raises ValueError with a message the
+    page shows. Returns the new id."""
+    title, body = (title or "").strip(), (body or "").strip()
+    if topic not in REPLY_TOPICS:
+        raise ValueError("Pick a topic from the list.")
+    if language != "both" and not re.fullmatch(r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})?", language or ""):
+        raise ValueError("The language must be a code such as el or en, or both.")
+    if not title or len(title) > TEMPLATE_TITLE_MAX:
+        raise ValueError(f"Give the template a title of 1 to {TEMPLATE_TITLE_MAX} characters.")
+    if not body or len(body) > config.MAX_INPUT_CHARS:
+        raise ValueError(f"The template text must be 1 to {config.MAX_INPUT_CHARS} characters.")
+    with connect(write=True) as conn:
+        return conn.insert_returning_id(
+            "INSERT INTO reply_templates (topic, language, title, body, created_by) VALUES (?, ?, ?, ?, ?)",
+            (topic, language, title, guardrails.redact_pii(body), actor.lower()))
+
+
+def archive_reply_template(template_id, actor):
+    """True when this call archived it; False when it does not exist or was archived already."""
+    with connect(write=True) as conn:
+        row = conn.execute("SELECT archived_at FROM reply_templates WHERE id = ?", (template_id,)).fetchone()
+        if row is None or row["archived_at"] is not None:
+            return False
+        conn.execute("UPDATE reply_templates SET archived_at = ?, archived_by = ? WHERE id = ?",
+                     (_utcnow(), actor.lower(), template_id))
+    return True
+
+
+def ensure_default_reply_templates():
+    """First run only: the defaults of reply_defaults.py, when the library has never had a template. Once any row
+    exists (even archived) nothing is added, so an editor's archive is never undone."""
+    from reply_defaults import DEFAULT_REPLY_TEMPLATES
+    with connect(write=True) as conn:
+        if conn.execute("SELECT COUNT(*) FROM reply_templates").fetchone()[0]:
+            return
+        for topic, language, title, body in DEFAULT_REPLY_TEMPLATES:
+            conn.execute("INSERT INTO reply_templates (topic, language, title, body, created_by) VALUES (?, ?, ?, ?, 'system')",
+                         (topic, language, title, body))
+
+
+def past_staff_replies(topic, language, exclude_conversation=None, limit=8):
+    """How colleagues replied to earlier chats on this topic and language: [{"text", "uses"}], the most used first, then
+    the newest. Identical texts merge into one row. Never the author, this chat, or a chat the customer deleted. The
+    text is already redacted (a staff reply is redacted before it is stored)."""
+    sql = ("SELECT m.id, m.content_json FROM messages m JOIN conversations c ON c.id = m.conversation_id "
+           "WHERE m.staff_actor IS NOT NULL AND m.role = 'assistant' AND c.deleted_at IS NULL AND c.language = ? "
+           "AND EXISTS (SELECT 1 FROM handoff_tickets t WHERE t.conversation_id = c.id AND t.request_type = ?) ")
+    params = [language, topic]
+    if exclude_conversation is not None:
+        sql += "AND c.id != ? "
+        params.append(exclude_conversation)
+    with connect() as conn:
+        rows = conn.execute(sql + "ORDER BY m.id DESC LIMIT ?", (*params, PAST_REPLY_SCAN)).fetchall()
+    merged = {}
+    for row in rows:  # newest first, so the first sighting of a text is its newest
+        text = " ".join("".join(b.get("text", "") for b in json.loads(row["content_json"]) if b.get("type") == "text").split())
+        if text:
+            entry = merged.setdefault(text, {"text": text, "uses": 0, "newest": row["id"]})
+            entry["uses"] += 1
+    ranked = sorted(merged.values(), key=lambda e: (-e["uses"], -e["newest"]))
+    return [{"text": e["text"], "uses": e["uses"]} for e in ranked[:limit]]
 
 
 def handback(conversation_id, actor):

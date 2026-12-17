@@ -200,6 +200,47 @@ def staff_reply(conversation_id: Annotated[int, Path(alias="id")], body: StaffRe
                       status=201)
 
 
+class NewReplyTemplate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    topic: str = Field(min_length=1, max_length=40)
+    language: str = Field(min_length=1, max_length=16)
+    title: str = Field(max_length=200)
+    text: str = Field(max_length=config.MAX_INPUT_CHARS * 2)
+
+
+@_route("get", "/v1/reply-templates", ["reply_templates"], "get_reply_templates",
+        "Active reply templates for a topic and language (the topic's own first, then the general ones)", role="editor")
+def reply_templates(topic: Annotated[str, Query(min_length=1, max_length=40)],
+                    language: Annotated[str, Query(min_length=1, max_length=16)], _=Depends(EDITOR)):
+    return JSONResponse({"items": dbcall.call(db.reply_templates, topic, language)})
+
+
+@_route("post", "/v1/reply-templates", ["add_reply_template"], "post_reply_templates",
+        "Add a reply template (never an edit; the text is redacted)", role="editor", status_code=201)
+def add_reply_template(body: NewReplyTemplate, request: Request, principal: Principal = Depends(EDITOR)):
+    payload = {"actor": principal.actor, **body.model_dump()}
+    return chat.keyed(request, principal, "/v1/reply-templates", payload,
+                      lambda: {"id": dbcall.call(db.add_reply_template, principal.actor, body.topic, body.language,
+                                                 body.title, body.text)}, status=201)
+
+
+@_route("post", "/v1/reply-templates/{id}/archive", ["archive_reply_template"], "post_reply_templates_id_archive",
+        "Archive a reply template (templates are never deleted)", role="editor", status_code=204)
+def archive_reply_template(template_id: Annotated[int, Path(alias="id")], principal: Principal = Depends(EDITOR)):
+    if not dbcall.call(db.archive_reply_template, template_id, principal.actor):
+        raise ProblemError("not_found")
+    return Response(status_code=204)
+
+
+@_route("get", "/v1/reply-suggestions", ["past_staff_replies"], "get_reply_suggestions",
+        "How colleagues replied to earlier chats on this topic and language (no author)", role="editor")
+def reply_suggestions(topic: Annotated[str, Query(min_length=1, max_length=40)],
+                      language: Annotated[str, Query(min_length=1, max_length=16)],
+                      exclude_conversation: Annotated[int | None, Query(ge=1)] = None,
+                      limit: Annotated[int, Query(ge=1, le=20)] = 8, _=Depends(EDITOR)):
+    return JSONResponse({"items": dbcall.call(db.past_staff_replies, topic, language, exclude_conversation, limit)})
+
+
 @_route("post", "/v1/conversations/{id}/handbacks", ["handback"], "post_conversations_id_handbacks",
         "Return a conversation to Eva", role="editor", status_code=204)
 def handback(conversation_id: Annotated[int, Path(alias="id")], principal: Principal = Depends(EDITOR)):

@@ -267,12 +267,13 @@ def test_sqlite_model_matches_inventory(sqlite_ref):
     """docs/postgres/INVENTORY.md section 2: 28 tables, 25 triggers, 17 named indexes and 10 automatic ones, plus migration 30's api_idempotency (API prompt 4): 29, 18, 11; plus migration 31 (product MVP): trigger
     lessons_product_locked and index idx_conversations_continued_from: 29 tables, 26 triggers, 19 named indexes; plus
     migration 32 (error log): error_events, error_acks, two triggers, idx_error_events_created and one automatic
-    index (error_acks.error_id UNIQUE): 31 tables, 28 triggers, 20 named indexes, 12 automatic."""
+    index (error_acks.error_id UNIQUE): 31 tables, 28 triggers, 20 named indexes, 12 automatic; plus migration 34
+    (reply_templates, two triggers, idx_reply_templates_topic): 32 tables, 30 triggers, 21 named indexes, 12 automatic."""
     model = sqlite_model(sqlite_ref)
     tables = {t for t in model["tables"] if not t.startswith("sqlite_")}
-    assert len(tables) == 31
-    assert len(model["triggers"]) == 28
-    assert sum(len(t["indexes"]) for t in model["tables"].values()) == 20
+    assert len(tables) == 32
+    assert len(model["triggers"]) == 30
+    assert sum(len(t["indexes"]) for t in model["tables"].values()) == 21
     conn = sqlite3.connect(sqlite_ref)
     try:
         auto = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND sql IS NULL").fetchone()[0]

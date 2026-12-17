@@ -338,8 +338,8 @@ _PHONE = {"type": "string", "description": "Contact phone. Pass it exactly as it
 TOOLS = [
     _tool(
         "create_support_request",
-        "Open a support request for a person to follow up. Call once you have every field; ask for any that "
-        "are missing. One vehicle per request. Customer details may appear as tokens like [PLATE_1], [PHONE_1] or "
+        "Open a support request for a person to follow up. Ask for any field that is missing, then read back the details "
+        "and call this only after the customer has said yes. One vehicle per request. Customer details may appear as tokens like [PLATE_1], [PHONE_1] or "
         "[VIN]: pass them through unchanged, they count as provided. Returns the request number.",
         {
             "request_type": {"type": "string", "enum": REQUEST_TYPES},

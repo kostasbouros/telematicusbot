@@ -81,3 +81,23 @@ def test_a_no_after_the_readback_files_nothing_and_a_later_yes_needs_a_new_readb
     _say(bot, "όχι, άλλαξε την περιγραφή")
     _say(bot, "ναι")  # yes to a question about the old readback: the last reply did not show the details
     assert db.list_tickets() == [] and _statuses() == ["needs_confirmation"]
+
+
+def _description(tool_name):
+    return next(t["description"] for t in config.TOOLS if t["name"] == tool_name)
+
+
+def test_every_instruction_for_filing_a_request_asks_for_the_readback_and_the_yes():
+    """The prompt defaults and the tool description used to disagree (call once the details are complete, versus
+    read back and wait for a yes); the model followed either one."""
+    from pathlib import Path
+    root = Path(__file__).parent.parent
+    for words in (_description("create_support_request").lower(),
+                  (root / "knowledge" / "tools_and_escalation.md").read_text(encoding="utf-8").lower(),
+                  (root / "knowledge" / "reference_data.md").read_text(encoding="utf-8").lower()):
+        assert "yes" in words and ("read back" in words or "readback" in words), words[:80]
+
+
+def test_escalation_stays_free_of_any_confirmation_step():
+    assert "confirm" not in _description("escalate_to_human").lower()
+    assert "yes" not in _description("escalate_to_human").lower().split()

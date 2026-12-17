@@ -3661,6 +3661,127 @@ paths:
           "$ref": "#/components/responses/P503"
         "500":
           "$ref": "#/components/responses/P500"
+  "/v1/grid-layouts/{grid_id}":
+    get:
+      operationId: "get_grid_layouts_id"
+      tags:
+        - "staff-portal"
+      summary: "grid_layout"
+      description: "The caller's saved column layout for one staff grid; layout is null when none. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "grid_layout"
+      x-min-role: "staff"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "grid_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 80
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "{layout: [column states] or null}."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    put:
+      operationId: "put_grid_layouts_id"
+      tags:
+        - "staff-portal"
+      summary: "save_grid_layout"
+      description: "Save the caller's column widths, order and sort for one staff grid. Body {layout: [{colId, width?, hide?, sort?, sortIndex?}]}; 409 with the db message on a bad value. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "save_grid_layout"
+      x-min-role: "staff"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "grid_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 80
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "204":
+          description: "Saved. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    delete:
+      operationId: "delete_grid_layouts_id"
+      tags:
+        - "staff-portal"
+      summary: "reset_grid_layout"
+      description: "Reset the caller's layout of one staff grid to the default; nothing saved is not an error. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "reset_grid_layout"
+      x-min-role: "staff"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "grid_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 80
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
   "/v1/reply-suggestions":
     get:
       operationId: "get_reply_suggestions"

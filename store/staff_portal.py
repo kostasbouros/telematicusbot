@@ -64,6 +64,21 @@ def archive_reply_template(template_id, actor):
     return _request("POST", f"/v1/reply-templates/{template_id}/archive", absent={"not_found": False}) is not False
 
 
+def grid_layout(actor, grid_id):
+    client.require_staff_actor(actor)
+    return _request("GET", f"/v1/grid-layouts/{grid_id}").get("layout")
+
+
+def save_grid_layout(actor, grid_id, layout):
+    client.require_staff_actor(actor)
+    _request("PUT", f"/v1/grid-layouts/{grid_id}", body={"layout": layout})
+
+
+def reset_grid_layout(actor, grid_id):
+    client.require_staff_actor(actor)
+    _request("DELETE", f"/v1/grid-layouts/{grid_id}")
+
+
 def past_staff_replies(topic, language, exclude_conversation=None, limit=8):
     params = {"topic": topic, "language": language, "limit": limit}
     if exclude_conversation is not None:

@@ -690,6 +690,18 @@ GRANT SELECT, INSERT ON reply_templates TO eva_app;
 GRANT UPDATE (archived_at, archived_by) ON reply_templates TO eva_app;
 """
 
+GRID_LAYOUTS = """
+-- Same as SQLite migration 35: each staff person's saved column widths, order and sort per grid (ids and numbers only).
+CREATE TABLE grid_layouts (
+    staff_email text NOT NULL,
+    grid_id     text NOT NULL,
+    layout      text NOT NULL,
+    updated_at  timestamptz(0) NOT NULL DEFAULT eva_now_s(),
+    PRIMARY KEY (staff_email, grid_id)
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON grid_layouts TO eva_app;
+"""
+
 PG_MIGRATIONS = [
     (28, "baseline = SQLite migrations 1-28", BASELINE),
     (29, "perf indexes (prompt 9)", PERF_INDEXES),
@@ -698,6 +710,7 @@ PG_MIGRATIONS = [
     (32, "error log (Admin > Errors)", ERROR_LOG),
     (33, "support form email (handoff_tickets.contact_email)", CONTACT_EMAIL),
     (34, "inbox reply templates", REPLY_TEMPLATES),
+    (35, "saved grid layouts", GRID_LAYOUTS),
 ]
 NEWER = "database is newer than this code: deploy the newer code or restore"
 

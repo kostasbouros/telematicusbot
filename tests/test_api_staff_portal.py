@@ -211,3 +211,20 @@ def test_retention_purge_requires_key_and_emits_data_free_audit(api, monkeypatch
     assert audit_events and all(event["audit_action"] == "retention_purge" for event in audit_events)
     assert all(event.get("audit_count") == 1 for event in audit_events if "audit_count" in event)
     assert actor not in caplog.text and "RETENTION_SENTINEL" not in caplog.text
+
+
+@pytest.mark.staff_identity_enforced
+def test_grid_layouts_are_saved_per_person_over_the_api_for_every_staff_role(api, monkeypatch):
+    me, other = "translator@example.com", "viewer@example.com"
+    monkeypatch.setattr(config, "STAFF_TRANSLATORS", {me})
+    monkeypatch.setattr(config, "STAFF_VIEWERS", {other})
+    layout = [{"colId": "key", "width": 200, "sort": "asc", "sortIndex": 0}]
+    url = "/v1/grid-layouts/translations.lines"
+    assert api.http.get(url, headers=headers(me, "translator")).json() == {"layout": None}
+    assert api.http.put(url, headers=headers(me, "translator"), json={"layout": layout}).status_code == 204
+    assert api.http.get(url, headers=headers(me, "translator")).json() == {"layout": layout}
+    assert api.http.get(url, headers=headers(other, "viewer")).json() == {"layout": None}  # someone else's: not shared
+    bad = api.http.put(url, headers=headers(me, "translator"), json={"layout": [{"colId": "a", "sort": "sideways"}]})
+    assert bad.status_code == 409  # a db ValueError: business rule, message in detail
+    assert api.http.delete(url, headers=headers(me, "translator")).status_code == 204
+    assert api.http.get(url, headers=headers(me, "translator")).json() == {"layout": None}

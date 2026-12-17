@@ -1,0 +1,29 @@
+{
+ "function": "save_grid_layout",
+ "result": {
+  "bad_id": {
+   "message": "A grid id is 1 to 80 letters, digits, dots, dashes or underscores.",
+   "raises": "ValueError"
+  },
+  "bad_sort": {
+   "message": "A column sorts asc or desc.",
+   "raises": "ValueError"
+  },
+  "replaced": [
+   {
+    "colId": "a",
+    "width": 150.4
+   }
+  ],
+  "unchanged": [
+   {
+    "colId": "a",
+    "width": 150.4
+   }
+  ],
+  "unknown_key": {
+   "message": "Unsupported column setting.",
+   "raises": "ValueError"
+  }
+ }
+}

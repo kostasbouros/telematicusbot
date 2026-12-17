@@ -211,7 +211,7 @@ def test_perf_indexes_exist_and_a_database_at_28_upgrades(empty_db):
     assert pg_migrations.run(url, PG_MIGRATIONS[:1]) == [28]
     with server.admin(name) as conn:
         conn.execute("INSERT INTO eva.conversations (title) VALUES ('x')")
-    assert pg_migrations.run(url) == [29, 30, 31, 32, 33, 34, 35]
+    assert pg_migrations.run(url) == [29, 30, 31, 32, 33, 34, 35, 36]
     with server.admin(name) as conn:
         names = {r[0] for r in conn.execute("SELECT indexname FROM pg_indexes WHERE schemaname = 'eva'")}
         assert conn.execute("SELECT count(*) FROM eva.conversations").fetchone()[0] == 1
@@ -229,7 +229,7 @@ def test_a_database_at_30_upgrades_to_product_scoping_with_its_data_shared(empty
     with server.admin(name) as conn:
         conn.execute("INSERT INTO eva.conversations (title) VALUES ('old')")
         conn.execute("INSERT INTO eva.content_categories (name, position) VALUES ('Old', 1)")
-    assert pg_migrations.run(url) == [31, 32, 33, 34, 35]
+    assert pg_migrations.run(url) == [31, 32, 33, 34, 35, 36]
     with server.admin(name) as conn:
         assert conn.execute("SELECT product, continued_from FROM eva.conversations").fetchone() == (None, None)
         assert conn.execute("SELECT purpose FROM eva.content_categories").fetchone()[0] == "knowledge"

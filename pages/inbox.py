@@ -9,6 +9,7 @@ import streamlit as st
 import config
 import store as db
 from guardrails import redact_pii
+import staff_grid
 from staff import (friendly_error, notify, require_staff, session_active, show_notices, staff_email, staff_nav,
                    transcript)
 
@@ -37,9 +38,9 @@ def _queue():
     if not rows:
         st.info("No open handoffs.")
         return
-    st.dataframe([{"request": f"REQ-{h['ref']}", "urgency": ("🔴 " if h["urgency"] == "urgent" else "")
+    staff_grid.grid("inbox.1", [{"request": f"REQ-{h['ref']}", "urgency": ("🔴 " if h["urgency"] == "urgent" else "")
                    + h["urgency"], "waiting since": f"{h['since']} UTC", "reason": h["reason"],
-                   "language": h["language"], "held by": h["holder"] or "nobody"} for h in rows], hide_index=True)
+                   "language": h["language"], "held by": h["holder"] or "nobody"} for h in rows])
     st.caption(f"Updates every {REFRESH_S} seconds. Click Refresh to open a chat that arrived since.")
 
 
@@ -149,4 +150,4 @@ if holder == me:
                 st.rerun()
 
 with st.expander("Takeover audit"):
-    st.dataframe(db.takeover_events(chosen), hide_index=True)
+    staff_grid.grid("inbox.2", db.takeover_events(chosen))

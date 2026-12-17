@@ -157,7 +157,7 @@ def test_use_fills_the_reply_box_and_sends_nothing(sign_in):
     _button(at, f"use_tpl_{tid}").click().run(timeout=30)
     assert at.text_area(key="reply_text").value == "Hello, I am looking into it."
     assert not any(m.get("staff") for m in db.load_messages(cid))  # filled, not sent
-    at.button[-1].click().run(timeout=30)  # the form's own Send button
+    next(b for b in at.button if b.label == "Send").click().run(timeout=30)  # the form's own Send button
     assert db.load_messages(cid)[-1]["content"][0]["text"] == "Hello, I am looking into it."
 
 

@@ -3,7 +3,7 @@
   or `EVA_TEST_BACKEND=postgres` + `DATABASE_URL_TEST`) | Eval estimate: `python evals/run_evals.py` (free) | Live evals: `--yes` (costs money; ask first)
 - Python 3.14+ (decided 2026-12-16: the Dockerfile and the dev machine already use it; CI tests only 3.14). Deps pinned with minimums in requirements.txt (google-genai, ollama, pypdf, python-docx approved
   2026-12-05; Authlib 2026-12-06; pillow 2026-12-07 (C08 image checks); Pre-translate = Google Cloud Translation v2 over
-  stdlib urllib, replaced libretranslate 2026-12-08; psycopg[binary,pool] 2026-12-11). No new deps without asking. Tests mock every model client; conftest pins config.MODELS.
+  stdlib urllib, replaced libretranslate 2026-12-08; psycopg[binary,pool] 2026-12-11; streamlit-aggrid 2026-12-17, staff table layouts). No new deps without asking. Tests mock every model client; conftest pins config.MODELS.
 - Prompt architecture (from Anthropic's customer support guide): system prompt = short IDENTITY only
   (prompts.identity(lang): the chat's one language, picked by the customer's toggle: Greek, English, or a language
   staff enabled on pages/translations.py, whose ui_languages.name_en goes into the prompt; el/en never read the DB).
@@ -89,6 +89,11 @@
   DB; app_settings.RUNTIME_SECRETS reach the chat token raw (other secrets never). Never read, print, log or commit
   secrets; history and UI show only app_settings.display.
 - Product scoping (decided 2026-12-14/15; docs/api/DESIGN.md 15): config.PRODUCTS (empty = off) lists the products; a chat freezes db.product_snapshot / product_lessons at start (renderer unchanged), conversations.product and continued_from are staff data, starter questions are items of categories with purpose 'starters' (never in a seed). A product is never switched silently: keyword guess (products.match) and the model's suggest_product_switch (tools.active(), only while PRODUCTS is set) both end in a customer button, and a switch is a NEW linked chat.
+- Staff tables (2026-12-17): every staff table is staff_grid.grid(grid_id, rows) (streamlit-aggrid, Community only), never
+  st.dataframe. Each person's column widths, order, hidden columns and sort per grid_id are saved (db.grid_layouts via
+  store.grid_layout / save_grid_layout / reset_grid_layout; identity from the session; ids and numbers only, no cell text;
+  migration 35 on both backends) and a "Reset layout" button clears them. grid_id strings are stable names: do not reuse
+  one for a different table. Tests read a page's tables with tests/support/grids.grids(at), not at.dataframe.
 - Error log (Admin > Errors, 2026-12-16): critical and functional failures only, never informational events.
   errorlog.ErrorHandler (root logger, ERROR and above; installed by app.py as "chat" and eva_api.create_app as "api")
   writes one error_events row (append-only; error_acks = the editor's final acknowledgement; migration 32 on both

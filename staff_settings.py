@@ -7,6 +7,7 @@ import streamlit as st
 import app_settings as aps
 import store as db
 from store import uidata
+import staff_grid
 from staff import friendly_error
 
 _SOURCE = {"override": ":material/edit: changed here", ".env": ":material/description: from .env",
@@ -175,8 +176,8 @@ def _history(admin):
     if not rows:
         st.caption("No changes yet: every value comes from .env or the default.")
         return
-    st.dataframe([{"When (UTC)": r["created_at"], "Setting": r["name"], "From": r["old_display"],
-                   "To": r["new_display"], "By": r["actor"], "Reason": r["reason"]} for r in rows], hide_index=True)
+    staff_grid.grid("settings.1", [{"When (UTC)": r["created_at"], "Setting": r["name"], "From": r["old_display"],
+                   "To": r["new_display"], "By": r["actor"], "Reason": r["reason"]} for r in rows])
     revertible = [r for r in rows if aps.SETTINGS.get(r["name"]) and aps.SETTINGS[r["name"]].kind != "secret"
                   and not aps.SETTINGS[r["name"]].lock and r["old_display"] is not None]
     if not admin or not revertible:

@@ -14,6 +14,7 @@ import streamlit as st
 
 import store as db
 import limits
+import staff_grid
 from staff import browser, contact, product_label, require_staff, sees_contact, staff_email, staff_nav, transcript
 
 st.title("Usage & audit")
@@ -40,10 +41,10 @@ def _summary(start, end):
         st.caption("No model calls in this period.")
         return
     st.subheader("Per model")
-    st.dataframe([{"Provider": r["provider"], "Model": r["model"], "Calls": r["calls"],
+    staff_grid.grid("audit.1", [{"Provider": r["provider"], "Model": r["model"], "Calls": r["calls"],
                    "Input": r["input_tokens"], "Output": r["output_tokens"], "Cache read": r["cache_read_tokens"],
                    "Cache write": r["cache_write_tokens"], "Cost (USD)": round(r["cost_usd"], 4),
-                   "Estimated rows": r["estimated_calls"]} for r in by_model], hide_index=True)
+                   "Estimated rows": r["estimated_calls"]} for r in by_model])
     st.caption("“Estimated rows”: the provider reported no token counts, so they were estimated from text length.")
     st.subheader("Cost per day")
     days = {}
@@ -72,9 +73,8 @@ def _product_costs(conversations):
         group[1] += c["cost_usd"]
     if len(groups) > 1 or "no product" not in groups:
         st.markdown("**Cost by product** (the conversations above)")
-        st.dataframe([{"Product": name, "Conversations": n, "Cost (USD)": round(cost, 4),
-                       "Average per conversation (USD)": round(cost / n, 4)} for name, (n, cost) in sorted(groups.items())],
-                     hide_index=True)
+        staff_grid.grid("audit.2", [{"Product": name, "Conversations": n, "Cost (USD)": round(cost, 4),
+                       "Average per conversation (USD)": round(cost / n, 4)} for name, (n, cost) in sorted(groups.items())])
 
 
 def _conversations(start, end):
@@ -83,14 +83,13 @@ def _conversations(start, end):
     if not conversations:
         st.caption("No conversations in this period.")
         return
-    st.dataframe([{"#": c["id"], "Title": c["title"], "Started (UTC)": c["created_at"],
+    staff_grid.grid("audit.3", [{"#": c["id"], "Title": c["title"], "Started (UTC)": c["created_at"],
                    "Ended (UTC)": c["ended_at"], "Language": c["language"], "Outcome": c["outcome"] or "open",
                    "Deleted by customer": c["deleted_at"] or "",
                    "IP": contact(c["client_ip"], redacted=not sees_contact()) or "",
                    "Browser": "hidden (editors only)" if not sees_contact() else browser(c["user_agent"]),
                    "Product": product_label(c.get("product")) or "", "Messages": c["messages"], "Models": c["models"],
-                   "Knowledge tokens": c["knowledge_tokens"], "Tokens": c["tokens"], "Cost (USD)": round(c["cost_usd"], 4)} for c in conversations],
-                 hide_index=True)
+                   "Knowledge tokens": c["knowledge_tokens"], "Tokens": c["tokens"], "Cost (USD)": round(c["cost_usd"], 4)} for c in conversations])
     _product_costs(conversations)
     st.caption("“Deleted by customer” is a soft delete: the chat is hidden from them but kept here. It is not "
                "erasure; use “Erasure request” below.")
@@ -116,8 +115,8 @@ def _budget():
         st.error("Degraded mode: no model answers. Customers get the static reply and a ticket is opened.")
     alerts = db.list_budget_alerts()
     if alerts:
-        st.dataframe([{"When (UTC)": a["created_at"], "Period": a["period"], "Level": a["level"],
-                       "Spend": round(a["spend_usd"], 4), "Cap": a["cap_usd"]} for a in alerts], hide_index=True)
+        staff_grid.grid("audit.4", [{"When (UTC)": a["created_at"], "Period": a["period"], "Level": a["level"],
+                       "Spend": round(a["spend_usd"], 4), "Cap": a["cap_usd"]} for a in alerts])
 
 
 def _thinking(start, end):
@@ -126,11 +125,11 @@ def _thinking(start, end):
     if not rows:
         return
     st.subheader("Thinking tokens (measurement)")
-    st.dataframe([{"Model": r["model"], "Thinking blocks": "yes" if r["with_thinking"] else "no", "Calls": r["calls"],
+    staff_grid.grid("audit.5", [{"Model": r["model"], "Thinking blocks": "yes" if r["with_thinking"] else "no", "Calls": r["calls"],
                    "Avg output tokens": round(r["avg_output"] or 0), "Avg visible (est.)": round(r["avg_visible_est"] or 0),
                    "Avg gap": round(r["avg_gap"] or 0),
                    "Avg thinking (reported)": None if r["avg_thinking_reported"] is None
-                   else round(r["avg_thinking_reported"])} for r in rows], hide_index=True)
+                   else round(r["avg_thinking_reported"])} for r in rows])
     st.caption("A gap well above zero only on rows with thinking blocks means thinking is billed as output. "
                "Visible output is estimated at about 4 characters per token, so small gaps are noise.")
 
@@ -206,7 +205,7 @@ def _health(rows):
                       "p95 turn ms": _p([total for _, total in turns], p95=True),
                       "Cache-read share": f"{sum(r['cache_read_tokens'] or 0 for r in replies) / prompt:.0%}"
                       if prompt else None})
-    st.dataframe(table, hide_index=True)
+    staff_grid.grid("audit.6", table)
     st.caption("Errors are failed provider calls; Cancelled means the customer left; Loop guard hit the tool-round "
                "cap. Retries follow an error on the same model in the same turn; Manual retries are the customer's "
                "retry button. Fallback turns: turns this model answered after an earlier model failed. Turn latency "

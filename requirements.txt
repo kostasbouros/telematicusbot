@@ -14,3 +14,4 @@ httpx>=0.28          # store/ client and the API test client; declared explicitl
 httpx2>=2.18        # in-process test client: starlette.testclient (used by eva_api tests) needs it; test-only; approved 2026-12-12
 uvicorn>=0.30        # serves eva_api/ (already installed by Streamlit; declared, approved 2026-12-12)
 pydantic>=2.9        # request validation in eva_api/ (already installed by anthropic; declared, approved 2026-12-12)
+streamlit-aggrid>=1.2.1  # staff tables with a saved per-user layout (staff_grid.py); MIT, AG Grid Community only; approved 2026-12-17 (pulls in python-decouple)

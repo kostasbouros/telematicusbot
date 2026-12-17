@@ -10,6 +10,7 @@ import streamlit as st
 
 import config
 import store as db
+import staff_grid
 from staff import friendly_error
 
 _PERIODS = {"Today (UTC)": 1, "Last 7 days": 7, "Last 30 days": 30, "Last 90 days": 90}
@@ -64,12 +65,11 @@ def _cards(start, end):
 
 
 def _table(rows):
-    st.dataframe([{"#": r["id"], "When (UTC)": str(r["created_at"])[:19], "Severity": r["severity"],
+    staff_grid.grid("errors.1", [{"#": r["id"], "When (UTC)": str(r["created_at"])[:19], "Severity": r["severity"],
                    "Source": _SOURCES.get(r["source"], r["source"]), "Code": r["code"], "Class": r["error_class"] or "",
                    "Conversation": r["conversation_id"], "Request id": r["request_id"] or "",
                    "Status": "acknowledged" if r["acknowledged_at"] else "open",
-                   "Acknowledged by": r["acknowledged_by"] or "", "Note": r["ack_note"] or ""} for r in rows],
-                 hide_index=True)
+                   "Acknowledged by": r["acknowledged_by"] or "", "Note": r["ack_note"] or ""} for r in rows])
     if len(rows) >= LIMIT:
         st.caption(f"Showing the newest {LIMIT}. Narrow the period or the filters to see older ones.")
 

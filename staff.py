@@ -45,6 +45,7 @@ def require_staff(allow=("editor", "viewer")):
     """S4: the signed-in role, or stop the page. A translator opens only the pages that allow 'translator'
     (pages/translations.py). Checked on every run, so removing someone from the allowlist or an idle timeout takes
     effect on their next click, not when Streamlit's 30-day login cookie expires."""
+    st.session_state.pop("staff_grid_frames", None)  # the tables of this run only (staff_grid.grid fills it; tests read it)
     role = _signed_in_role()
     if role not in allow:
         st.error("This account can open only the Translations page.")

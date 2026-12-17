@@ -397,6 +397,14 @@ chats**: earlier staff replies on the same topic and language, identical texts m
 involved. **Save as template** turns a good past reply into a library template. Templates are never edited or deleted
 (archive one and add a new one); their text is redacted like any staff reply.
 
+### Saved table layouts
+
+Every staff table (Translations, Audit, Admin, Inbox, ...) remembers **your** column widths, column order, hidden columns
+and sort. Drag a column edge, move a header or click it to sort: the next visit, from any browser, opens the table the
+same way. Under each table, **Reset layout** returns that table to the default. Layouts are per person and per table;
+only column ids and numbers are stored (never cell text), in `grid_layouts` (migration 35). Developers: use
+`staff_grid.grid("page.table", rows)` instead of `st.dataframe`; the id must stay the same for the same table.
+
 Migration 25 adds `messages.staff_actor` and `takeover_events`.
 
 ## Usage and cost audit

@@ -11,6 +11,7 @@ import store as db
 import lesson_policy
 import products
 from guardrails import ECHOED, safe_markdown
+import staff_grid
 from staff import (contact, friendly_error, notify, reply_details, require_staff, run_signed_in, sees_contact, show_notices,
                    staff_email, staff_nav)
 
@@ -126,8 +127,7 @@ tickets = db.list_tickets(limit=TICKET_LIMIT)
 if tickets and (total := db.count_tickets()) > len(tickets):
     st.caption(f"Showing the latest {len(tickets)} of {total} support requests.")
 if tickets:
-    st.dataframe(
-        [{"request": f"REQ-{t['ref']}", "created": t["created_at"], "kind": t["kind"], "type": t["request_type"],
+    staff_grid.grid("feedback.1", [{"request": f"REQ-{t['ref']}", "created": t["created_at"], "kind": t["kind"], "type": t["request_type"],
           "urgency": t["urgency"], "plate": contact(t["plate"], redacted=not sees_contact()),
           "phone": contact(t["contact_phone"], redacted=not sees_contact()),
           "name": contact(t["contact_name"], redacted=not sees_contact()),
@@ -135,9 +135,7 @@ if tickets:
           "call": contact(t["preferred_contact_time"], redacted=not sees_contact()),
           "language": t["language"], "summary": t["summary"],
           "reason": t["reason"], "conversation": t["conversation_id"],
-          "handoff payload": contact(t["payload"], redacted=not sees_contact())} for t in tickets],
-        hide_index=True,
-    )
+          "handoff payload": contact(t["payload"], redacted=not sees_contact())} for t in tickets])
 else:
     st.caption("No support requests yet.")
 

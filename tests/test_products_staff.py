@@ -2,6 +2,7 @@
 categories; the Overview shows each product's knowledge block; staff transcripts show a chat's product."""
 from pathlib import Path
 
+from tests.support.grids import grids
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -83,7 +84,7 @@ def test_a_starter_question_category_is_made_on_the_categories_tab(monkeypatch, 
 def test_viewers_see_what_each_category_is_used_for(monkeypatch, sign_in):
     db.create_category("Starters", purpose="starters")
     at = _admin(sign_in, role="viewer")
-    used_for = [df.value for df in at.dataframe if "Used for" in df.value.columns]
+    used_for = [df.value for df in grids(at) if "Used for" in df.value.columns]
     assert used_for and "Starter questions" in list(used_for[0]["Used for"])
 
 
@@ -93,7 +94,7 @@ def test_the_overview_shows_each_products_knowledge_block_and_warns_per_product(
     go_live(bulk)
     monkeypatch.setattr(config, "KNOWLEDGE_WARN_TOKENS", 100_000)  # the shared defaults alone are ~51k
     at = _admin(sign_in)
-    sizes = next(df.value for df in at.dataframe if "Knowledge block (tokens)" in df.value.columns)
+    sizes = next(df.value for df in grids(at) if "Knowledge block (tokens)" in df.value.columns)
     by_product = dict(zip(sizes["Product"], sizes["Knowledge block (tokens)"]))
     assert set(by_product) == {"tracker", "dashcam", "not sure (shared only)"}
     assert by_product["dashcam"] > by_product["tracker"] == by_product["not sure (shared only)"]
@@ -103,7 +104,7 @@ def test_the_overview_shows_each_products_knowledge_block_and_warns_per_product(
 
 def test_scoping_off_shows_no_product_controls(monkeypatch, sign_in):
     at = _admin(sign_in)
-    assert not any("Knowledge block (tokens)" in df.value.columns for df in at.dataframe)
+    assert not any("Knowledge block (tokens)" in df.value.columns for df in grids(at))
 
 
 def _render_transcript(conversation_id):

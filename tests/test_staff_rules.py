@@ -1,5 +1,6 @@
 """Staff pages back in line with CLAUDE.md: no SQL outside db.py, no module shadowed by a page, live inbox refresh
 that never extends a session, bounded lists, and a knowledge preview that matches what a new chat receives."""
+from tests.support.grids import grids
 import re
 import sys
 import time
@@ -113,7 +114,7 @@ def _customer_with_ticket():
 
 
 def _shown(at):
-    texts = [c.value for c in at.caption] + [str(d.value.to_dict()) for d in at.dataframe]
+    texts = [c.value for c in at.caption] + [str(d.value.to_dict()) for d in grids(at)]
     return " ".join(texts)
 
 

@@ -28,6 +28,7 @@ import staff_settings
 from guardrails import instruction_flags, url_hosts
 from prompts import (CONFIRM_ITEMS, confirm_mode, knowledge_tokens, seed_messages,
                      seed_text)
+import staff_grid
 from staff import friendly_error, is_admin, notify, require_staff, show_notices, staff_email, staff_nav
 from uploads import TYPES, extract_text
 
@@ -169,7 +170,7 @@ def _product_sizes():
             st.warning(f"Product “{product}”: the knowledge block is about {tokens:,} tokens, above the "
                        f"{config.KNOWLEDGE_WARN_TOKENS:,}-token warning threshold.")
     st.caption("Per product: a chat gets the shared items plus its own product's.")
-    st.dataframe(rows, hide_index=True)
+    staff_grid.grid("admin.1", rows)
 
 
 def _publish_summary(changes):
@@ -195,9 +196,9 @@ def _publish_panel(data):
         _status_line(data)
         changes = db.publish_preview()
         if changes:
-            st.dataframe([{"Category": c["category"], "Item": c["title"],
+            staff_grid.grid("admin.2", [{"Category": c["category"], "Item": c["title"],
                            "Change": "removed" if c["approved_id"] is None else "added" if c["published_id"] is None
-                           else f"#{c['published_id']} → #{c['approved_id']}"} for c in changes], hide_index=True)
+                           else f"#{c['published_id']} → #{c['approved_id']}"} for c in changes])
         else:
             st.caption("Everything approved is already published.")
         if EDITOR:
@@ -214,8 +215,8 @@ def _publish_panel(data):
         history = db.list_publications()
         if history:
             with st.expander(f"Publish history ({len(history)})"):
-                st.dataframe([{"#": p["id"], "When (UTC)": p["created_at"], "By": p["actor"], "Reason": p["reason"],
-                               "Items": p["items"]} for p in history], hide_index=True)
+                staff_grid.grid("admin.3", [{"#": p["id"], "When (UTC)": p["created_at"], "By": p["actor"], "Reason": p["reason"],
+                               "Items": p["items"]} for p in history])
 
 
 def _run(action, notice, item_id=None):
@@ -452,8 +453,8 @@ def _content_tab(categories):
 
 def _categories_tab(categories):
     if not EDITOR:
-        st.dataframe([{"Category": _category_label(c), "Used for": PURPOSES.get(c.get("purpose"), "Knowledge"),
-                       "Active items": c["active_items"]} for c in categories], hide_index=True)
+        staff_grid.grid("admin.4", [{"Category": _category_label(c), "Used for": PURPOSES.get(c.get("purpose"), "Knowledge"),
+                       "Active items": c["active_items"]} for c in categories])
         return
     for category in categories:
         with st.form(f"category_{category['id']}"):
@@ -504,9 +505,9 @@ def _expiry_tab():
     if not rows:
         st.success("Nothing is expiring or due for review.")
         return
-    st.dataframe([{"Category": r["category"], "Item": r["title"], "Version": r["revision_id"],
+    staff_grid.grid("admin.5", [{"Category": r["category"], "Item": r["title"], "Version": r["revision_id"],
                    "Expires (UTC)": r["expires_at"], "Review due": r["review_due"],
-                   "Verified by": r["verified_by"] or "nobody (grandfathered)"} for r in rows], hide_index=True)
+                   "Verified by": r["verified_by"] or "nobody (grandfathered)"} for r in rows])
 
 
 def _unverified_tab():
@@ -516,9 +517,8 @@ def _unverified_tab():
     if not rows:
         st.success("No unverified items.")
         return
-    st.dataframe([{"Category": r["category"], "Item": r["title"], "Version": r["revision_id"],
-                   "Status": r["status"].replace("_", " "), "Verified by": r["verified_by"] or "—"} for r in rows],
-                 hide_index=True)
+    staff_grid.grid("admin.6", [{"Category": r["category"], "Item": r["title"], "Version": r["revision_id"],
+                   "Status": r["status"].replace("_", " "), "Verified by": r["verified_by"] or "—"} for r in rows])
 
 
 def _never_verified_tab():
@@ -529,8 +529,8 @@ def _never_verified_tab():
     if not rows:
         st.success("Every published version has been verified by an editor.")
         return
-    st.dataframe([{"Category": r["category"], "Item": r["title"], "Version": r["revision_id"],
-                   "Confidence": r["confidence"]} for r in rows], hide_index=True)
+    staff_grid.grid("admin.7", [{"Category": r["category"], "Item": r["title"], "Version": r["revision_id"],
+                   "Confidence": r["confidence"]} for r in rows])
 
 
 def _queue_data(categories):
@@ -636,8 +636,8 @@ def _queue_tab(data, counts):
         if not data["ready"]:
             st.success("Everything approved is already published.")
             return
-        st.dataframe([{"Category": r["category"], "Item": r["title"], "Version": r["approved_id"]}
-                      for r in data["ready"]], hide_index=True)
+        staff_grid.grid("admin.8", [{"Category": r["category"], "Item": r["title"], "Version": r["approved_id"]}
+                      for r in data["ready"]])
     else:
         {"expiring": _expiry_tab, "unverified": _unverified_tab, "never": _never_verified_tab}[key]()
 

@@ -2,6 +2,7 @@
 from datetime import datetime
 from pathlib import Path
 
+from tests.support.grids import grids
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -159,7 +160,7 @@ def test_inbox_editor_picks_up_replies_and_hands_back(sign_in):
     at.button(key="pickup").click().run(timeout=30)
     assert db.takeover_holder(cid) == ANA
     at.text_area(key="reply_text").set_value("Hi, Ana here, call 6912345678")
-    at.button[-1].click().run(timeout=30)  # the form's Send button
+    next(b for b in at.button if b.label == "Send").click().run(timeout=30)  # the form's Send button
     assert not at.exception
     staff_row = db.load_messages(cid)[-1]
     assert staff_row["staff"] and staff_row["content"][0]["text"] == "Hi, Ana here, call [PHONE]"  # redacted
@@ -215,4 +216,4 @@ def test_inbox_lists_the_first_requests_reference_not_its_row_id(sign_in, monkey
     at = AppTest.from_file(INBOX).run(timeout=30)
     assert not at.exception
     assert at.selectbox(key="inbox_chat").options == ["REQ-K7M2QX · urgent · free"]
-    assert "REQ-K7M2QX" in at.dataframe[0].value.to_csv() and "REQ-1," not in at.dataframe[0].value.to_csv()
+    assert "REQ-K7M2QX" in grids(at)[0].value.to_csv() and "REQ-1," not in grids(at)[0].value.to_csv()

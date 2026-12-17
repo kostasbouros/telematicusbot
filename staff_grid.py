@@ -38,6 +38,60 @@ def needs_save(current, baseline):
     return current is not None and baseline is not None and current != baseline
 
 
+USER_SOURCES = {"uiColumnResized", "uiColumnMoved", "uiColumnDragged", "uiColumnSorted", "columnMenu", "contextMenu",
+                "toolPanelUi"}
+LAYOUT_TYPES = {"columnResized", "columnMoved", "columnVisible", "sortChanged"}
+
+
+def is_user_change(event):
+    """True when the grid event is a layout change the person made. The grid also reports its own work (auto-fit when it
+    loads, applying a saved order, API calls); saving those would store a default as if it were a choice. So only the
+    sources of the person's own actions count, and a resize counts once the drag has ended."""
+    if not isinstance(event, dict) or event.get("type") not in LAYOUT_TYPES or event.get("source") not in USER_SOURCES:
+        return False
+    return event.get("finished", True) is not False
+
+
+def with_layout(options, layout):
+    """Grid options with the saved layout in the column definitions. A saved layout also turns off the automatic fit to
+    the grid width, which would otherwise resize the columns the person sized."""
+    if not layout:
+        return options
+    out = dict(options, columnDefs=apply_layout(options["columnDefs"], layout))
+    out.pop("autoSizeStrategy", None)
+    return out
+
+
+def apply_layout(column_defs, layout):
+    """Column definitions with a saved layout built in: saved order (columns the layout does not know go last, ones it
+    names that no longer exist are dropped), width, hidden and sort. The grid component applies `columns_state` only
+    when it changes after the first draw, never on load, so the layout has to be in the definitions themselves."""
+    if not layout:
+        return column_defs
+    by_id = {d["field"]: d for d in column_defs}
+    ordered = []
+    for col in layout:
+        base = by_id.pop(col["colId"], None)
+        if base is None:
+            continue
+        item = dict(base)
+        if "width" in col:
+            item["width"], item["suppressSizeToFit"] = col["width"], True  # keep the chosen width through auto-fit
+        for key in ("hide", "sort", "sortIndex"):
+            if key in col:
+                item[key] = col[key]
+        ordered.append(item)
+    return ordered + [d for d in column_defs if d["field"] in by_id]
+
+
+def pick_baseline(saved, seen, current):
+    """The layout a change is measured against: the saved one, else the first one the grid reported this session
+    (the default). The grid reports nothing on its first run, so an empty report must not become the baseline."""
+    if saved is not None:
+        return saved
+    return seen if seen is not None else current
+
+
 def _safe(call, *args):
     """A layout is a convenience: a failed load or save never breaks the page (log = exception class only)."""
     try:
@@ -62,14 +116,16 @@ def grid(grid_id, rows, *, height=420):
     builder.configure_default_column(sortable=True, resizable=True, filter=False)
     builder.configure_grid_options(domLayout="autoHeight" if len(rows) <= 10 else "normal")
     options = builder.build()
-    result = AgGrid(frame, gridOptions=options, height=None if len(rows) <= 10 else height, columns_state=saved,
+    options = with_layout(options, saved)
+    result = AgGrid(frame.copy(), gridOptions=options, height=None if len(rows) <= 10 else height,
                     update_on=LAYOUT_EVENTS, key=f"grid:{grid_id}:{generation}", show_toolbar=False)
     current = normalise(result.columns_state)
-    baseline = saved if saved is not None else ss.setdefault(f"gridseen:{grid_id}", current)
-    if actor and needs_save(current, baseline):
-        if _safe(store.save_grid_layout, actor, grid_id, current) is None:
-            pass  # a failed save is retried on the next change; the page keeps working
-        ss[f"gridseen:{grid_id}"] = current
+    seen = ss.get(f"gridseen:{grid_id}")
+    baseline = pick_baseline(saved, seen, current)
+    if seen is None and saved is None and baseline is not None:
+        ss[f"gridseen:{grid_id}"] = baseline  # remember the default the grid started with
+    if actor and is_user_change(result.event_data) and needs_save(current, baseline):
+        _safe(store.save_grid_layout, actor, grid_id, current)  # a failed save is retried on the next change
     if st.button("Reset layout", key=f"gridreset:{grid_id}", help="Back to the default columns, widths and sort."):
         _safe(store.reset_grid_layout, actor, grid_id)
         ss.pop(f"gridseen:{grid_id}", None)

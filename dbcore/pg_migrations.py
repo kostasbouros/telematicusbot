@@ -702,6 +702,17 @@ CREATE TABLE grid_layouts (
 GRANT SELECT, INSERT, UPDATE, DELETE ON grid_layouts TO eva_app;
 """
 
+STAFF_SESSIONS = """
+-- Same as SQLite migration 36: staff sessions that survive a browser refresh (SHA-256 of the cookie token only).
+CREATE TABLE staff_sessions (
+    token_hash  text PRIMARY KEY,
+    staff_email text NOT NULL,
+    created_at  timestamptz(0) NOT NULL DEFAULT eva_now_s(),
+    last_seen   timestamptz(0) NOT NULL DEFAULT eva_now_s()
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON staff_sessions TO eva_app;
+"""
+
 PG_MIGRATIONS = [
     (28, "baseline = SQLite migrations 1-28", BASELINE),
     (29, "perf indexes (prompt 9)", PERF_INDEXES),
@@ -711,6 +722,7 @@ PG_MIGRATIONS = [
     (33, "support form email (handoff_tickets.contact_email)", CONTACT_EMAIL),
     (34, "inbox reply templates", REPLY_TEMPLATES),
     (35, "saved grid layouts", GRID_LAYOUTS),
+    (36, "staff sessions that survive a refresh", STAFF_SESSIONS),
 ]
 NEWER = "database is newer than this code: deploy the newer code or restore"
 

@@ -269,10 +269,11 @@ def test_sqlite_model_matches_inventory(sqlite_ref):
     migration 32 (error log): error_events, error_acks, two triggers, idx_error_events_created and one automatic
     index (error_acks.error_id UNIQUE): 31 tables, 28 triggers, 20 named indexes, 12 automatic; plus migration 34
     (reply_templates, two triggers, idx_reply_templates_topic): 32 tables, 30 triggers, 21 named indexes, 12 automatic; plus migration 35
-    (grid_layouts, no trigger, one automatic index for its primary key): 33 tables, 30 triggers, 21 named indexes, 13 automatic."""
+    (grid_layouts, no trigger, one automatic index for its primary key): 33 tables, 30 triggers, 21 named indexes, 13 automatic; plus migration 36
+    (staff_sessions, no trigger, one automatic index for its primary key): 34 tables, 30 triggers, 21 named indexes, 14 automatic."""
     model = sqlite_model(sqlite_ref)
     tables = {t for t in model["tables"] if not t.startswith("sqlite_")}
-    assert len(tables) == 33
+    assert len(tables) == 34
     assert len(model["triggers"]) == 30
     assert sum(len(t["indexes"]) for t in model["tables"].values()) == 21
     conn = sqlite3.connect(sqlite_ref)
@@ -280,7 +281,7 @@ def test_sqlite_model_matches_inventory(sqlite_ref):
         auto = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND sql IS NULL").fetchone()[0]
     finally:
         conn.close()
-    assert auto == 13
+    assert auto == 14
     assert all(t["message"] for t in model["triggers"].values())
 
 

@@ -761,6 +761,19 @@ MIGRATIONS = [
     PRAGMA user_version = 35;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- Staff sessions that survive a browser refresh (password sign-in): the SHA-256 of a random token kept in the
+    -- person's cookie, never the token. Idle and age limits are checked on resume; sign-out deletes the row.
+    CREATE TABLE IF NOT EXISTS staff_sessions (
+        token_hash TEXT PRIMARY KEY,
+        staff_email TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now')),
+        last_seen TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now'))
+    );
+    PRAGMA user_version = 36;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
@@ -2214,6 +2227,47 @@ def reset_grid_layout(actor, grid_id):
     """Back to the default layout. Nothing saved is not an error."""
     with connect(write=True) as conn:
         conn.execute("DELETE FROM grid_layouts WHERE staff_email = ? AND grid_id = ?", (actor.lower(), grid_id))
+
+
+# --- Staff sessions that survive a refresh (2026-12-17) ---------------------------------------------------------------
+
+STAFF_SESSION_MAX_DAYS = 30  # however active, a sign-in older than this ends
+_TOKEN_HASH_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def create_staff_session(actor, token_hash):
+    """Remember a signed-in person under the SHA-256 (hex) of the random token their browser keeps. ValueError when the
+    hash is not a SHA-256 digest. Also drops sessions past the hard age cap."""
+    if not _TOKEN_HASH_RE.fullmatch(token_hash or ""):
+        raise ValueError("A staff session token is a SHA-256 hex digest.")
+    with connect(write=True) as conn:
+        conn.execute("DELETE FROM staff_sessions WHERE created_at < ?", (_utcnow(timedelta(days=STAFF_SESSION_MAX_DAYS)),))
+        conn.execute("INSERT INTO staff_sessions (token_hash, staff_email, created_at, last_seen) VALUES (?, ?, ?, ?)",
+                     (token_hash, actor.lower(), _utcnow(), _utcnow()))
+
+
+def resume_staff_session(token_hash, idle_minutes):
+    """The email behind this token when it is known, younger than the hard cap and not idle for idle_minutes (this
+    counts as activity); otherwise None, and an idle or too old session is deleted. A malformed token is nobody."""
+    if not _TOKEN_HASH_RE.fullmatch(token_hash or ""):
+        return None
+    with connect(write=True) as conn:
+        row = conn.execute("SELECT staff_email, created_at, last_seen FROM staff_sessions WHERE token_hash = ?",
+                           (token_hash,)).fetchone()
+        if row is None:
+            return None
+        if (row["last_seen"] < _utcnow(timedelta(minutes=idle_minutes))
+                or row["created_at"] < _utcnow(timedelta(days=STAFF_SESSION_MAX_DAYS))):
+            conn.execute("DELETE FROM staff_sessions WHERE token_hash = ?", (token_hash,))
+            return None
+        conn.execute("UPDATE staff_sessions SET last_seen = ? WHERE token_hash = ?", (_utcnow(), token_hash))
+        return row["staff_email"]
+
+
+def end_staff_session(actor, token_hash):
+    """Sign-out: delete the person's own session. Someone else's token, or none, is not an error."""
+    with connect(write=True) as conn:
+        conn.execute("DELETE FROM staff_sessions WHERE token_hash = ? AND staff_email = ?", (token_hash, actor.lower()))
 
 
 def ensure_default_reply_templates():

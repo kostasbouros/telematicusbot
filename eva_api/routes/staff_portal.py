@@ -260,6 +260,40 @@ def reset_grid_layout(grid_id: GridId, principal: Principal = Depends(STAFF_SELF
     return Response(status_code=204)
 
 
+class StaffLoginToken(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token_hash: str = Field(max_length=200)  # the db judges the shape: malformed resumes to nobody, create raises
+
+
+class StaffLoginResume(StaffLoginToken):
+    idle_minutes: float = Field(ge=1, le=1440)
+
+
+# Resuming happens before anyone is known (a browser refresh): the admin token alone, no actor, like the login rate limit.
+UNATTRIBUTED_WRITE = access(("admin:write",), role=None)
+
+
+@_route("post", "/v1/staff-login-sessions", ["create_staff_session"], "post_staff_login_sessions",
+        "Remember the signed-in caller under the SHA-256 of their browser's session token", role="staff", status_code=204)
+def create_staff_session(body: StaffLoginToken, principal: Principal = Depends(STAFF_SELF_WRITE)):
+    dbcall.call(db.create_staff_session, principal.actor, body.token_hash)
+    return Response(status_code=204)
+
+
+@_route("post", "/v1/staff-login-sessions/resume", ["resume_staff_session"], "post_staff_login_sessions_resume",
+        "Who a browser's session token belongs to (null when unknown, idle or too old); counts as activity", role="staff",
+        scope="admin:write")
+def resume_staff_session(body: StaffLoginResume, _: Principal = Depends(UNATTRIBUTED_WRITE)):
+    return JSONResponse({"email": dbcall.call(db.resume_staff_session, body.token_hash, body.idle_minutes)})
+
+
+@_route("post", "/v1/staff-login-sessions/end", ["end_staff_session"], "post_staff_login_sessions_end",
+        "Sign out: delete the caller's own session token", role="staff", status_code=204)
+def end_staff_session(body: StaffLoginToken, principal: Principal = Depends(STAFF_SELF_WRITE)):
+    dbcall.call(db.end_staff_session, principal.actor, body.token_hash)
+    return Response(status_code=204)
+
+
 @_route("get", "/v1/reply-suggestions", ["past_staff_replies"], "get_reply_suggestions",
         "How colleagues replied to earlier chats on this topic and language (no author)", role="editor")
 def reply_suggestions(topic: Annotated[str, Query(min_length=1, max_length=40)],

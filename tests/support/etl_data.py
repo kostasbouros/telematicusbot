@@ -80,6 +80,7 @@ def add_edge_cases():
     db.acknowledge_error(ids["error_event"], synth.EDITOR, "checked " + GREEK)  # error_events, then error_acks
     db.add_reply_template(synth.EDITOR, "general", "both", "Ευχαριστώ " + GREEK, "Reply text " + GREEK)  # reply_templates
     db.save_grid_layout(synth.EDITOR, "translations.lines", [{"colId": "key", "width": 180, "sort": "asc", "sortIndex": 0}])  # grid_layouts
+    db.create_staff_session(synth.EDITOR, "e" * 64)  # staff_sessions
     db.health_write()
     ids.update(add_extreme_ids())
     return ids

@@ -47,7 +47,7 @@ TABLES = (
     "takeover_events", "lessons", "reviews", "conversation_scores", "erasure_log", "eval_cache", "eval_runs",
     "budget_alerts", "rate_buckets", "health_check", "settings_values", "settings_revisions", "staff_activity",
     "ui_languages", "ui_strings", "ui_translations", "api_idempotency", "error_events", "error_acks",
-    "reply_templates", "grid_layouts",
+    "reply_templates", "grid_layouts", "staff_sessions",
 )
 # Columns that may hold a date-only value ('2090-06-01'); it becomes midnight UTC (contract change C2).
 DATE_ONLY_OK = {("content_revisions", "review_due"), ("content_revisions", "expires_at"), ("lessons", "expires_at")}

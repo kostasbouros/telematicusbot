@@ -1,0 +1,7 @@
+{
+ "function": "end_staff_session",
+ "result": {
+  "after_own_end": null,
+  "someone_elses_end_changes_nothing": "ana@example.com"
+ }
+}

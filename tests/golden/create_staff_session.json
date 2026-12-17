@@ -1,0 +1,11 @@
+{
+ "function": "create_staff_session",
+ "result": {
+  "resumed": "ana@example.com",
+  "short_hash": {
+   "message": "A staff session token is a SHA-256 hex digest.",
+   "raises": "ValueError"
+  },
+  "unknown": null
+ }
+}

@@ -42,7 +42,7 @@ ROUTED = {name: getattr(settings, name) for name in ("settings_version", "settin
         "ui_translation_rows", "ui_translation", "add_ui_translation", "set_ui_translation_status",
         "add_ui_language", "set_ui_language_enabled")} | {
     name: getattr(staff_portal, name) for name in (
-        "open_handoffs", "pickup", "staff_reply", "reply_templates", "add_reply_template", "archive_reply_template", "grid_layout", "save_grid_layout", "reset_grid_layout", "past_staff_replies", "handback", "takeover_events", "conversation_continuations", "count_tickets", "count_feedback",
+        "open_handoffs", "pickup", "staff_reply", "reply_templates", "add_reply_template", "archive_reply_template", "grid_layout", "save_grid_layout", "reset_grid_layout", "create_staff_session", "resume_staff_session", "end_staff_session", "past_staff_replies", "handback", "takeover_events", "conversation_continuations", "count_tickets", "count_feedback",
         "list_feedback", "get_feedback", "dismiss_feedback", "list_grounding_flags", "mark_grounding_reviewed",
         "accuracy_stats", "outcome_stats", "list_ratings", "add_review", "current_reviews", "review_history",
         "latest_scores", "score_spend_since", "admin_conversations", "message_timeline", "usage_by_model", "usage_by_day",

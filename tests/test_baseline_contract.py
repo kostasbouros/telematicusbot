@@ -863,6 +863,31 @@ def c_save_grid_layout(w, tmp):
 
 
 @case
+def c_create_staff_session(w, tmp):
+    h = "a" * 64
+    db.create_staff_session("Ana@Example.com", h)
+    return {"resumed": db.resume_staff_session(h, 60), "short_hash": attempt(db.create_staff_session, "ana@example.com", "abc"),
+            "unknown": db.resume_staff_session("b" * 64, 60)}
+
+
+@case
+def c_resume_staff_session(w, tmp):
+    h = "c" * 64
+    db.create_staff_session("ana@example.com", h)
+    return {"first": db.resume_staff_session(h, 60), "malformed": db.resume_staff_session("not-a-hash", 60)}
+
+
+@case
+def c_end_staff_session(w, tmp):
+    h = "d" * 64
+    db.create_staff_session("ana@example.com", h)
+    db.end_staff_session("bob@example.com", h)
+    still = db.resume_staff_session(h, 60)
+    db.end_staff_session("Ana@Example.com", h)
+    return {"someone_elses_end_changes_nothing": still, "after_own_end": db.resume_staff_session(h, 60)}
+
+
+@case
 def c_reset_grid_layout(w, tmp):
     db.save_grid_layout("ana@example.com", "g", [{"colId": "a"}])
     db.save_grid_layout("ana@example.com", "h", [{"colId": "a"}])

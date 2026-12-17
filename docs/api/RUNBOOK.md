@@ -55,6 +55,32 @@ All three services share one network namespace (the small `net` service). The ap
 connection without TLS, are accepted only on loopback. Only port 8501 is published. The API and database ports never
 are.
 
+### Update the Compose VM to the latest `master` (eva-vm)
+Merge the pull request on GitHub first (the PR shows **Merged**). Then, from your own machine:
+```bash
+ssh -t eva-vm ~/deploy.sh
+```
+`~/deploy.sh` lives on the VM, outside the checkout, so `git pull` never changes it. In order it: refuses to run if
+`~/telematicusbot` has local edits; stops with `Already up to date` if `master` has nothing new; takes a backup
+(`ops.py backup --dir data/backups`); fast-forwards to `origin/master`; builds the new image while the old one keeps
+serving; restarts with `docker compose up -d --wait` and checks `https://bot.telematix.gr/_stcore/health`. The
+database volume (`eva_eva-pg`), the backups (`eva_eva-data`) and the `.env` files are never touched; the API applies
+new migrations at start-up.
+- `Deployed <commit> ... Public site healthy.`: done.
+- `!! Not healthy ...`: the message prints the rollback command (`git checkout <old> && sudo docker compose up -d
+  --build --wait`). A migration may already have run: restore a backup only if data is damaged.
+- `ssh -t eva-vm "~/deploy.sh --force"` rebuilds and restarts without new commits.
+
+Optional, after a deploy: check that the newest backup restores (section 5):
+```bash
+ssh eva-vm "cd ~/telematicusbot && sudo docker compose exec -T api python ops.py restore-test --dir data/backups"
+```
+`"integrity": "ok"` and `"mismatch": {}` mean it restored with the same row counts. Then copy the backup off the VM.
+
+Never run `docker compose down -v` (it deletes the database volume), and never edit files in the VM's checkout (the
+next deploy refuses to run). Avoid VS Code Remote-SSH on this 2 GB VM: its server once starved Postgres of memory
+and froze the machine.
+
 ### Without Docker (one machine, two terminals)
 ```bash
 EVA_ENV_FILE=.env.api python -m uvicorn eva_api.app:create_app --factory --host 127.0.0.1 --port 8000 --workers 1

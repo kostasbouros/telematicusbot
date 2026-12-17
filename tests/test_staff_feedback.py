@@ -1,5 +1,5 @@
 """Operator feedback on the staff pages: notices after actions, the Settings confirm step, wording, UTC, week labels."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
@@ -9,6 +9,7 @@ import db
 import kpi
 import lesson_policy
 import staff_analytics
+from tests.support import raw
 
 PAGES = Path(__file__).parent.parent / "pages"
 ADMIN, LESSONS, REVIEW, AUDIT = (str(PAGES / f"{n}.py") for n in ("admin", "lessons", "review", "audit"))
@@ -100,3 +101,47 @@ def test_audit_budget_lines_use_plain_period_names(sign_in, monkeypatch):
     at = _open(AUDIT, sign_in)
     text = " ".join(c.value for c in at.caption)
     assert "Today (" in text and "This month (" in text and "day:" not in text
+
+
+def _review_form_for(sign_in, **conversation):
+    """A chat in last week's sample (abandoned: a customer message, no outcome), opened in the review form."""
+    cid = db.create_conversation("busy", **conversation)
+    db.append_messages(cid, [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"},
+                             {"role": "user", "content": "again"}, {"role": "assistant", "content": "ok"}])
+    moved = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+    with raw.connect() as conn:  # test-only: put the chat in last week, the page's default
+        conn.execute("UPDATE conversations SET created_at = ? WHERE id = ?", (moved, cid))
+        conn.execute("UPDATE messages SET created_at = ? WHERE conversation_id = ?", (moved, cid))
+    at = _open(REVIEW, sign_in)
+    at.selectbox(key="review_conversation").select(cid).run(timeout=30)
+    assert not at.exception
+    return at, cid
+
+
+def test_review_links_are_pickers_with_instructions_not_typed_ids(sign_in):
+    lesson = db.propose_lesson("Ask for the plate first.", "ana@example.com", 10)
+    item = db.create_item(db.list_categories()[0]["id"], "Reset a password", "Body text")
+    rev = db.list_revisions(item)[0]["id"]
+    at, cid = _review_form_for(sign_in, lesson_ids=[lesson], content_revision_ids=[rev])
+    key = f"{cid}_new"
+    assert not any(n.label in ("Lesson id", "Content revision id") for n in at.number_input)
+    case = at.selectbox(key=f"case_{key}")
+    assert case.options[0] and lesson_policy.case_ids()[0] in case.options[0]
+    lesson_box = at.selectbox(key=f"lesson_{key}")
+    assert any("Ask for the plate first." in o for o in lesson_box.options)
+    rev_box = at.selectbox(key=f"rev_{key}")
+    assert any("Reset a password" in o for o in rev_box.options)
+    assert any("Leave a link empty" in c.value for c in at.caption)
+
+
+def test_review_saves_the_ids_behind_the_picked_names(sign_in):
+    lesson = db.propose_lesson("Ask for the plate first.", "ana@example.com", 10)
+    at, cid = _review_form_for(sign_in, lesson_ids=[lesson])
+    key = f"{cid}_new"
+    at.selectbox(key=f"tag_{key}").select("good").run(timeout=30)
+    at.selectbox(key=f"lesson_{key}").select(lesson).run(timeout=30)
+    at.selectbox(key=f"case_{key}").select(lesson_policy.case_ids()[0]).run(timeout=30)
+    next(b for b in at.button if b.key == f"save_{key}").click().run(timeout=30)
+    row = db.review_history(cid)[0]
+    assert row["linked_lesson_id"] == lesson and row["linked_case_id"] == lesson_policy.case_ids()[0]
+    assert row["linked_revision_id"] is None

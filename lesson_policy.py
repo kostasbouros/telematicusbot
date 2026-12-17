@@ -21,6 +21,17 @@ def case_ids(path=CASES_PATH):
     return [str(json.loads(line)["id"]) for line in lines if line.strip()]
 
 
+def case_labels(path=CASES_PATH):
+    """{case id: one line that says what the case tests}, for a picker: id, intent, then the start of the question."""
+    out = {}
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            c = json.loads(line)
+            asked = " ".join(str(c.get("input") or "").split())
+            out[str(c["id"])] = f"#{c['id']} · {c.get('intent') or 'no intent'} · {asked[:70]}"
+    return out
+
+
 def problems(text, customer_texts=()):
     """Reasons the text may not be a lesson (empty list = acceptable)."""
     text = (text or "").strip()

@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import streamlit as st
 
 import config
+import lesson_policy
 import store as db
 import kpi
 from staff import friendly_error, require_staff, staff_email, staff_nav, transcript
@@ -75,6 +76,41 @@ def _week_picker():
     return week
 
 
+def _short(text, n=70):
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= n else text[:n - 1] + "…"
+
+
+def _links(cid, key):
+    """The three optional links of a finding, as pickers: the lessons and knowledge this chat was given (frozen on it
+    when it started) and the golden-set cases. Returns (case id, lesson id, revision id), each None when not picked."""
+    chat = db.get_conversation(cid) or {}
+    used = set(chat.get("lesson_ids") or [])
+    lessons = {x["id"]: x for x in db.list_lessons() if x["id"] in used}
+    revisions = {x["revision_id"]: x for x in db.content_by_revision_ids(chat.get("content_revision_ids") or [])}
+    cases = lesson_policy.case_labels()
+    st.caption("Links are optional. Leave a link empty unless this finding led to a fix. Pick, never type: the lists "
+               "show only what this chat used, or the golden-set cases.")
+    cols = st.columns(3)
+    case = cols[0].selectbox(
+        "Regression case", list(cases), format_func=cases.get, index=None, key=f"case_{key}",
+        placeholder="None", help="A golden-set test that now covers this problem, so it cannot come back unnoticed. "
+                                 "Pick one when you added or found a test for it.")
+    lesson = cols[1].selectbox(
+        "Lesson used in this chat", list(lessons), index=None, key=f"lesson_{key}", placeholder="None",
+        format_func=lambda i: f"L{i} · {lessons[i]['status']} · {_short(lessons[i]['text'], 50)}",
+        help="A short rule staff taught the bot (Lessons page) that was part of this chat's instructions. Pick it if "
+             "it caused or should have prevented this problem.")
+    revision = cols[2].selectbox(
+        "Knowledge entry used in this chat", list(revisions), index=None, key=f"rev_{key}", placeholder="None",
+        format_func=lambda i: f"r{i} · {revisions[i]['category']} · {revisions[i]['title']}",
+        help="A knowledge entry (Admin > Content) the bot read in this chat. Pick it if its wording led to the wrong "
+             "answer and needs editing.")
+    if not lessons and not revisions:
+        st.caption("This chat has no lessons or knowledge entries on record.")
+    return case, lesson, revision
+
+
 def _finding_form(cid, week, reason, supersedes=None):
     key = f"{cid}_{supersedes or 'new'}"
     tag = st.selectbox("Tag", config.REVIEW_TAGS, format_func=_LABEL.get, index=None, key=f"tag_{key}")
@@ -84,10 +120,7 @@ def _finding_form(cid, week, reason, supersedes=None):
     disposition = cols[1].selectbox("Disposition", config.DISPOSITIONS, format_func=_LABEL.get, index=None,
                                     key=f"disp_{key}", disabled=not failure)
     intent = cols[2].selectbox("Intent", config.REVIEW_INTENTS, index=None, key=f"intent_{key}")
-    links = st.columns(3)
-    case_id = links[0].text_input("Regression case id", key=f"case_{key}").strip() or None
-    lesson_id = links[1].number_input("Lesson id", min_value=1, value=None, step=1, key=f"lesson_{key}")
-    revision_id = links[2].number_input("Content revision id", min_value=1, value=None, step=1, key=f"rev_{key}")
+    case_id, lesson_id, revision_id = _links(cid, key)
     ready = tag is not None and (not failure or (severity is not None and disposition is not None))
     if failure and not ready:
         st.caption("A failure needs a severity and one disposition (“none” is a choice).")

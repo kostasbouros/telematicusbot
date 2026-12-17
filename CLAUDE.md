@@ -111,8 +111,8 @@
   description is HTML (Details / Summary / Customer / Conversation, every value escaped) and carries the customer's whole
   chat (customer and Eva text only, redacted as stored; newest part when over 30000 characters), decided 2026-12-16.
 - Support form (app.py, 2026-12-16): phone required; email optional (handoff_tickets.contact_email, migration 33, real
-  detail like the phone: staff editors only, HIDDEN for viewers); the contact time is a picked date and time stored as
-  "YYYY-MM-DD HH:MM" in preferred_contact_time (server-local wall clock, like LIVE_CHAT_HOURS).
+  detail like the phone: staff editors only, HIDDEN for viewers); the form no longer asks for a contact date/time
+  (removed 2026-12-17; preferred_contact_time stays in the schema, empty from the form, still filled by the model tool).
 - Admin settings: app_settings.SETTINGS is the registry (help text, ranges, locks). Overrides live in settings_values,
   history in append-only settings_revisions; app_settings.refresh() (app.py, staff.require_staff, ops.py) reloads
   config when the version changes, keeping locked attributes. Only STAFF_ADMINS (env-only) may save; locked settings

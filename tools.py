@@ -21,7 +21,7 @@ def active():
     return config.TOOLS + ([config.PRODUCT_SWITCH_TOOL] if products.enabled() else [])
 # C4: a customer's explicit yes, matched on _norm() text at the start of a short message. [CONFIRM] word list.
 _YES = re.compile(r"^\W*(?:yes+|yeah+|yep|ok+(?:ay)?|sure|confirm\w*|correct|go ahead|submit|proceed|ναι+|εντα[ξκ]ει|οκ|σωστα|"
-                  r"επιβεβαιων\w*|μαλιστα|καταχωρησ\w*|φυσικα|βεβαι\w*|ασφαλω[σς]|προχωρ\w*|αμε|nai+|entaxei|swsta|sosta)(?!\w)")
+                  r"επιβεβαιων\w*|μαλιστα|καταχωρησ\w*|φυσικα|βεβαια|βεβαιω[σς]|ασφαλω[σς]|προχωρα\w*|προχωρη[σς]τε|προχωρησε|αμε|nai+|entaxei|swsta|sosta)(?!\w)")
 # A yes that goes on to change something is not a yes to the readback: "ναι αλλά άλλαξε το τηλέφωνο", "yes but ...".
 _BUT = re.compile(r"\b(?:αλλα|ομως|ωστοσο|εκτος|οχι|περιμεν\w*|αλλαξ\w*|διορθωσ\w*|but|however|except|no|wait|change)\b")
 

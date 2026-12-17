@@ -101,3 +101,13 @@ def test_every_instruction_for_filing_a_request_asks_for_the_readback_and_the_ye
 def test_escalation_stays_free_of_any_confirmation_step():
     assert "confirm" not in _description("escalate_to_human").lower()
     assert "yes" not in _description("escalate_to_human").lower().split()
+
+
+@pytest.mark.parametrize("words", ["προχωρημένος χρήστης είμαι", "βεβαιωμένο ότι δεν ήρθε", "προχωρημένο πακέτο"])
+def test_words_that_only_start_like_a_yes_are_not_a_yes(words):
+    assert tools.is_yes(words) is False
+
+
+@pytest.mark.parametrize("words", ["βέβαια", "Βεβαίως!", "προχώρα", "προχωρήστε", "προχωράμε", "okay"])
+def test_the_real_yes_forms_still_count(words):
+    assert tools.is_yes(words) is True

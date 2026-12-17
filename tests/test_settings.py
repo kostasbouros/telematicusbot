@@ -216,6 +216,25 @@ def test_admin_gets_an_inline_error_then_confirms_a_change(sign_in, monkeypatch)
     assert db.settings_history()[0]["actor"] == "boss@example.com"
 
 
+def _group_open(at, setting):
+    """Whether the expander that holds this setting's field is open on screen."""
+    holder = next(e for e in at.expander if any(t.key == f"set_{setting}" for t in e.text_input))
+    return holder.proto.expanded
+
+
+def test_the_group_stays_open_after_review_and_after_apply(sign_in, monkeypatch):
+    """The page used to jump to the bottom with the group closed: applying emptied the staged list, the group no
+    longer 'held a pending change' and its title changed ('· 1 changed here'), so Streamlit rebuilt it closed."""
+    at = _page(sign_in, monkeypatch, admin=True)
+    at.text_input(key="set_MAX_TOOL_ROUNDS").set_value("7").run(timeout=30)
+    next(b for b in at.button if b.label == "Review change").click().run(timeout=30)
+    assert _group_open(at, "MAX_TOOL_ROUNDS")
+    at.text_input(key="conf_reason").set_value("longer tool chains").run(timeout=30)
+    next(b for b in at.button if b.label == "Apply").click().run(timeout=30)
+    assert any("MAX_TOOL_ROUNDS updated" in s.value for s in at.success)
+    assert _group_open(at, "MAX_TOOL_ROUNDS")
+
+
 def test_admins_count_as_editors(sign_in, monkeypatch):
     import staff
     sign_in("boss@example.com", None)

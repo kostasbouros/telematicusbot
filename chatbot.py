@@ -1112,7 +1112,7 @@ class ChatBot:
             return "duplicate", {"request_number": db.request_number(existing), "message": TICKET_MESSAGE}
         if len(db.list_tickets(cid)) >= config.MAX_TICKETS_PER_CONVERSATION:
             return self._capped(cid)
-        if func_name == "create_support_request" and not self._confirmed():
+        if func_name == "create_support_request" and not (self._confirmed() or self._yes_to_readback(func_params)):
             self.ss.confirm_pending_turn = self._turn_start
             return "needs_confirmation", {"status": "needs_confirmation", "message": CONFIRM_FIRST}
         kind = "request" if func_name == "create_support_request" else "escalation"
@@ -1137,6 +1137,20 @@ class ChatBot:
     def _capped(self, cid):
         numbers = ", ".join(f"REQ-{t['ref']}" for t in sorted(db.list_tickets(cid), key=lambda t: t["id"]))
         return "capped", {"error": TICKET_CAP.format(numbers=numbers)}
+
+    def _yes_to_readback(self, params):
+        """C4: also confirmed when the customer's short yes follows a reply that already showed THIS request's contact
+        phone (and plate, when it has one) in words. The model sometimes reads the details back before calling the
+        tool, so no readback turn was recorded; asking again made customers confirm twice. Code-checked, never a
+        model flag: a yes after a reply that did not show these details confirms nothing."""
+        if not tools.is_yes(self._title):
+            return False
+        prior = next((m for m in reversed(self.ss.messages[:self._turn_start]) if m["role"] == "assistant"), None)
+        if prior is None:
+            return False
+        shown = unmask(_text_of(prior["content"]), self.ss.pii).casefold()
+        values = [unmask(params.get(field, ""), self.ss.pii).strip().casefold() for field in ("contact_phone", "plate")]
+        return all(not value or value in shown for value in values)
 
     def _confirmed(self):
         """C4: the customer said yes, in this turn, to a readback asked for in an earlier turn. Never model input."""

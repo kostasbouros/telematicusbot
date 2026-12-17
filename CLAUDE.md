@@ -74,7 +74,9 @@
   CSS/i18n and staff.STAFF_CSS (tests/test_security.py); customer and model text goes through guardrails.safe_markdown.
 - Every tool call writes one tool_audit row (ChatBot.handle_tool_use). create_support_request needs a code-detected
   customer yes in a later turn (tools.is_yes), never a model flag; idempotency key per (conversation, summary); cap
-  MAX_TICKETS_PER_CONVERSATION. The output check (guardrails.output_flags) withholds a reply from display only.
+  MAX_TICKETS_PER_CONVERSATION. A yes also counts (2026-12-17, ChatBot._yes_to_readback) when the reply right before it already
+  showed this request's phone (and plate) in words: the model often reads back before calling the tool, so no pending turn
+  exists. A yes after a reply that did not show them confirms nothing. The output check (guardrails.output_flags) withholds a reply from display only.
 - Live takeover (C02/A05, pages/inbox.py): a staff reply is an assistant row with messages.staff_actor (db.staff_reply,
   holder only); who holds a chat is derived from append-only takeover_events (db.takeover_holder, idle = released).
   While held the AI makes no call (ChatBot.save_held_turn). Never show staff_actor to the customer or a model.

@@ -48,6 +48,29 @@ def staff_reply(conversation_id, actor, text):
     return None if body is None else codec.field(body, "message_id", int)
 
 
+def reply_templates(topic, language):
+    return codec.field(_request("GET", "/v1/reply-templates", params={"topic": topic, "language": language}), "items", list)
+
+
+def add_reply_template(actor, topic, language, title, body):
+    client.require_staff_actor(actor)
+    result = _request("POST", "/v1/reply-templates", key=uuid.uuid4().hex,
+                      body={"topic": topic, "language": language, "title": title, "text": body})
+    return codec.field(result, "id", int)
+
+
+def archive_reply_template(template_id, actor):
+    client.require_staff_actor(actor)
+    return _request("POST", f"/v1/reply-templates/{template_id}/archive", absent={"not_found": False}) is not False
+
+
+def past_staff_replies(topic, language, exclude_conversation=None, limit=8):
+    params = {"topic": topic, "language": language, "limit": limit}
+    if exclude_conversation is not None:
+        params["exclude_conversation"] = exclude_conversation
+    return codec.field(_request("GET", "/v1/reply-suggestions", params=params), "items", list)
+
+
 def handback(conversation_id, actor):
     client.require_staff_actor(actor)
     result = _request("POST", f"/v1/conversations/{conversation_id}/handbacks",

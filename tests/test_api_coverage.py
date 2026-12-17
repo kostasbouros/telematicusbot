@@ -28,6 +28,7 @@ INTERNAL = {
     "import_content": 'first-run defaults, run by the API at start-up',
     "ensure_default_items": 'start-up, same',
     "content_is_empty": 'start-up, same',
+    "ensure_default_reply_templates": 'first-run defaults, run by the API at start-up',
     "ensure_ui_strings": 'start-up default UI text',
     "record_eval_run": 'evals/ stays direct (D9)',
     "put_eval_result": 'evals/ only',

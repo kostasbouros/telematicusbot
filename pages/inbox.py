@@ -9,9 +9,12 @@ import streamlit as st
 import config
 import store as db
 from guardrails import redact_pii
-from staff import notify, require_staff, session_active, show_notices, staff_email, staff_nav, transcript
+from staff import (friendly_error, notify, require_staff, session_active, show_notices, staff_email, staff_nav,
+                   transcript)
 
 REFRESH_S = 15  # the queue and the open chat refresh by themselves; typing in the reply box is never lost
+TOPICS = ["general", *config.REQUEST_TYPES]
+LANGUAGES = ["both", "el", "en"]
 
 st.title("Inbox")
 EDITOR = require_staff() == "editor"
@@ -74,7 +77,66 @@ elif pick_col.button("Pick up" if holder is None else f"Held by {holder}", type=
 
 _live_transcript(chosen)
 
+def _fill_reply(text):
+    """Callback of every Use button: only puts the text in the reply box. It makes no data call (callbacks run before
+    require_staff() binds the signed-in person), and nothing is sent until the agent presses Send."""
+    st.session_state["reply_text"] = text
+
+
+def _suggestions(conversation_id):
+    """Pre-set answers for this chat's topic and language: the library, then how colleagues replied before."""
+    tickets = db.list_tickets(conversation_id)
+    topic = (tickets[0]["request_type"] if tickets else None) or "other"
+    chat = db.get_conversation(conversation_id) or {}
+    language = chat.get("language") or "el"
+    with st.expander(f"Suggested replies · {topic} · {language}", expanded=True):
+        st.caption("Click Use to put a reply in the box below. Edit it, then press Send: nothing is sent by itself.")
+        for template in db.reply_templates(topic, language):
+            text_col, use_col, archive_col = st.columns([7, 1, 1], vertical_alignment="center")
+            text_col.text(f"{template['title']}\n{template['body']}")  # plain text: staff words are never rendered as markup
+            use_col.button("Use", key=f"use_tpl_{template['id']}", on_click=_fill_reply, args=(template["body"],))
+            if archive_col.button("Archive", key=f"archive_tpl_{template['id']}",
+                                  help="Takes it out of the suggestions. Templates are never deleted."):
+                db.archive_reply_template(template["id"], me)
+                notify("success", "Template archived.")
+                st.rerun()
+        past = db.past_staff_replies(topic, language, conversation_id)
+        if past:
+            st.markdown("**How colleagues replied to similar chats**")
+        for n, reply in enumerate(past):
+            text_col, use_col, save_col = st.columns([7, 1, 2], vertical_alignment="center")
+            text_col.text(reply["text"])
+            text_col.caption(f"used {reply['uses']} times" if reply["uses"] != 1 else "used once")
+            use_col.button("Use", key=f"use_past_{n}", on_click=_fill_reply, args=(reply["text"],))
+            if save_col.button("Save as template", key=f"save_past_{n}"):
+                try:
+                    db.add_reply_template(me, topic, language, reply["text"][:60], reply["text"])
+                    notify("success", "Saved as a template.")
+                    st.rerun()
+                except ValueError as exc:
+                    st.error(friendly_error(exc))
+        with st.container(border=True):
+            st.markdown("**Add a template**")
+            first, second = st.columns(2)
+            template_topic = first.selectbox("Topic", TOPICS, index=TOPICS.index(topic) if topic in TOPICS else 0, key="tpl_topic")
+            template_language = second.selectbox("Language", LANGUAGES, key="tpl_language",
+                                                 index=LANGUAGES.index(language) if language in LANGUAGES else 0)
+            template_title = st.text_input("Title", key="tpl_title", max_chars=80)
+            template_text = st.text_area("Text", key="tpl_text", max_chars=config.MAX_INPUT_CHARS,
+                                         help="Do not type personal data: it is redacted when saved.")
+            if st.button("Add template", key="tpl_add"):
+                try:
+                    db.add_reply_template(me, template_topic, template_language, template_title, template_text)
+                    for key in ("tpl_title", "tpl_text"):
+                        st.session_state.pop(key, None)
+                    notify("success", "Template added.")
+                    st.rerun()
+                except ValueError as exc:
+                    st.error(friendly_error(exc))
+
+
 if holder == me:
+    _suggestions(chosen)
     with st.form("reply_form", clear_on_submit=True):
         text = st.text_area("Reply to the customer", key="reply_text", max_chars=config.MAX_INPUT_CHARS,
                             help="Do not type personal data. Phone numbers, Greek plates, emails, card numbers and IBANs are "

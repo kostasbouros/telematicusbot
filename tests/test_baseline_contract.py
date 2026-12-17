@@ -814,6 +814,57 @@ def c_takeover_events(w, tmp):
 
 
 @case
+def c_add_reply_template(w, tmp):
+    return {"id": db.add_reply_template("Ana@Example.com", "billing", "en", "Invoice", "We will resend it: 6912345678"),
+            "stored": db.reply_templates("billing", "en"),
+            "bad_topic": attempt(db.add_reply_template, "ana@example.com", "nonsense", "en", "T", "B"),
+            "bad_language": attempt(db.add_reply_template, "ana@example.com", "other", "xx-yy-zz-ww", "T", "B"),
+            "bad_title": attempt(db.add_reply_template, "ana@example.com", "other", "en", "", "B"),
+            "bad_text": attempt(db.add_reply_template, "ana@example.com", "other", "en", "T", "  ")}
+
+
+@case
+def c_reply_templates(w, tmp):
+    db.add_reply_template(synth.STAFF, "no_communication", "en", "Offline", "We are checking.")
+    db.add_reply_template(synth.STAFF, "general", "both", "Thanks", "Thank you.")
+    db.add_reply_template(synth.STAFF, "no_communication", "el", "Εκτός", "Ελέγχουμε.")
+    return {"en": db.reply_templates("no_communication", "en"), "el": db.reply_templates("no_communication", "el"),
+            "other_topic": db.reply_templates("billing", "en"), "empty": db.reply_templates("battery", "de")}
+
+
+@case
+def c_archive_reply_template(w, tmp):
+    first = db.add_reply_template(synth.STAFF, "other", "en", "One", "First.")
+    db.add_reply_template(synth.STAFF, "other", "en", "Two", "Second.")
+    return {"archived": db.archive_reply_template(first, "Boss@Example.com"),
+            "again": db.archive_reply_template(first, synth.STAFF), "missing": db.archive_reply_template(9999, synth.STAFF),
+            "left": db.reply_templates("other", "en")}
+
+
+@case
+def c_ensure_default_reply_templates(w, tmp):
+    db.ensure_default_reply_templates()
+    first = len(db.reply_templates("general", "en"))
+    db.ensure_default_reply_templates()
+    return {"general_en": first, "again": len(db.reply_templates("general", "en")),
+            "no_communication_el": len(db.reply_templates("no_communication", "el"))}
+
+
+@case
+def c_past_staff_replies(w, tmp):
+    for who, text in ((synth.STAFF, "We are checking your tracker."), ("other@example.com", "We are checking your tracker."),
+                      (synth.STAFF, "Is it plugged in?")):
+        cid = db.create_conversation("help")
+        db.append_messages(cid, [{"role": "user", "content": "offline"}])
+        db.create_ticket(cid, "escalation", {"summary": "s", "urgency": "high", "request_type": "no_communication"})
+        db.pickup(cid, who)
+        db.staff_reply(cid, who, text)
+    return {"el": db.past_staff_replies("no_communication", "el"), "en": db.past_staff_replies("no_communication", "en"),
+            "other": db.past_staff_replies("billing", "el"), "limited": db.past_staff_replies("no_communication", "el", limit=1),
+            "excluding": db.past_staff_replies("no_communication", "el", exclude_conversation=w["c4"])}
+
+
+@case
 def c_open_handoffs(w, tmp):
     out = {"now": db.open_handoffs()}
     db.set_handoff_reason(w["c1"], "keyword")

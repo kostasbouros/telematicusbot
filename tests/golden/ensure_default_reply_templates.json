@@ -1,0 +1,8 @@
+{
+ "function": "ensure_default_reply_templates",
+ "result": {
+  "again": 4,
+  "general_en": 4,
+  "no_communication_el": 6
+ }
+}

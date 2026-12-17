@@ -78,6 +78,7 @@ def add_edge_cases():
     ids["date_only_revision"] = revision
     ids["error_event"] = db.record_error("functional", "mail", "handoff_mail_failed", "SMTPException", conversation_id=BIG_ID)
     db.acknowledge_error(ids["error_event"], synth.EDITOR, "checked " + GREEK)  # error_events, then error_acks
+    db.add_reply_template(synth.EDITOR, "general", "both", "Ευχαριστώ " + GREEK, "Reply text " + GREEK)  # reply_templates
     db.health_write()
     ids.update(add_extreme_ids())
     return ids

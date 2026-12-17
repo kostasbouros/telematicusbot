@@ -387,6 +387,16 @@ customer:
 
 Editors can always pick up a chat. There are no notifications: staff watch the Inbox.
 
+### Reply suggestions
+
+While you hold a chat, a **Suggested replies** box above the reply field offers pre-set answers for the chat's topic
+(its request type) and language: first the **template library** (editors add and archive templates right there; the
+first run ships about a dozen per language, Greek wording to be confirmed), then **How colleagues replied to similar
+chats**: earlier staff replies on the same topic and language, identical texts merged with a use count and no author.
+**Use** only puts the text in the reply box. Edit it and press **Send**: nothing is sent by itself and no model is
+involved. **Save as template** turns a good past reply into a library template. Templates are never edited or deleted
+(archive one and add a new one); their text is redacted like any staff reply.
+
 Migration 25 adds `messages.staff_actor` and `takeover_events`.
 
 ## Usage and cost audit

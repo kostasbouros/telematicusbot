@@ -1,0 +1,55 @@
+{
+ "function": "reply_templates",
+ "result": {
+  "el": [
+   {
+    "body": "Ελέγχουμε.",
+    "id": 3,
+    "language": "el",
+    "title": "Εκτός",
+    "topic": "no_communication"
+   },
+   {
+    "body": "Thank you.",
+    "id": 2,
+    "language": "both",
+    "title": "Thanks",
+    "topic": "general"
+   }
+  ],
+  "empty": [
+   {
+    "body": "Thank you.",
+    "id": 2,
+    "language": "both",
+    "title": "Thanks",
+    "topic": "general"
+   }
+  ],
+  "en": [
+   {
+    "body": "We are checking.",
+    "id": 1,
+    "language": "en",
+    "title": "Offline",
+    "topic": "no_communication"
+   },
+   {
+    "body": "Thank you.",
+    "id": 2,
+    "language": "both",
+    "title": "Thanks",
+    "topic": "general"
+   }
+  ],
+  "other_topic": [
+   {
+    "body": "Thank you.",
+    "id": 2,
+    "language": "both",
+    "title": "Thanks",
+    "topic": "general"
+   }
+  ]
+ }
+}

@@ -48,7 +48,7 @@ def _first_run_and_retention():
     import config
     import i18n
     import prompts
-    for step in (prompts.ensure_default_content, i18n.ensure_default_ui_text,
+    for step in (prompts.ensure_default_content, i18n.ensure_default_ui_text, db.ensure_default_reply_templates,
                  lambda: db.purge_older_than(config.RETENTION_DAYS), db.idempotency_purge):
         try:
             step()

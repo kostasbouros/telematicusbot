@@ -1,0 +1,17 @@
+{
+ "function": "archive_reply_template",
+ "result": {
+  "again": false,
+  "archived": true,
+  "left": [
+   {
+    "body": "Second.",
+    "id": 2,
+    "language": "en",
+    "title": "Two",
+    "topic": "other"
+   }
+  ],
+  "missing": false
+ }
+}

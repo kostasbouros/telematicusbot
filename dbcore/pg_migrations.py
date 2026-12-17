@@ -665,6 +665,31 @@ CONTACT_EMAIL = """
 ALTER TABLE handoff_tickets ADD COLUMN contact_email text;
 """
 
+REPLY_TEMPLATES = """
+-- Same as SQLite migration 34: the Inbox's reply-template library. Archived, never deleted or edited; eva_ro has no access.
+CREATE TABLE reply_templates (
+    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    topic       text NOT NULL,
+    language    text NOT NULL,
+    title       text NOT NULL,
+    body        text NOT NULL,
+    created_by  text NOT NULL,
+    created_at  timestamptz(0) NOT NULL DEFAULT eva_now_s(),
+    archived_at timestamptz(0),
+    archived_by text
+);
+CREATE INDEX idx_reply_templates_topic ON reply_templates (topic, language) WHERE archived_at IS NULL;
+CREATE TRIGGER reply_templates_no_delete BEFORE DELETE ON reply_templates
+    FOR EACH ROW EXECUTE FUNCTION eva_refuse('reply templates are archived, never deleted');
+CREATE TRIGGER reply_templates_fixed BEFORE UPDATE ON reply_templates
+    FOR EACH ROW WHEN (OLD.archived_at IS NOT NULL OR NEW.topic IS DISTINCT FROM OLD.topic
+        OR NEW.language IS DISTINCT FROM OLD.language OR NEW.title IS DISTINCT FROM OLD.title
+        OR NEW.body IS DISTINCT FROM OLD.body OR NEW.created_by IS DISTINCT FROM OLD.created_by)
+    EXECUTE FUNCTION eva_refuse('a reply template is not edited: archive it and add a new one');
+GRANT SELECT, INSERT ON reply_templates TO eva_app;
+GRANT UPDATE (archived_at, archived_by) ON reply_templates TO eva_app;
+"""
+
 PG_MIGRATIONS = [
     (28, "baseline = SQLite migrations 1-28", BASELINE),
     (29, "perf indexes (prompt 9)", PERF_INDEXES),
@@ -672,6 +697,7 @@ PG_MIGRATIONS = [
     (31, "product-scoped chat (product MVP)", PRODUCT_SCOPE),
     (32, "error log (Admin > Errors)", ERROR_LOG),
     (33, "support form email (handoff_tickets.contact_email)", CONTACT_EMAIL),
+    (34, "inbox reply templates", REPLY_TEMPLATES),
 ]
 NEWER = "database is newer than this code: deploy the newer code or restore"
 

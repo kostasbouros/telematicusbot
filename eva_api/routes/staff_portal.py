@@ -232,6 +232,68 @@ def archive_reply_template(template_id: Annotated[int, Path(alias="id")], princi
     return Response(status_code=204)
 
 
+class GridLayout(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    layout: list[dict[str, Any]] = Field(max_length=db.GRID_MAX_COLUMNS)
+
+
+GridId = Annotated[str, Path(alias="grid_id", min_length=1, max_length=80)]
+
+
+@_route("get", "/v1/grid-layouts/{grid_id}", ["grid_layout"], "get_grid_layouts_id",
+        "The caller's saved column layout for one staff grid (null when none)", role="staff", scope="admin:read")
+def grid_layout(grid_id: GridId, principal: Principal = Depends(STAFF_SELF)):
+    return JSONResponse({"layout": dbcall.call(db.grid_layout, principal.actor, grid_id)})
+
+
+@_route("put", "/v1/grid-layouts/{grid_id}", ["save_grid_layout"], "put_grid_layouts_id",
+        "Save the caller's column widths, order and sort for one staff grid", role="staff", status_code=204)
+def save_grid_layout(grid_id: GridId, body: GridLayout, principal: Principal = Depends(STAFF_SELF_WRITE)):
+    dbcall.call(db.save_grid_layout, principal.actor, grid_id, body.layout)
+    return Response(status_code=204)
+
+
+@_route("delete", "/v1/grid-layouts/{grid_id}", ["reset_grid_layout"], "delete_grid_layouts_id",
+        "Reset the caller's layout of one staff grid to the default", role="staff", status_code=204)
+def reset_grid_layout(grid_id: GridId, principal: Principal = Depends(STAFF_SELF_WRITE)):
+    dbcall.call(db.reset_grid_layout, principal.actor, grid_id)
+    return Response(status_code=204)
+
+
+class StaffLoginToken(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token_hash: str = Field(max_length=200)  # the db judges the shape: malformed resumes to nobody, create raises
+
+
+class StaffLoginResume(StaffLoginToken):
+    idle_minutes: float = Field(ge=1, le=1440)
+
+
+# Resuming happens before anyone is known (a browser refresh): the admin token alone, no actor, like the login rate limit.
+UNATTRIBUTED_WRITE = access(("admin:write",), role=None)
+
+
+@_route("post", "/v1/staff-login-sessions", ["create_staff_session"], "post_staff_login_sessions",
+        "Remember the signed-in caller under the SHA-256 of their browser's session token", role="staff", status_code=204)
+def create_staff_session(body: StaffLoginToken, principal: Principal = Depends(STAFF_SELF_WRITE)):
+    dbcall.call(db.create_staff_session, principal.actor, body.token_hash)
+    return Response(status_code=204)
+
+
+@_route("post", "/v1/staff-login-sessions/resume", ["resume_staff_session"], "post_staff_login_sessions_resume",
+        "Who a browser's session token belongs to (null when unknown, idle or too old); counts as activity", role="staff",
+        scope="admin:write")
+def resume_staff_session(body: StaffLoginResume, _: Principal = Depends(UNATTRIBUTED_WRITE)):
+    return JSONResponse({"email": dbcall.call(db.resume_staff_session, body.token_hash, body.idle_minutes)})
+
+
+@_route("post", "/v1/staff-login-sessions/end", ["end_staff_session"], "post_staff_login_sessions_end",
+        "Sign out: delete the caller's own session token", role="staff", status_code=204)
+def end_staff_session(body: StaffLoginToken, principal: Principal = Depends(STAFF_SELF_WRITE)):
+    dbcall.call(db.end_staff_session, principal.actor, body.token_hash)
+    return Response(status_code=204)
+
+
 @_route("get", "/v1/reply-suggestions", ["past_staff_replies"], "get_reply_suggestions",
         "How colleagues replied to earlier chats on this topic and language (no author)", role="editor")
 def reply_suggestions(topic: Annotated[str, Query(min_length=1, max_length=40)],

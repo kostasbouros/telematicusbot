@@ -335,6 +335,25 @@
         "title": "ErrorEvent",
         "type": "object"
       },
+      "GridLayout": {
+        "additionalProperties": false,
+        "properties": {
+          "layout": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 200,
+            "title": "Layout",
+            "type": "array"
+          }
+        },
+        "required": [
+          "layout"
+        ],
+        "title": "GridLayout",
+        "type": "object"
+      },
       "IdsBody": {
         "additionalProperties": false,
         "properties": {
@@ -1424,6 +1443,43 @@
           "reason"
         ],
         "title": "SettingValue",
+        "type": "object"
+      },
+      "StaffLoginResume": {
+        "additionalProperties": false,
+        "properties": {
+          "idle_minutes": {
+            "maximum": 1440.0,
+            "minimum": 1.0,
+            "title": "Idle Minutes",
+            "type": "number"
+          },
+          "token_hash": {
+            "maxLength": 200,
+            "title": "Token Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token_hash",
+          "idle_minutes"
+        ],
+        "title": "StaffLoginResume",
+        "type": "object"
+      },
+      "StaffLoginToken": {
+        "additionalProperties": false,
+        "properties": {
+          "token_hash": {
+            "maxLength": 200,
+            "title": "Token Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token_hash"
+        ],
+        "title": "StaffLoginToken",
         "type": "object"
       },
       "StaffReply": {
@@ -10458,6 +10514,371 @@
         "x-min-role": "editor"
       }
     },
+    "/v1/grid-layouts/{grid_id}": {
+      "delete": {
+        "operationId": "delete_grid_layouts_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "grid_id",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 1,
+              "title": "Grid Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Wrong scope, role or locked setting"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found (also: not authorised for this conversation)"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused by a business rule or a trigger (code says which)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation failed, or idempotency key reused with a different body"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "API rate limit (Retry-After)"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error (generic text only)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Database busy or unreachable (Retry-After when retryable)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "admin:write"
+            ]
+          }
+        ],
+        "summary": "Reset the caller's layout of one staff grid to the default",
+        "tags": [
+          "staff-portal"
+        ],
+        "x-db-functions": [
+          "reset_grid_layout"
+        ],
+        "x-min-role": "staff"
+      },
+      "get": {
+        "operationId": "get_grid_layouts_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "grid_id",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 1,
+              "title": "Grid Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Wrong scope, role or locked setting"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found (also: not authorised for this conversation)"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused by a business rule or a trigger (code says which)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation failed, or idempotency key reused with a different body"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "API rate limit (Retry-After)"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error (generic text only)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Database busy or unreachable (Retry-After when retryable)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "admin:read"
+            ]
+          }
+        ],
+        "summary": "The caller's saved column layout for one staff grid (null when none)",
+        "tags": [
+          "staff-portal"
+        ],
+        "x-db-functions": [
+          "grid_layout"
+        ],
+        "x-min-role": "staff"
+      },
+      "put": {
+        "operationId": "put_grid_layouts_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "grid_id",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 1,
+              "title": "Grid Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GridLayout"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Wrong scope, role or locked setting"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found (also: not authorised for this conversation)"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused by a business rule or a trigger (code says which)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation failed, or idempotency key reused with a different body"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "API rate limit (Retry-After)"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error (generic text only)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Database busy or unreachable (Retry-After when retryable)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "admin:write"
+            ]
+          }
+        ],
+        "summary": "Save the caller's column widths, order and sort for one staff grid",
+        "tags": [
+          "staff-portal"
+        ],
+        "x-db-functions": [
+          "save_grid_layout"
+        ],
+        "x-min-role": "staff"
+      }
+    },
     "/v1/grounding-flags": {
       "get": {
         "operationId": "get_grounding_flags",
@@ -14438,6 +14859,356 @@
           "spend_between"
         ],
         "x-min-role": "none"
+      }
+    },
+    "/v1/staff-login-sessions": {
+      "post": {
+        "operationId": "post_staff_login_sessions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffLoginToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Wrong scope, role or locked setting"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found (also: not authorised for this conversation)"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused by a business rule or a trigger (code says which)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation failed, or idempotency key reused with a different body"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "API rate limit (Retry-After)"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error (generic text only)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Database busy or unreachable (Retry-After when retryable)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "admin:write"
+            ]
+          }
+        ],
+        "summary": "Remember the signed-in caller under the SHA-256 of their browser's session token",
+        "tags": [
+          "staff-portal"
+        ],
+        "x-db-functions": [
+          "create_staff_session"
+        ],
+        "x-min-role": "staff"
+      }
+    },
+    "/v1/staff-login-sessions/end": {
+      "post": {
+        "operationId": "post_staff_login_sessions_end",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffLoginToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Wrong scope, role or locked setting"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found (also: not authorised for this conversation)"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused by a business rule or a trigger (code says which)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation failed, or idempotency key reused with a different body"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "API rate limit (Retry-After)"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error (generic text only)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Database busy or unreachable (Retry-After when retryable)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "admin:write"
+            ]
+          }
+        ],
+        "summary": "Sign out: delete the caller's own session token",
+        "tags": [
+          "staff-portal"
+        ],
+        "x-db-functions": [
+          "end_staff_session"
+        ],
+        "x-min-role": "staff"
+      }
+    },
+    "/v1/staff-login-sessions/resume": {
+      "post": {
+        "operationId": "post_staff_login_sessions_resume",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffLoginResume"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Wrong scope, role or locked setting"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found (also: not authorised for this conversation)"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused by a business rule or a trigger (code says which)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation failed, or idempotency key reused with a different body"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "API rate limit (Retry-After)"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error (generic text only)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Database busy or unreachable (Retry-After when retryable)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "admin:write"
+            ]
+          }
+        ],
+        "summary": "Who a browser's session token belongs to (null when unknown, idle or too old); counts as activity",
+        "tags": [
+          "staff-portal"
+        ],
+        "x-db-functions": [
+          "resume_staff_session"
+        ],
+        "x-min-role": "staff"
       }
     },
     "/v1/staff-sessions/current": {

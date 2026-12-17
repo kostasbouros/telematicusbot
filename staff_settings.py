@@ -7,6 +7,7 @@ import streamlit as st
 import app_settings as aps
 import store as db
 from store import uidata
+import staff_grid
 from staff import friendly_error
 
 _SOURCE = {"override": ":material/edit: changed here", ".env": ":material/description: from .env",
@@ -175,8 +176,8 @@ def _history(admin):
     if not rows:
         st.caption("No changes yet: every value comes from .env or the default.")
         return
-    st.dataframe([{"When (UTC)": r["created_at"], "Setting": r["name"], "From": r["old_display"],
-                   "To": r["new_display"], "By": r["actor"], "Reason": r["reason"]} for r in rows], hide_index=True)
+    staff_grid.grid("settings.1", [{"When (UTC)": r["created_at"], "Setting": r["name"], "From": r["old_display"],
+                   "To": r["new_display"], "By": r["actor"], "Reason": r["reason"]} for r in rows])
     revertible = [r for r in rows if aps.SETTINGS.get(r["name"]) and aps.SETTINGS[r["name"]].kind != "secret"
                   and not aps.SETTINGS[r["name"]].lock and r["old_display"] is not None]
     if not admin or not revertible:
@@ -202,6 +203,7 @@ def render(admin, actor):
         st.info("Read-only: only administrators can change settings. Ask someone listed in STAFF_ADMINS.",
                 icon=":material/visibility:")
     staged = _staged()
+    worked_in = st.session_state.setdefault("settings_worked_in", set())  # groups the person has staged a change in
     newest = next(reversed(staged), None)  # the confirm list opens under the row that was added last
     query = st.text_input("Find a setting", placeholder="e.g. budget, rate, gemini", key="set_query").strip().lower()
     overrides = db.settings_overrides()
@@ -217,8 +219,11 @@ def render(admin, actor):
             continue
         changed = sum(s.name in overrides for s in items)
         title = f"{group} ({len(items)})" + (f" · {changed} changed here" if changed else "")
-        holds_pending = any(s.name in staged for s in items)
-        with st.expander(title, expanded=bool(query) or holds_pending, icon=":material/lock:" if group == "Locked" else None):
+        if any(s.name in staged for s in items):
+            worked_in.add(group)  # stays open after Apply too: the person is still working here
+        # A fixed key: the title changes after an apply ("· 1 changed here") and a new title would rebuild the group closed.
+        with st.expander(title, expanded=bool(query) or group in worked_in, key=f"settings_group_{group}",
+                         icon=":material/lock:" if group == "Locked" else None):
             for s in items:
                 _row(s, overrides, last, admin, secret_set)
                 if s.name == newest:

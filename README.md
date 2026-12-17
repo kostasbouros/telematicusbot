@@ -261,6 +261,13 @@ STAFF_PASSWORD_HASHES=ana@example.com=scrypt$<salt>$<hash>,bob@example.com=scryp
 After 5 wrong attempts a username waits 15 minutes. A wrong username and a wrong password get the same message. The
 idle timeout and the allowlist check apply as with OIDC; **Sign out** is at the top of every staff page.
 
+A browser refresh keeps you signed in (decided 2026-12-17): signing in puts a random token in a browser cookie
+(`eva_staff_session`, `SameSite=Strict`, `Secure` on https) and the database keeps only its SHA-256 and your email
+(`staff_sessions`, never the token). A refresh or a new tab resumes from the cookie and lands on the same page, as long
+as you were active within `STAFF_IDLE_MINUTES` (hard cap 30 days) and are still on an allowlist. **Sign out** deletes
+the stored token and the cookie. The cookie is set by a small script, so it is not `HttpOnly`; a stolen cookie is
+worth no more than a signed-in browser tab and stops working at the idle timeout.
+
 A content save that looks like instructions to Eva ("ignore previous instructions", role statements such as
 `system:`, prompt tags, or a link to a website no current content mentions) is held back. The editor sees what was
 flagged and a diff, and must tick an acknowledgement before it is saved; the flags are kept on the revision.
@@ -396,6 +403,14 @@ chats**: earlier staff replies on the same topic and language, identical texts m
 **Use** only puts the text in the reply box. Edit it and press **Send**: nothing is sent by itself and no model is
 involved. **Save as template** turns a good past reply into a library template. Templates are never edited or deleted
 (archive one and add a new one); their text is redacted like any staff reply.
+
+### Saved table layouts
+
+Every staff table (Translations, Audit, Admin, Inbox, ...) remembers **your** column widths, column order, hidden columns
+and sort. Drag a column edge, move a header or click it to sort: the next visit, from any browser, opens the table the
+same way. Under each table, **Reset layout** returns that table to the default. Layouts are per person and per table;
+only column ids and numbers are stored (never cell text), in `grid_layouts` (migration 35). Developers: use
+`staff_grid.grid("page.table", rows)` instead of `st.dataframe`; the id must stay the same for the same table.
 
 Migration 25 adds `messages.staff_actor` and `takeover_events`.
 

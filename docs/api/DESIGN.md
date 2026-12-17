@@ -153,6 +153,12 @@ transaction per call and fixed row shapes do not need it.
 | 112 | `POST /v1/reply-templates` | admin:write | editor | `add_reply_template` | 201 | required | Body `topic`, `language`, `title`, `text`; the text is redacted. A change is a new template. 422 with the db message on a bad value. |
 | 113 | `POST /v1/reply-templates/{id}/archive` | admin:write | editor | `archive_reply_template` | 204 |  | 404 when it does not exist or is archived already. Templates are never deleted. |
 | 114 | `GET /v1/reply-suggestions` | admin:write | editor | `past_staff_replies` | 200 |  | Query `topic`, `language`, optional `exclude_conversation`, `limit` (1-20, default 8): how colleagues replied, merged with a use count, no author. |
+| 115 | `GET /v1/grid-layouts/{grid_id}` | admin:read | staff | `grid_layout` | 200 |  | The caller's own saved column layout for one staff grid (2026-12-17); `layout` is null when none. Identity from the session, never the request. |
+| 116 | `PUT /v1/grid-layouts/{grid_id}` | admin:write | staff | `save_grid_layout` | 204 |  | Replaces the caller's layout (column ids, widths, hide, sort only); 409 with the db message on a bad id or layout. |
+| 117 | `DELETE /v1/grid-layouts/{grid_id}` | admin:write | staff | `reset_grid_layout` | 204 |  | Reset layout: back to the default; nothing saved is not an error. |
+| 118 | `POST /v1/staff-login-sessions` | admin:write | staff | `create_staff_session` | 204 |  | Remember the signed-in caller under the SHA-256 of their browser's session token (2026-12-17, password sign-in survives a refresh). Only the hash is stored. |
+| 119 | `POST /v1/staff-login-sessions/resume` | admin:write | none | `resume_staff_session` | 200 |  | Who a token hash belongs to (`email` null when unknown, idle or past the hard cap); counts as activity. Unattributed on purpose: nobody is signed in yet after a refresh. POST keeps the hash out of the URL. |
+| 120 | `POST /v1/staff-login-sessions/end` | admin:write | staff | `end_staff_session` | 204 |  | Sign out: deletes the caller's own token only. |
 
 **INTERNAL (no route), with the reason:**
 

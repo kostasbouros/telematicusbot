@@ -288,6 +288,50 @@ def test_confirmation_over_two_turns_then_a_marked_ticket():
     assert _statuses() == ["needs_confirmation", "ok"]
 
 
+def test_yes_to_a_plain_text_readback_files_the_ticket_without_asking_again():
+    """The model read the details back in words instead of calling the tool first, the customer said yes: the tool
+    must not ask for a second confirmation (reported 2026-12-17, a Greek chat)."""
+    client = FakeClient(
+        message(text("Μπαταρία, [PLATE_1], [PHONE_1]. Είναι σωστά; Απαντήστε «ναι».")),
+        message(tool_use("create_support_request", REQUEST)),
+        message(text("Έγινε.")),
+    )
+    ss = session()
+    bot = ChatBot(ss, client)
+    list(bot.stream_reply("Μπαταρία στο ΙΚΧ-1234, 6912345678", config.MODEL))
+    assert db.list_tickets() == []
+    list(bot.stream_reply("ναι", config.MODEL))
+    ticket = db.list_tickets()[0]
+    assert ticket["summary"].startswith(tools.AI_MARK) and ticket["contact_phone"] == "6912345678"
+    assert _statuses() == ["ok"]
+
+
+def test_yes_after_a_reply_that_did_not_show_the_details_still_needs_the_readback():
+    client = FakeClient(
+        message(text("Ευχαριστώ, θα το δούμε.")),  # no phone, no plate: nothing was read back
+        message(tool_use("create_support_request", REQUEST)),
+        message(text("Θέλετε να το καταχωρήσω;")),
+    )
+    ss = session()
+    bot = ChatBot(ss, client)
+    list(bot.stream_reply("Μπαταρία στο ΙΚΧ-1234, 6912345678", config.MODEL))
+    list(bot.stream_reply("ναι", config.MODEL))
+    assert db.list_tickets() == [] and _statuses() == ["needs_confirmation"]
+
+
+def test_a_readback_of_other_details_does_not_confirm_this_request():
+    client = FakeClient(
+        message(text("Μπαταρία, [PLATE_1], [PHONE_1]. Είναι σωστά;")),
+        message(tool_use("create_support_request", REQUEST | {"contact_phone": "[PHONE_2]"})),
+        message(text("ok")),
+    )
+    ss = session()
+    bot = ChatBot(ss, client)
+    list(bot.stream_reply("Μπαταρία στο ΙΚΧ-1234, 6912345678 ή 6999999999", config.MODEL))
+    list(bot.stream_reply("ναι", config.MODEL))
+    assert db.list_tickets() == [] and _statuses() == ["needs_confirmation"]
+
+
 def test_yes_in_the_same_turn_as_the_readback_does_not_confirm():
     client = FakeClient(message(tool_use("create_support_request", REQUEST),
                                 tool_use("create_support_request", REQUEST, id="t2")), message(text("ok")))

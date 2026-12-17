@@ -1,0 +1,11 @@
+{
+ "function": "reset_grid_layout",
+ "result": {
+  "g": null,
+  "h": [
+   {
+    "colId": "a"
+   }
+  ]
+ }
+}

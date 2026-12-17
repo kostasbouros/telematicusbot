@@ -1,4 +1,5 @@
 """K1 knowledge governance (review, approve, publish, expiry) and the K2 frozen seed renderer version."""
+from tests.support.grids import grids
 import hashlib
 from datetime import date, timedelta
 import json
@@ -286,7 +287,7 @@ def test_approve_form_prefills_review_due_180_days_but_keeps_a_set_date(sign_in)
 def test_admin_never_verified_tab_lists_live_content(sign_in):
     at = _admin(sign_in)
     at.segmented_control(key="queue_filter").set_value("never").run(timeout=30)
-    assert any(len(d.value) == len(db.never_verified()) for d in at.dataframe)
+    assert any(len(d.value) == len(db.never_verified()) for d in grids(at))
 
 def _admin(sign_in, email="ana@example.com", role="editor"):
     sign_in(email, role)
@@ -327,7 +328,7 @@ def test_admin_expiry_and_unverified_tabs_render(sign_in):
     assert not at.exception
     for key, column in (("expiring", "Expires (UTC)"), ("unverified", "Status")):
         at.segmented_control(key="queue_filter").set_value(key).run(timeout=30)
-        assert any(column in f.value.columns and "Soon" in f.value["Item"].values for f in at.dataframe)
+        assert any(column in f.value.columns and "Soon" in f.value["Item"].values for f in grids(at))
 
 
 def test_viewer_gets_no_review_or_publish_buttons(sign_in):

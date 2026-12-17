@@ -842,6 +842,61 @@ def c_archive_reply_template(w, tmp):
 
 
 @case
+def c_grid_layout(w, tmp):
+    layout = [{"colId": "key", "width": 200, "sort": "asc", "sortIndex": 0}, {"colId": "by", "hide": True}]
+    before = db.grid_layout("Ana@Example.com", "translations.lines")
+    db.save_grid_layout("Ana@Example.com", "translations.lines", layout)
+    return {"before": before, "after": db.grid_layout("ana@example.com", "translations.lines"),
+            "someone_else": db.grid_layout("bob@example.com", "translations.lines"),
+            "other_grid": db.grid_layout("ana@example.com", "audit.1")}
+
+
+@case
+def c_save_grid_layout(w, tmp):
+    db.save_grid_layout("ana@example.com", "g", [{"colId": "a", "width": 100}])
+    db.save_grid_layout("ana@example.com", "g", [{"colId": "a", "width": 150.4}])
+    return {"replaced": db.grid_layout("ana@example.com", "g"),
+            "bad_id": attempt(db.save_grid_layout, "ana@example.com", "no spaces", []),
+            "bad_sort": attempt(db.save_grid_layout, "ana@example.com", "g", [{"colId": "a", "sort": "up"}]),
+            "unknown_key": attempt(db.save_grid_layout, "ana@example.com", "g", [{"colId": "a", "x": 1}]),
+            "unchanged": db.grid_layout("ana@example.com", "g")}
+
+
+@case
+def c_create_staff_session(w, tmp):
+    h = "a" * 64
+    db.create_staff_session("Ana@Example.com", h)
+    return {"resumed": db.resume_staff_session(h, 60), "short_hash": attempt(db.create_staff_session, "ana@example.com", "abc"),
+            "unknown": db.resume_staff_session("b" * 64, 60)}
+
+
+@case
+def c_resume_staff_session(w, tmp):
+    h = "c" * 64
+    db.create_staff_session("ana@example.com", h)
+    return {"first": db.resume_staff_session(h, 60), "malformed": db.resume_staff_session("not-a-hash", 60)}
+
+
+@case
+def c_end_staff_session(w, tmp):
+    h = "d" * 64
+    db.create_staff_session("ana@example.com", h)
+    db.end_staff_session("bob@example.com", h)
+    still = db.resume_staff_session(h, 60)
+    db.end_staff_session("Ana@Example.com", h)
+    return {"someone_elses_end_changes_nothing": still, "after_own_end": db.resume_staff_session(h, 60)}
+
+
+@case
+def c_reset_grid_layout(w, tmp):
+    db.save_grid_layout("ana@example.com", "g", [{"colId": "a"}])
+    db.save_grid_layout("ana@example.com", "h", [{"colId": "a"}])
+    db.reset_grid_layout("Ana@Example.com", "g")
+    db.reset_grid_layout("ana@example.com", "g")
+    return {"g": db.grid_layout("ana@example.com", "g"), "h": db.grid_layout("ana@example.com", "h")}
+
+
+@case
 def c_ensure_default_reply_templates(w, tmp):
     db.ensure_default_reply_templates()
     first = len(db.reply_templates("general", "en"))

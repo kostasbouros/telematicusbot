@@ -747,6 +747,33 @@ MIGRATIONS = [
     PRAGMA user_version = 34;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- Saved grid layouts: each staff person's column widths, order and sort for each staff table. A UI preference
+    -- (columns ids and numbers only, no text from the data), so the current value is replaced in place.
+    CREATE TABLE IF NOT EXISTS grid_layouts (
+        staff_email TEXT NOT NULL,
+        grid_id TEXT NOT NULL,
+        layout TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now')),
+        PRIMARY KEY (staff_email, grid_id)
+    );
+    PRAGMA user_version = 35;
+    COMMIT;
+    """,
+    """
+    BEGIN;
+    -- Staff sessions that survive a browser refresh (password sign-in): the SHA-256 of a random token kept in the
+    -- person's cookie, never the token. Idle and age limits are checked on resume; sign-out deletes the row.
+    CREATE TABLE IF NOT EXISTS staff_sessions (
+        token_hash TEXT PRIMARY KEY,
+        staff_email TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now')),
+        last_seen TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now'))
+    );
+    PRAGMA user_version = 36;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
@@ -2152,6 +2179,95 @@ def archive_reply_template(template_id, actor):
         conn.execute("UPDATE reply_templates SET archived_at = ?, archived_by = ? WHERE id = ?",
                      (_utcnow(), actor.lower(), template_id))
     return True
+
+
+# --- Saved grid layouts (2026-12-17) ----------------------------------------------------------------------------------
+
+GRID_ID_RE = re.compile(r"[A-Za-z0-9_.\-]{1,80}")
+GRID_MAX_COLUMNS = 200
+GRID_COLUMN_KEYS = {"colId": str, "width": (int, float), "hide": bool, "sort": str, "sortIndex": int}
+
+
+def _checked_layout(layout):
+    """The layout as a list of column states, or ValueError: a list of {colId, width?, hide?, sort?, sortIndex?}."""
+    if not isinstance(layout, list) or len(layout) > GRID_MAX_COLUMNS:
+        raise ValueError("A grid layout is a list of at most %d columns." % GRID_MAX_COLUMNS)
+    for col in layout:
+        if not isinstance(col, dict) or not isinstance(col.get("colId"), str) or not 1 <= len(col["colId"]) <= 80:
+            raise ValueError("Every column needs a colId.")
+        for key, value in col.items():
+            kind = GRID_COLUMN_KEYS.get(key)
+            if kind is None or isinstance(value, bool) != (kind is bool) or not isinstance(value, kind):
+                raise ValueError("Unsupported column setting.")
+        if col.get("sort") not in (None, "asc", "desc"):
+            raise ValueError("A column sorts asc or desc.")
+    return layout
+
+
+def grid_layout(actor, grid_id):
+    """The person's saved layout for this grid, or None."""
+    with connect() as conn:
+        row = conn.execute("SELECT layout FROM grid_layouts WHERE staff_email = ? AND grid_id = ?",
+                           (actor.lower(), grid_id)).fetchone()
+    return json.loads(row["layout"]) if row else None
+
+
+def save_grid_layout(actor, grid_id, layout):
+    """Replace the person's layout for this grid. ValueError (a message the page can show) on a bad id or layout."""
+    if not GRID_ID_RE.fullmatch(grid_id or ""):
+        raise ValueError("A grid id is 1 to 80 letters, digits, dots, dashes or underscores.")
+    text = json.dumps(_checked_layout(layout), separators=(",", ":"))
+    with connect(write=True) as conn:
+        conn.execute("INSERT INTO grid_layouts (staff_email, grid_id, layout, updated_at) VALUES (?, ?, ?, ?) "
+                     "ON CONFLICT(staff_email, grid_id) DO UPDATE SET layout = excluded.layout, "
+                     "updated_at = excluded.updated_at", (actor.lower(), grid_id, text, _utcnow()))
+
+
+def reset_grid_layout(actor, grid_id):
+    """Back to the default layout. Nothing saved is not an error."""
+    with connect(write=True) as conn:
+        conn.execute("DELETE FROM grid_layouts WHERE staff_email = ? AND grid_id = ?", (actor.lower(), grid_id))
+
+
+# --- Staff sessions that survive a refresh (2026-12-17) ---------------------------------------------------------------
+
+STAFF_SESSION_MAX_DAYS = 30  # however active, a sign-in older than this ends
+_TOKEN_HASH_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def create_staff_session(actor, token_hash):
+    """Remember a signed-in person under the SHA-256 (hex) of the random token their browser keeps. ValueError when the
+    hash is not a SHA-256 digest. Also drops sessions past the hard age cap."""
+    if not _TOKEN_HASH_RE.fullmatch(token_hash or ""):
+        raise ValueError("A staff session token is a SHA-256 hex digest.")
+    with connect(write=True) as conn:
+        conn.execute("DELETE FROM staff_sessions WHERE created_at < ?", (_utcnow(timedelta(days=STAFF_SESSION_MAX_DAYS)),))
+        conn.execute("INSERT INTO staff_sessions (token_hash, staff_email, created_at, last_seen) VALUES (?, ?, ?, ?)",
+                     (token_hash, actor.lower(), _utcnow(), _utcnow()))
+
+
+def resume_staff_session(token_hash, idle_minutes):
+    """The email behind this token when it is known, younger than the hard cap and not idle for idle_minutes (this
+    counts as activity); otherwise None, and an idle or too old session is deleted. A malformed token is nobody."""
+    if not _TOKEN_HASH_RE.fullmatch(token_hash or ""):
+        return None
+    with connect(write=True) as conn:
+        row = conn.execute("SELECT staff_email, created_at, last_seen FROM staff_sessions WHERE token_hash = ?",
+                           (token_hash,)).fetchone()
+        if row is None:
+            return None
+        if (row["last_seen"] < _utcnow(timedelta(minutes=idle_minutes))
+                or row["created_at"] < _utcnow(timedelta(days=STAFF_SESSION_MAX_DAYS))):
+            conn.execute("DELETE FROM staff_sessions WHERE token_hash = ?", (token_hash,))
+            return None
+        conn.execute("UPDATE staff_sessions SET last_seen = ? WHERE token_hash = ?", (_utcnow(), token_hash))
+        return row["staff_email"]
+
+
+def end_staff_session(actor, token_hash):
+    """Sign-out: delete the person's own session. Someone else's token, or none, is not an error."""
+    with connect(write=True) as conn:
+        conn.execute("DELETE FROM staff_sessions WHERE token_hash = ? AND staff_email = ?", (token_hash, actor.lower()))
 
 
 def ensure_default_reply_templates():

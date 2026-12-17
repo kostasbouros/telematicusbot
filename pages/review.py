@@ -12,6 +12,7 @@ import config
 import lesson_policy
 import store as db
 import kpi
+import staff_grid
 from staff import friendly_error, require_staff, staff_email, staff_nav, transcript
 
 st.title("Weekly review")
@@ -140,11 +141,11 @@ def _finding_form(cid, week, reason, supersedes=None):
 def _findings(cid, week, reason):
     history = db.review_history(cid)
     if history:
-        st.dataframe([{"#": r["id"], "current": "yes" if r["current"] else "corrected", "tag": _LABEL[r["tag"]],
+        staff_grid.grid("review.1", [{"#": r["id"], "current": "yes" if r["current"] else "corrected", "tag": _LABEL[r["tag"]],
                        "severity": r["severity"], "disposition": _LABEL.get(r["disposition"]), "intent": r["intent"],
                        "case": r["linked_case_id"], "lesson": r["linked_lesson_id"],
                        "revision": r["linked_revision_id"], "replaces": r["supersedes"], "by": r["reviewer"],
-                       "at (UTC)": r["created_at"]} for r in history], hide_index=True)
+                       "at (UTC)": r["created_at"]} for r in history])
     if not EDITOR or not staff_email():
         st.caption("Only editors can record findings.")
         return
@@ -166,9 +167,9 @@ def _sample(week):
     st.caption(f"{len(sample)} conversations, {len(reviewed & {s['conversation_id'] for s in sample})} reviewed. "
                f"Every thumbs-down, handoff, not-solved and abandoned chat, plus {config.REVIEW_RANDOM_SAMPLE} "
                "random ones stratified by language.")
-    st.dataframe([{"#": s["conversation_id"], "language": s["language"], "started (UTC)": s["created_at"],
+    staff_grid.grid("review.2", [{"#": s["conversation_id"], "language": s["language"], "started (UTC)": s["created_at"],
                    "why": ", ".join(_LABEL[r] for r in s["reasons"]),
-                   "reviewed": "yes" if s["conversation_id"] in reviewed else ""} for s in sample], hide_index=True)
+                   "reviewed": "yes" if s["conversation_id"] in reviewed else ""} for s in sample])
     by_id = {s["conversation_id"]: s for s in sample}
     chosen = st.selectbox("Open a conversation", list(by_id), index=None, placeholder="Choose a conversation",
                           key="review_conversation", format_func=lambda c: f"#{c} · {', '.join(by_id[c]['reasons'])}")
@@ -199,7 +200,7 @@ def _dashboard(week):
     _tile(cols[1], "Missed handoffs (sample)", d["missed_handoff"])
     _tile(cols[2], "Escalation precision (sample)", d["escalation_precision"])
     if d["handoff_by_cause"]:
-        st.dataframe(_rows(d["handoff_by_cause"]), hide_index=True)
+        staff_grid.grid("review.3", _rows(d["handoff_by_cause"]))
     st.subheader("Feedback, fallback, repeat contact, cost")
     cols = st.columns(4)
     _tile(cols[0], "Thumbs response rate", d["thumbs_response"])
@@ -215,7 +216,7 @@ def _dashboard(week):
     st.caption(f"Total model cost of these conversations: ${d['cost_usd']:,.4f}.")
     st.markdown("**Fallback rate by intent** (reviewed conversations only; intent is set by the reviewer)")
     if d["fallback_by_intent"]:
-        st.dataframe(_rows(d["fallback_by_intent"]), hide_index=True)
+        staff_grid.grid("review.4", _rows(d["fallback_by_intent"]))
     else:
         st.caption("No reviewed conversations with an intent yet.")
 
@@ -235,8 +236,8 @@ def _scores():
     cols = st.columns(3)
     for col, verdict in zip(cols, ("pass", "fail", "unknown")):
         col.metric(verdict.capitalize(), sum(s["verdict"] == verdict for s in scores))
-    st.dataframe([{"#": s["conversation_id"], "verdict": s["verdict"], "judge": s["judge_model"],
-                   "at (UTC)": s["created_at"]} for s in reversed(scores)], hide_index=True)
+    staff_grid.grid("review.5", [{"#": s["conversation_id"], "verdict": s["verdict"], "judge": s["judge_model"],
+                   "at (UTC)": s["created_at"]} for s in reversed(scores)])
 
 
 WEEK = _week_picker()

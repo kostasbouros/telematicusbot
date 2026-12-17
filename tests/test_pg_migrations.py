@@ -72,7 +72,7 @@ def _rows(server, name):
 def test_migrate_twice_is_a_no_op(empty_db):
     server, name = empty_db
     url = server.conninfo(name, "eva_migrator")
-    assert pg_migrations.run(url) == [28, 29, 30, 31, 32, 33, 34]
+    assert pg_migrations.run(url) == [28, 29, 30, 31, 32, 33, 34, 35, 36]
     first = _rows(server, name)
     assert pg_migrations.run(url) == []
     assert _rows(server, name) == first
@@ -83,7 +83,9 @@ def test_migrate_twice_is_a_no_op(empty_db):
         (31, "product-scoped chat (product MVP)", checksum(PG_MIGRATIONS[3][2]), "eva_migrator"),
         (32, "error log (Admin > Errors)", checksum(PG_MIGRATIONS[4][2]), "eva_migrator"),
         (33, PG_MIGRATIONS[5][1], checksum(PG_MIGRATIONS[5][2]), "eva_migrator"),
-        (34, PG_MIGRATIONS[6][1], checksum(PG_MIGRATIONS[6][2]), "eva_migrator")]
+        (34, PG_MIGRATIONS[6][1], checksum(PG_MIGRATIONS[6][2]), "eva_migrator"),
+        (35, PG_MIGRATIONS[7][1], checksum(PG_MIGRATIONS[7][2]), "eva_migrator"),
+        (36, PG_MIGRATIONS[8][1], checksum(PG_MIGRATIONS[8][2]), "eva_migrator")]
 
 
 @pytest.mark.no_eva_db
@@ -93,8 +95,8 @@ def test_parallel_start_applies_each_migration_once(empty_db):
     start_at = time.time() + 3  # all 8 processes are up by then; they then race for the advisory lock
     with multiprocessing.get_context("spawn").Pool(8) as workers:
         results = workers.starmap(pg.migrate_worker, [(url, start_at)] * 8)
-    assert sorted(v for applied in results for v in applied) == [28, 29, 30, 31, 32, 33, 34]
-    assert [r[0] for r in _rows(server, name)] == [28, 29, 30, 31, 32, 33, 34]
+    assert sorted(v for applied in results for v in applied) == [28, 29, 30, 31, 32, 33, 34, 35, 36]
+    assert [r[0] for r in _rows(server, name)] == [28, 29, 30, 31, 32, 33, 34, 35, 36]
 
 
 @pytest.mark.no_eva_db
@@ -113,7 +115,7 @@ def test_app_start_runs_migrations_with_the_migrator_url(empty_db, monkeypatch):
     monkeypatch.setattr(config, "DATABASE_MIGRATOR_URL", server.conninfo(name, "eva_migrator"))
     db.init_db()
     db.init_db()
-    assert db.schema_version() == 34
+    assert db.schema_version() == 36
 
 
 @pytest.mark.no_eva_db
@@ -149,7 +151,7 @@ def test_a_failed_migration_leaves_the_previous_version(pg_eva):
     with pytest.raises(psycopg.errors.DivisionByZero):
         pg_migrations.run(server.conninfo(name, "eva_migrator"), broken)
     with server.admin(name) as conn:
-        assert conn.execute("SELECT MAX(version) FROM eva.schema_migrations").fetchone()[0] == 34
+        assert conn.execute("SELECT MAX(version) FROM eva.schema_migrations").fetchone()[0] == 36
         assert conn.execute("SELECT to_regclass('eva.half_done')").fetchone()[0] is None
 
 
@@ -180,7 +182,7 @@ def test_ops_migrate(empty_db, monkeypatch, capsys):
     assert ops.main(["migrate"]) == 0
     assert ops.main(["migrate"]) == 0
     out = capsys.readouterr().out
-    assert out == "schema version 34 (was 0)\nschema version 34: nothing to do\n"
+    assert out == "schema version 36 (was 0)\nschema version 36: nothing to do\n"
     assert "eva_migrator" not in out and "postgresql" not in out
 
 
@@ -198,7 +200,7 @@ def test_ops_migrate_on_sqlite(capsys, monkeypatch):
     monkeypatch.setattr(config, "DATABASE_URL", "")  # SQLite in a postgres run too (fresh_db pins DB_PATH to tmp)
     db.init_db()
     assert ops.main(["migrate"]) == 0
-    assert capsys.readouterr().out == "schema version 34: nothing to do\n"
+    assert capsys.readouterr().out == "schema version 36: nothing to do\n"
 
 
 @pytest.mark.no_eva_db
@@ -209,7 +211,7 @@ def test_perf_indexes_exist_and_a_database_at_28_upgrades(empty_db):
     assert pg_migrations.run(url, PG_MIGRATIONS[:1]) == [28]
     with server.admin(name) as conn:
         conn.execute("INSERT INTO eva.conversations (title) VALUES ('x')")
-    assert pg_migrations.run(url) == [29, 30, 31, 32, 33, 34]
+    assert pg_migrations.run(url) == [29, 30, 31, 32, 33, 34, 35, 36]
     with server.admin(name) as conn:
         names = {r[0] for r in conn.execute("SELECT indexname FROM pg_indexes WHERE schemaname = 'eva'")}
         assert conn.execute("SELECT count(*) FROM eva.conversations").fetchone()[0] == 1
@@ -227,7 +229,7 @@ def test_a_database_at_30_upgrades_to_product_scoping_with_its_data_shared(empty
     with server.admin(name) as conn:
         conn.execute("INSERT INTO eva.conversations (title) VALUES ('old')")
         conn.execute("INSERT INTO eva.content_categories (name, position) VALUES ('Old', 1)")
-    assert pg_migrations.run(url) == [31, 32, 33, 34]
+    assert pg_migrations.run(url) == [31, 32, 33, 34, 35, 36]
     with server.admin(name) as conn:
         assert conn.execute("SELECT product, continued_from FROM eva.conversations").fetchone() == (None, None)
         assert conn.execute("SELECT purpose FROM eva.content_categories").fetchone()[0] == "knowledge"

@@ -313,6 +313,16 @@ def sign_in(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_staff_identity_between_tests():
+    """session_active() leaves the checked person bound for a fragment's next call; in the app every staff run starts with
+    clear_staff(), in a test nothing does, so one test's person must not reach the next."""
+    import store
+    store.client.clear_staff()
+    yield
+    store.client.clear_staff()
+
+
+@pytest.fixture(autouse=True)
 def resilience_state(monkeypatch):
     """O2/O5 state is per process: every test gets fresh breakers and model slots, and backoff never really sleeps."""
     import threading

@@ -3661,6 +3661,227 @@ paths:
           "$ref": "#/components/responses/P503"
         "500":
           "$ref": "#/components/responses/P500"
+  "/v1/grid-layouts/{grid_id}":
+    get:
+      operationId: "get_grid_layouts_id"
+      tags:
+        - "staff-portal"
+      summary: "grid_layout"
+      description: "The caller's saved column layout for one staff grid; layout is null when none. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "grid_layout"
+      x-min-role: "staff"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      parameters:
+        - name: "grid_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 80
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "200":
+          description: "{layout: [column states] or null}."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    put:
+      operationId: "put_grid_layouts_id"
+      tags:
+        - "staff-portal"
+      summary: "save_grid_layout"
+      description: "Save the caller's column widths, order and sort for one staff grid. Body {layout: [{colId, width?, hide?, sort?, sortIndex?}]}; 409 with the db message on a bad value. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "save_grid_layout"
+      x-min-role: "staff"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "grid_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 80
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "204":
+          description: "Saved. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    delete:
+      operationId: "delete_grid_layouts_id"
+      tags:
+        - "staff-portal"
+      summary: "reset_grid_layout"
+      description: "Reset the caller's layout of one staff grid to the default; nothing saved is not an error. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "reset_grid_layout"
+      x-min-role: "staff"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - name: "grid_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 80
+        - "$ref": "#/components/parameters/Actor"
+      responses:
+        "204":
+          description: "Done. No body."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/staff-login-sessions":
+    post:
+      operationId: "post_staff_login_sessions"
+      tags:
+        - "staff-portal"
+      summary: "create_staff_session"
+      description: "Remember the signed-in caller under the SHA-256 of their browser session token (only the hash is stored). Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "create_staff_session"
+      x-min-role: "staff"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: "object"
+      responses:
+        "204":
+          description: "Saved."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+  "/v1/staff-login-sessions/resume":
+    post:
+      operationId: "post_staff_login_sessions_resume"
+      tags:
+        - "staff-portal"
+      summary: "resume_staff_session"
+      description: "Who a token hash belongs to (email null when unknown, idle or too old); counts as activity. Unattributed: nobody is signed in yet after a refresh. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "resume_staff_session"
+      x-min-role: "staff"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: "object"
+      responses:
+        "200":
+          description: "{email: string or null}."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+  "/v1/staff-login-sessions/end":
+    post:
+      operationId: "post_staff_login_sessions_end"
+      tags:
+        - "staff-portal"
+      summary: "end_staff_session"
+      description: "Sign out: deletes the caller's own session token. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "end_staff_session"
+      x-min-role: "staff"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: "object"
+      responses:
+        "204":
+          description: "Deleted."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
   "/v1/reply-suggestions":
     get:
       operationId: "get_reply_suggestions"

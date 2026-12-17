@@ -1,5 +1,6 @@
 """Product-scoped chat (MVP), step 6: golden cases may name a product; the eval runs them in a chat scoped to it, and the
 usage page splits cost by product. Every model client is faked."""
+from tests.support.grids import grids
 import sys
 from pathlib import Path
 
@@ -100,7 +101,7 @@ def test_the_usage_page_splits_cost_by_product(monkeypatch, sign_in):
         db.record_usage([synth._usage(cid, None, "anthropic", config.FAST_MODEL, 0.5)])
     at = AppTest.from_file(str(P(__file__).parent.parent / "pages" / "audit.py")).run(timeout=30)
     assert not at.exception
-    tables = [df.value for df in at.dataframe if "Average per conversation (USD)" in df.value.columns]
+    tables = [df.value for df in grids(at) if "Average per conversation (USD)" in df.value.columns]
     assert len(tables) == 1
     rows = {r["Product"]: (r["Conversations"], r["Cost (USD)"]) for _, r in tables[0].iterrows()}
     assert rows == {"product-a": (2, 1.0), "product-b": (1, 0.5), "no product": (1, 0.5)}

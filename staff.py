@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import time
 
 import streamlit as st
@@ -45,6 +46,7 @@ def require_staff(allow=("editor", "viewer")):
     """S4: the signed-in role, or stop the page. A translator opens only the pages that allow 'translator'
     (pages/translations.py). Checked on every run, so removing someone from the allowlist or an idle timeout takes
     effect on their next click, not when Streamlit's 30-day login cookie expires."""
+    st.session_state.pop("staff_grid_frames", None)  # the tables of this run only (staff_grid.grid fills it; tests read it)
     role = _signed_in_role()
     if role not in allow:
         st.error("This account can open only the Translations page.")
@@ -103,20 +105,26 @@ def show_notices():
 
 def session_active(role="editor"):
     """For st.fragment auto-refreshes, which skip require_staff: still on the allowlist with this role and not idle.
-    Checks only; never records activity (a refresh is not the person clicking)."""
+    Checks only; never records activity (a refresh is not the person clicking). When it returns True the person is also
+    bound for the staff API calls the fragment makes next: a fragment rerun starts without the identity that
+    require_staff bound in the page run (every staff run starts with clear_staff, so it never outlives the run)."""
     email = staff_email()
     if not email or _role(email) != role:
         return False
+    api_role = "admin" if email in config.STAFF_ADMINS else role
     if config.STAFF_AUTH == "password":
         seen = st.session_state.get("staff_seen")
-        return not (seen and time.time() - seen > config.STAFF_IDLE_MINUTES * 60)
-    current_role = _role(email)
-    api_staff_token = store.client.bind_staff(
-        email, "admin" if email in config.STAFF_ADMINS else current_role)
-    try:
-        return not db.staff_idle(email, config.STAFF_IDLE_MINUTES)
-    finally:
-        store.client.reset_staff(api_staff_token)
+        if seen and time.time() - seen > config.STAFF_IDLE_MINUTES * 60:
+            return False
+    else:
+        api_staff_token = store.client.bind_staff(email, api_role)
+        try:
+            if db.staff_idle(email, config.STAFF_IDLE_MINUTES):
+                return False
+        finally:
+            store.client.reset_staff(api_staff_token)
+    store.client.bind_staff(email, api_role)
+    return True
 
 
 def run_signed_in(call, *args, role="editor"):
@@ -124,6 +132,7 @@ def run_signed_in(call, *args, role="editor"):
     so require_staff() has not bound the signed-in person yet and a staff API call would fail as "staff data API is not
     configured". Checks the person as session_active does (allowlist role, not idle) and binds them for this one call;
     a signed-out, removed or idle person runs nothing (the page script stops them on the rerun that follows)."""
+    before = store.client.staff_identity()
     if not session_active(role):
         return None
     email = staff_email()
@@ -132,6 +141,8 @@ def run_signed_in(call, *args, role="editor"):
         return call(*args)
     finally:
         store.client.reset_staff(token)
+        if before is None:
+            store.client.clear_staff()  # session_active bound the person; this helper binds for one call only
 
 
 def staff_email():
@@ -191,10 +202,105 @@ def check_password(email, password):
     return hmac.compare_digest(candidate, stored or _DUMMY) and stored is not None
 
 
+SESSION_COOKIE = "eva_staff_session"
+_COOKIE_MAX_AGE_S = 30 * 24 * 3600  # the database enforces the real limits (idle timeout, 30-day cap)
+_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{20,100}")
+_TOUCH_EVERY_S = 60  # how often an active person's last-seen time is moved forward
+
+
+def _cookie_token():
+    """The session token the browser sent when this Streamlit session connected (st.context.cookies is read-only and
+    is not refreshed by later reruns), or None."""
+    try:
+        token = st.context.cookies.get(SESSION_COOKIE)
+    except Exception:  # no request context (a script run outside a browser session)
+        return None
+    return token if isinstance(token, str) and _TOKEN_RE.fullmatch(token) else None
+
+
+def _token_hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _set_cookie(value, max_age):
+    """Streamlit cannot set a cookie from Python: a zero-height script does it. The value is a token_urlsafe string
+    or empty, never customer or model text. Not HttpOnly (a script sets it), so only the token's hash is stored."""
+    import streamlit.components.v1 as components
+    components.html(
+        "<script>var p = window.parent;"
+        f"p.document.cookie = '{SESSION_COOKIE}={value}; Path=/; Max-Age={max_age}; SameSite=Strict'"
+        " + (p.location.protocol === 'https:' ? '; Secure' : '');</script>", height=0)
+
+
+def _flush_cookie():
+    """Send what sign-in or sign-out queued for the browser (callbacks and reruns cannot draw anything themselves)."""
+    token = st.session_state.pop("staff_cookie_set", None)
+    if token:
+        _set_cookie(token, _COOKIE_MAX_AGE_S)
+    if st.session_state.pop("staff_cookie_clear", None):
+        _set_cookie("", 0)
+
+
+def _resume_from_cookie():
+    """After a browser refresh nobody is in session_state: ask the data API who the cookie's token belongs to. The
+    answer is trusted only while the person is still on an allowlist; any failure shows the login form."""
+    token = _cookie_token()
+    if not token:
+        return None
+    digest = _token_hash(token)
+    try:
+        email = db.resume_staff_session(digest, config.STAFF_IDLE_MINUTES)
+    except Exception as exc:  # fail closed: the person simply signs in again
+        logging.warning("staff session resume failed: %s", type(exc).__name__)
+        return None
+    if not email or _role(email) is None:
+        return None
+    st.session_state.staff_token_hash = digest
+    return email
+
+
+def _remember(email, role):
+    """Store this sign-in's token hash and queue the cookie for the browser. Never blocks the sign-in."""
+    token = secrets.token_urlsafe(32)
+    digest = _token_hash(token)
+    bound = store.client.bind_staff(email, "admin" if email in config.STAFF_ADMINS else role)
+    try:
+        db.create_staff_session(email, digest)
+    except Exception as exc:
+        logging.warning("staff session could not be stored: %s", type(exc).__name__)
+        return
+    finally:
+        store.client.reset_staff(bound)
+    st.session_state.staff_token_hash = digest
+    st.session_state.staff_cookie_set = token
+
+
+def _touch():
+    """Keep an active person's server-side last-seen current, at most once a minute (the idle clock lives there)."""
+    digest, now = st.session_state.get("staff_token_hash"), time.time()
+    if not digest or now - st.session_state.get("staff_touched", 0) < _TOUCH_EVERY_S:
+        return
+    st.session_state.staff_touched = now
+    try:
+        db.resume_staff_session(digest, config.STAFF_IDLE_MINUTES)
+    except Exception as exc:
+        logging.warning("staff session touch failed: %s", type(exc).__name__)
+
+
 def _sign_out():
     if config.STAFF_AUTH == "password":
-        for key in ("staff_user", "staff_seen", "staff_role"):
+        user, digest = st.session_state.get("staff_user"), st.session_state.get("staff_token_hash")
+        if user and digest:  # a callback runs before require_staff binds anyone: bind this one call
+            bound = store.client.bind_staff(user, "admin" if user in config.STAFF_ADMINS else (_role(user) or "viewer"))
+            try:
+                db.end_staff_session(user, digest)
+            except Exception as exc:
+                logging.warning("staff session end failed: %s", type(exc).__name__)
+            finally:
+                store.client.reset_staff(bound)
+        for key in ("staff_user", "staff_seen", "staff_role", "staff_token_hash", "staff_touched"):
             st.session_state.pop(key, None)
+        st.session_state.staff_cookie_clear = True
     else:
         st.logout()
 
@@ -217,17 +323,28 @@ def _password_gate():
                 "the line it prints to STAFF_PASSWORD_HASHES in .env, then restart the app.")
         st.stop()
     user, seen, now = st.session_state.get("staff_user"), st.session_state.get("staff_seen"), time.time()
+    if not user:  # a browser refresh starts a new session: pick the person up again from the cookie
+        resumed = _resume_from_cookie()
+        if resumed:
+            st.session_state.staff_user = user = resumed
+            seen = st.session_state.staff_seen = now
+            st.session_state.staff_touched = now
     if user and seen and now - seen > config.STAFF_IDLE_MINUTES * 60:
         _sign_out()
+        _flush_cookie()
         st.warning("Signed out after inactivity. Sign in again to continue.")
     elif user:
         role = _role(user)
         if role is None:  # removed from the allowlists since signing in
             _sign_out()
+            _flush_cookie()
             st.error("This account no longer has access to the staff pages.")
             st.stop()
         st.session_state.staff_seen = now
+        _touch()
+        _flush_cookie()
         return role
+    _flush_cookie()
     email, password = _login_form()
     if not email or not password:
         st.error("Enter both your username (work email) and your password.")
@@ -243,6 +360,7 @@ def _password_gate():
         finally:
             store.client.reset_staff(api_staff_token)
         st.session_state.staff_user, st.session_state.staff_seen = email, now
+        _remember(email, role)
         st.rerun()
     st.error("Wrong username or password, or this account has no staff access. Check both and try again.")
     st.stop()

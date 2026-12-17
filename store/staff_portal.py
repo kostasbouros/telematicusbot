@@ -64,6 +64,38 @@ def archive_reply_template(template_id, actor):
     return _request("POST", f"/v1/reply-templates/{template_id}/archive", absent={"not_found": False}) is not False
 
 
+def grid_layout(actor, grid_id):
+    client.require_staff_actor(actor)
+    return _request("GET", f"/v1/grid-layouts/{grid_id}").get("layout")
+
+
+def save_grid_layout(actor, grid_id, layout):
+    client.require_staff_actor(actor)
+    _request("PUT", f"/v1/grid-layouts/{grid_id}", body={"layout": layout})
+
+
+def reset_grid_layout(actor, grid_id):
+    client.require_staff_actor(actor)
+    _request("DELETE", f"/v1/grid-layouts/{grid_id}")
+
+
+def create_staff_session(actor, token_hash):
+    client.require_staff_actor(actor)
+    _request("POST", "/v1/staff-login-sessions", body={"token_hash": token_hash})
+
+
+def resume_staff_session(token_hash, idle_minutes):
+    """Before anyone is signed in: the admin token only, no actor."""
+    body = client.get().request("POST", "/v1/staff-login-sessions/resume", admin=True, admin_unattributed=True,
+                                body={"token_hash": token_hash, "idle_minutes": idle_minutes}, never_retry=True)
+    return codec.field(body, "email", (str, type(None)))
+
+
+def end_staff_session(actor, token_hash):
+    client.require_staff_actor(actor)
+    _request("POST", "/v1/staff-login-sessions/end", body={"token_hash": token_hash})
+
+
 def past_staff_replies(topic, language, exclude_conversation=None, limit=8):
     params = {"topic": topic, "language": language, "limit": limit}
     if exclude_conversation is not None:

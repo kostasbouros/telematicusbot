@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from tests.support.grids import grids
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -258,7 +259,7 @@ def test_audit_page_reliability_counts_errors_and_retries(monkeypatch, sign_in):
                          "escalated_from": "claude-haiku-5-5"}])
     at = _logged_in(sign_in, AUDIT)
     assert not at.exception
-    table = next(d.value for d in at.dataframe if "Retries" in d.value.columns).set_index("Model")
+    table = next(d.value for d in grids(at) if "Retries" in d.value.columns).set_index("Model")
     haiku, son = table.loc["claude-haiku-5-5"], table.loc["claude-sonnet-5-5"]
     assert (haiku["Calls"], haiku["Errors"], haiku["Retries"], haiku["Manual retries"]) == (7, 4, 1, 0)
     assert (haiku["Fallback turns"], haiku["Answered turns"]) == (0, 1)

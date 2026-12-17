@@ -10,6 +10,7 @@ import config
 import store as db
 import i18n
 import machine_translate
+import staff_grid
 from staff import friendly_error, is_translation_admin, require_staff, staff_email, staff_nav
 
 STATUS_LABELS = {"missing": "missing", "pending": "pending", "under_review": "under review", "approved": "approved"}
@@ -53,10 +54,9 @@ shown = [r for r in rows if (not statuses or r["status"] in statuses) and (r["ou
 counts = {s: sum(r["status"] == s for r in rows) for s in STATUS_LABELS}
 st.caption(" · ".join(f"{n} {STATUS_LABELS[s]}" for s, n in counts.items())
            + f" · {sum(r['outdated'] for r in rows)} outdated. Customers see approved lines only; the rest show in English.")
-st.dataframe([{"Key": r["key"], "English": r["english"], "Placeholders": " ".join(sorted("{" + p + "}" for p in
+staff_grid.grid("translations.lines", [{"Key": r["key"], "English": r["english"], "Placeholders": " ".join(sorted("{" + p + "}" for p in
               i18n.placeholders(r["english"]))), "Status": STATUS_LABELS[r["status"]], "Outdated": r["outdated"],
-               "Newest version": r["latest"], "Live text": r["live"], "By": r["actor"]} for r in shown],
-             hide_index=True, width="stretch")
+               "Newest version": r["latest"], "Live text": r["live"], "By": r["actor"]} for r in shown])
 
 # --- one line ------------------------------------------------------------------------------------------------------
 st.subheader("Edit a line")
@@ -105,8 +105,9 @@ if ADMIN and lang != "en" and config.GOOGLE_TRANSLATE_API_KEY:  # no key hides i
 
 # --- languages (admins) --------------------------------------------------------------------------------------------
 with st.expander("Languages", icon=":material/language:", expanded=False):
-    st.dataframe([{"Code": g["code"], "Name": g["label"], "English name (Eva replies in it)": g["name_en"],
-                   "Customers can pick it": bool(g["enabled"])} for g in languages], hide_index=True)
+    staff_grid.grid("translations.languages", [{"Code": g["code"], "Name": g["label"],
+                    "English name (Eva replies in it)": g["name_en"], "Customers can pick it": bool(g["enabled"])}
+                                               for g in languages])
     if ADMIN:
         with st.form("add_language", clear_on_submit=True):
             c1, c2, c3 = st.columns(3)

@@ -1,0 +1,20 @@
+{
+ "function": "grid_layout",
+ "result": {
+  "after": [
+   {
+    "colId": "key",
+    "sort": "asc",
+    "sortIndex": 0,
+    "width": 200
+   },
+   {
+    "colId": "by",
+    "hide": true
+   }
+  ],
+  "before": null,
+  "other_grid": null,
+  "someone_else": null
+ }
+}

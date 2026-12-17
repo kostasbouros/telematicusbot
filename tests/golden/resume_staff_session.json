@@ -1,0 +1,7 @@
+{
+ "function": "resume_staff_session",
+ "result": {
+  "first": "ana@example.com",
+  "malformed": null
+ }
+}

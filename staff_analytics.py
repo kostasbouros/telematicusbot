@@ -6,6 +6,7 @@ import streamlit as st
 
 import analytics
 import config
+import staff_grid
 
 _PERIODS = {"Last 7 days": 7, "Last 30 days": 30, "Last 90 days": 90, "Custom": None}
 
@@ -134,9 +135,7 @@ def _cost(now):
         _chart(c["models"], "mark_arc", alt.Theta("calls:Q"), alt.Color("model:N"), tooltip=("model:N", "calls:Q"))
     if c["reasons"]:
         st.markdown("**Why the router picked the model** (top 10)")
-        st.dataframe(c["reasons"], hide_index=True, column_config={
-            "reason": st.column_config.TextColumn("Routing reason", help="routing.explain text stored on each reply."),
-            "replies": st.column_config.NumberColumn("Replies")})
+        staff_grid.grid("analytics.reasons", [{"Routing reason": r["reason"], "Replies": r["replies"]} for r in c["reasons"]])
 
 
 def _content(now):
@@ -153,11 +152,8 @@ def _content(now):
     with left:
         st.markdown("**Most-cited knowledge**")
         if c["top"]:
-            st.dataframe(c["top"], hide_index=True, column_config={
-                "item": st.column_config.TextColumn("Item"), "category": st.column_config.TextColumn("Category"),
-                "revision": st.column_config.TextColumn("Version", help="Content revision id cited as [sources: r…]."),
-                "citations": st.column_config.ProgressColumn("Citations", format="%d",
-                                                             max_value=max(t["citations"] for t in c["top"]))})
+            staff_grid.grid("analytics.top", [{"Item": t["item"], "Category": t["category"], "Version": t["revision"],
+                                               "Citations": t["citations"]} for t in c["top"]])
         else:
             st.caption("No cited replies in this period yet.")
     with right:

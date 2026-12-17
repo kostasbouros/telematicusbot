@@ -169,3 +169,43 @@ def test_a_button_callback_runs_as_the_signed_in_editor(monkeypatch):
     st.session_state["staff_seen"] = time.time()
     monkeypatch.setattr(config, "STAFF_EDITORS", set())  # removed from the allowlist: nothing runs
     assert staff.run_signed_in(lambda *a: seen.append("ran")) is None and seen[-1] != "ran"
+
+
+def test_a_fragment_refresh_that_passes_session_active_keeps_the_person_bound_for_its_data_call(monkeypatch):
+    """st.fragment auto-refreshes skip require_staff, so session_active() is the only place that can bind the signed-in
+    person before the fragment's own staff API call (the Inbox queue)."""
+    import streamlit as st
+
+    import staff
+    import store
+    monkeypatch.setattr(config, "STAFF_AUTH", "password")
+    monkeypatch.setattr(config, "STAFF_EDITORS", {"ana@example.com"})
+    monkeypatch.setattr(st, "session_state", {"staff_user": "ana@example.com", "staff_seen": time.time()})
+    store.client.clear_staff()
+    assert staff.session_active()
+    assert store.client.staff_identity() == ("ana@example.com", "editor")
+    store.client.clear_staff()
+
+
+def test_a_fragment_refresh_that_fails_session_active_binds_nobody(monkeypatch):
+    import streamlit as st
+
+    import staff
+    import store
+    monkeypatch.setattr(config, "STAFF_AUTH", "password")
+    monkeypatch.setattr(config, "STAFF_EDITORS", set())  # removed from the allowlist
+    monkeypatch.setattr(st, "session_state", {"staff_user": "ana@example.com", "staff_seen": time.time()})
+    store.client.clear_staff()
+    assert not staff.session_active()
+    assert store.client.staff_identity() is None
+
+
+def test_session_active_for_oidc_also_leaves_the_person_bound(sign_in):
+    import staff
+    import store
+    sign_in("ana@example.com", "editor")
+    db.staff_seen("ana@example.com", 30)
+    store.client.clear_staff()
+    assert staff.session_active()
+    assert store.client.staff_identity() == ("ana@example.com", "editor")
+    store.client.clear_staff()

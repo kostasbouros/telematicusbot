@@ -104,20 +104,26 @@ def show_notices():
 
 def session_active(role="editor"):
     """For st.fragment auto-refreshes, which skip require_staff: still on the allowlist with this role and not idle.
-    Checks only; never records activity (a refresh is not the person clicking)."""
+    Checks only; never records activity (a refresh is not the person clicking). When it returns True the person is also
+    bound for the staff API calls the fragment makes next: a fragment rerun starts without the identity that
+    require_staff bound in the page run (every staff run starts with clear_staff, so it never outlives the run)."""
     email = staff_email()
     if not email or _role(email) != role:
         return False
+    api_role = "admin" if email in config.STAFF_ADMINS else role
     if config.STAFF_AUTH == "password":
         seen = st.session_state.get("staff_seen")
-        return not (seen and time.time() - seen > config.STAFF_IDLE_MINUTES * 60)
-    current_role = _role(email)
-    api_staff_token = store.client.bind_staff(
-        email, "admin" if email in config.STAFF_ADMINS else current_role)
-    try:
-        return not db.staff_idle(email, config.STAFF_IDLE_MINUTES)
-    finally:
-        store.client.reset_staff(api_staff_token)
+        if seen and time.time() - seen > config.STAFF_IDLE_MINUTES * 60:
+            return False
+    else:
+        api_staff_token = store.client.bind_staff(email, api_role)
+        try:
+            if db.staff_idle(email, config.STAFF_IDLE_MINUTES):
+                return False
+        finally:
+            store.client.reset_staff(api_staff_token)
+    store.client.bind_staff(email, api_role)
+    return True
 
 
 def run_signed_in(call, *args, role="editor"):
@@ -125,6 +131,7 @@ def run_signed_in(call, *args, role="editor"):
     so require_staff() has not bound the signed-in person yet and a staff API call would fail as "staff data API is not
     configured". Checks the person as session_active does (allowlist role, not idle) and binds them for this one call;
     a signed-out, removed or idle person runs nothing (the page script stops them on the rerun that follows)."""
+    before = store.client.staff_identity()
     if not session_active(role):
         return None
     email = staff_email()
@@ -133,6 +140,8 @@ def run_signed_in(call, *args, role="editor"):
         return call(*args)
     finally:
         store.client.reset_staff(token)
+        if before is None:
+            store.client.clear_staff()  # session_active bound the person; this helper binds for one call only
 
 
 def staff_email():

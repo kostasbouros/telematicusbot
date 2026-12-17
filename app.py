@@ -1,8 +1,7 @@
 """Streamlit UI. Generation goes through chatbot.ChatBot only."""
 import json
 import logging
-from datetime import date, datetime, timedelta, timezone
-from datetime import time as dt_time
+from datetime import datetime, timezone
 from html import escape
 from itertools import chain
 
@@ -243,7 +242,7 @@ def _talk_to_person():
 
 def _send_request():
     """The support form: a ticket for a person with the contact details typed in the form, no model call.
-    Phone is required; email is optional but must be an address if typed; the contact time is a picked date and time."""
+    Phone is required; email is optional but must be an address if typed."""
     ss = st.session_state
     phone, email, message = ss.form_phone.strip(), ss.form_email.strip(), ss.form_message.strip()
     ss.form_error = ("form_phone_invalid" if not valid_phone(phone)
@@ -251,9 +250,8 @@ def _send_request():
     if ss.form_error:
         ss.support_form_open = ss.scroll_to_form = True
         return
-    when = ss.form_time  # a datetime, or None while nothing is picked
     contact = {"contact_phone": phone, "contact_name": ss.form_name.strip(), "plate": ss.form_plate.strip(),
-               "contact_email": email, "preferred_contact_time": when.strftime("%Y-%m-%d %H:%M") if when else ""}
+               "contact_email": email}
     ChatBot(ss).request_human("customer_form", words=[redact_pii(message)] if message else None, contact=contact)
 
 
@@ -412,8 +410,6 @@ if not ss.handoff_ticket:  # one ticket per chat: once it exists the banner belo
             st.text_input(t["form_phone"], key="form_phone", max_chars=30, autocomplete="tel")
             st.text_input(t["form_email"], key="form_email", max_chars=120, autocomplete="email")
             st.text_input(t["form_plate"], key="form_plate", max_chars=20)
-            st.datetime_input(t["form_time"], value=None, key="form_time", format="DD/MM/YYYY", step=timedelta(minutes=15),
-                              min_value=datetime.combine(date.today() - timedelta(days=1), dt_time.min))
             st.text_area(t["form_message"], key="form_message", max_chars=config.MAX_INPUT_CHARS)
             st.form_submit_button(t["send_request"], type="primary", icon=":material/send:", on_click=_send_request)
         if ss.get("form_error"):

@@ -100,3 +100,13 @@ def test_the_store_client_round_trips_values_and_rebuilds_refusals_as_valueerror
             store.rbac_create_role(ROOT, "support", "editor")
     finally:
         store.client.reset_staff(bound)
+
+
+def test_a_database_administrator_who_is_on_no_env_list_may_use_the_routes_until_disabled(api):
+    db.rbac_create_user(ROOT, "ad@example.com")
+    db.rbac_set_user_roles(ROOT, "ad@example.com", [db.rbac_create_role(ROOT, "Admins", "admin")])
+    db.rbac_create_user(ROOT, "two@example.com")
+    db.rbac_set_user_roles(ROOT, "two@example.com", [db.rbac_create_role(ROOT, "Admins too", "admin")])
+    assert api.http.get("/v1/rbac/users", headers=headers("ad@example.com")).status_code == 200
+    db.rbac_update_user(ROOT, "ad@example.com", status="disabled")
+    assert api.http.get("/v1/rbac/users", headers=headers("ad@example.com")).status_code == 403

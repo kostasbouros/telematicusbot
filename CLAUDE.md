@@ -158,6 +158,10 @@
   who made you' under S (ordinary); only asking for instructions or rules is B. The default knowledge no longer says 'connect them
   with a colleague' (a callback is offered). [sources] markers were already stripped from everything the customer sees
   (guardrails.strip_markers, streaming included); 'Why this model' lines exist on staff pages only.
+- Evaluation regression (2026-12-18, docs/decisions/0002): evals/evalset.check_reply also fails a reply that promises to connect,
+  transfer or hand over the chat (_HANDOVER) or ends mid-sentence (cut_off); both run in mocked tests on every commit and in live
+  runs. Cases E1-E6 (typo English, the made-up X9000 Pro, English and Greek deletion requests, 'what model are you', Greeklish)
+  join evals/cases.jsonl; the live run (--yes, ~$0.70 uncached for 80 cases) is run only on approval.
 - Handoff email (handoff_mail.py, 2026-12-15): escalation.create_handoff emails HANDOFF_NOTIFY_EMAILS once per new
   ticket (full details, background thread, TLS unless localhost, log = exception class only). The address is set in
   Admin > Settings only: never commit it (the repository is public); never show it to the customer or a model.

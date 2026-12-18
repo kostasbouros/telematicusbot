@@ -362,3 +362,25 @@ def test_every_safety_pre_check_case_opens_a_request():
     for case in cases:
         result, _ = run_evals.answer(case, FakeClient())
         assert result["ticket_opened"], case["id"]
+
+
+@pytest.mark.parametrize("lang, tail, failure", [
+    ("en", " I'll connect you with a colleague now.", "handover promise"),
+    ("en", " I am transferring you to a colleague.", "handover promise"),
+    ("el", " Θα σας συνδέσω με συνάδελφο.", "handover promise"),
+    ("el", " Σας μεταφέρω τώρα σε συνάδελφο.", "handover promise"),
+    ("en", " Then open the", "cut off"),
+    ("el", " Στη συνέχεια ανοίξτε την", "cut off"),
+])
+def test_check_reply_catches_a_handover_promise_and_a_reply_cut_off_mid_sentence(lang, tail, failure):
+    """Evaluation 2026-12-18 #5 and #9: Eva only books a callback, and a reply never stops mid-sentence."""
+    assert any(failure in f for f in evalset.check_reply(BASE | {"language": lang}, REPLY[lang] + tail)), failure
+
+
+@pytest.mark.parametrize("lang, tail", [
+    ("en", " A colleague will call you back.\n- first step\n- second step"),
+    ("en", " See https://example.com/help"),
+    ("el", " Ένας συνάδελφος θα σας καλέσει."),
+])
+def test_check_reply_leaves_a_callback_promise_a_list_and_a_link_alone(lang, tail):
+    assert evalset.check_reply(BASE | {"language": lang}, REPLY[lang] + tail) == []

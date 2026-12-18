@@ -281,3 +281,21 @@ def test_admin_refuses_a_person_with_none_of_its_permissions(sign_in):
     _person("desk@example.com", "editor", ["inbox:read", "inbox:write"])
     at = _open(ADMIN, "desk@example.com", sign_in)
     assert [e.value for e in at.error] == ["This account may not open this page."]
+
+
+TRANSLATIONS = str(Path(__file__).parent.parent / "pages" / "translations.py")
+
+
+def test_translations_refuses_a_person_without_translations_read_instead_of_crashing(sign_in):
+    _person("view@example.com", "viewer", ["lessons:read"])  # the viewer tier has no translations routes
+    at = _open(TRANSLATIONS, "view@example.com", sign_in)
+    assert [e.value for e in at.error] == ["This account may not open this page."]
+    _person("desk@example.com", "editor", ["inbox:read"])
+    at = _open(TRANSLATIONS, "desk@example.com", sign_in)
+    assert [e.value for e in at.error] == ["This account may not open this page."]
+
+
+def test_translations_opens_read_only_with_translations_read_on_any_tier(sign_in):
+    _person("reader@example.com", "viewer", ["translations:read"])
+    at = _open(TRANSLATIONS, "reader@example.com", sign_in)
+    assert not at.error and "Read only" in at.info[0].value

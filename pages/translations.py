@@ -16,7 +16,7 @@ from staff import friendly_error, is_translation_admin, require_staff, staff_ema
 STATUS_LABELS = {"missing": "missing", "pending": "pending", "under_review": "under review", "approved": "approved"}
 
 st.title("Translations")
-require_staff(allow=("editor", "viewer", "translator"))
+require_staff(read="translations:read")  # the routes behind this page need it: without it the page used to crash
 staff_nav()
 ME = staff_email()
 ADMIN = is_translation_admin()

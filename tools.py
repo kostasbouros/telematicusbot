@@ -1,4 +1,5 @@
 """Tool input checks. Values arrive already PII-redacted, so a token like [PLATE] counts as present."""
+import copy
 import re
 
 import config
@@ -17,8 +18,13 @@ SCHEMAS = {t["name"]: t["input_schema"] for t in config.TOOLS + [config.PRODUCT_
 
 
 def active():
-    """The tools the model gets: the two request tools, plus suggest_product_switch while product scoping is on."""
-    return config.TOOLS + ([config.PRODUCT_SWITCH_TOOL] if products.enabled() else [])
+    """The tools the model gets: the two request tools, plus suggest_product_switch while product scoping is on, with
+    the configured product ids as its allowed values (config.PRODUCT_SWITCH_TOOL stays as shipped)."""
+    if not products.enabled():
+        return config.TOOLS
+    switch = copy.deepcopy(config.PRODUCT_SWITCH_TOOL)
+    switch["input_schema"]["properties"]["product"]["enum"] = products.ids()
+    return config.TOOLS + [switch]
 # C4: a customer's explicit yes, matched on _norm() text at the start of a short message. [CONFIRM] word list.
 _YES = re.compile(r"^\W*(?:yes+|yeah+|yep|ok+(?:ay)?|sure|confirm\w*|correct|go ahead|submit|proceed|ναι+|εντα[ξκ]ει|οκ|σωστα|"
                   r"επιβεβαιων\w*|μαλιστα|καταχωρησ\w*|φυσικα|βεβαια|βεβαιω[σς]|ασφαλω[σς]|προχωρα\w*|προχωρη[σς]τε|προχωρησε|αμε|nai+|entaxei|swsta|sosta)(?!\w)")

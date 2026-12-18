@@ -29,6 +29,72 @@ def _bot(product="product-a", *replies):
     return ss, bot
 
 
+KEYWORDS = "product-a: tracker, gps unit; product-b: dashcam, κάμερα, kamera"
+
+
+@pytest.fixture
+def keyworded(scoped, monkeypatch):
+    monkeypatch.setattr(config, "PRODUCT_KEYWORDS", KEYWORDS)
+
+
+def _ask(text_, product="product-a"):
+    ss, bot = _bot(product, message(text("ok")))
+    list(bot.stream_reply(text_, config.MODEL))
+    return ss
+
+
+@pytest.mark.parametrize("question", [
+    "my dashcam does not record",
+    "η κάμερα δεν καταγράφει",              # Greek, accents ignored by the matcher
+    "i kamera den katagrafei",              # Greeklish keyword staff added
+])
+def test_a_question_naming_only_another_product_offers_the_switch_in_code(keyworded, question):
+    """Evaluation 2026-12-18: after the pick nothing watched the customer's words; the keyword match (the same code
+    that guesses before the pick) now offers the button, with no model call and without moving the chat."""
+    ss = _ask(question)
+    assert ss.switch_offer == "product-b" and ss.product == "product-a"
+
+
+@pytest.mark.parametrize("question, product", [
+    ("my tracker stopped", "product-a"),                                   # the chat's own product
+    ("does the dashcam work with the tracker?", "product-a"),              # both named: the model decides
+    ("tell me about the X9000 Pro", "product-a"),                          # a made-up product is no product
+    ("my dashcam does not record", "unsure"),                              # no product picked: the pick comes first
+])
+def test_no_offer_when_it_is_not_clearly_another_product(keyworded, question, product):
+    assert not _ask(question, product).switch_offer
+
+
+def test_no_offer_while_products_are_off(monkeypatch):
+    monkeypatch.setattr(config, "PRODUCT_KEYWORDS", KEYWORDS)
+    ss, bot = _bot(None, message(text("ok")))
+    list(bot.stream_reply("my dashcam does not record", config.MODEL))
+    assert not ss.switch_offer
+
+
+def test_the_model_is_told_which_product_this_chat_covers_and_which_exist(keyworded):
+    from prompts import identity
+    line = identity("en", "product-a")
+    assert line.startswith(identity("en")) and "product-a" in line and "product-b" in line
+    assert "suggest_product_switch" in line
+    assert identity("en", "unsure") == identity("en", None) == identity("en")  # no product picked: nothing added
+    ss, bot = _bot("product-a", message(text("ok")))
+    list(bot.stream_reply("hello", config.MODEL))
+    assert bot.client.calls[0]["system"] == identity(bot.lang, "product-a")
+
+
+def test_identity_is_unchanged_while_products_are_off(monkeypatch):
+    from prompts import identity
+    monkeypatch.setattr(config, "PRODUCTS", [])
+    assert identity("en", "product-a") == identity("en")
+
+
+def test_the_switch_tool_lists_the_configured_products_to_the_model(scoped):
+    schema = tools.active()[-1]["input_schema"]["properties"]["product"]
+    assert tools.active()[-1]["name"] == "suggest_product_switch" and schema["enum"] == ["product-a", "product-b"]
+    assert "enum" not in config.PRODUCT_SWITCH_TOOL["input_schema"]["properties"]["product"]  # config stays as shipped
+
+
 def test_the_tool_is_offered_only_while_products_are_on(scoped, monkeypatch):
     assert [t["name"] for t in tools.active()] == ["create_support_request", "escalate_to_human", "suggest_product_switch"]
     assert _bot()[1]._params([], 10, "m")["tools"] == tools.active()
@@ -91,6 +157,18 @@ def _app(monkeypatch, *replies):
 
 def _press(at, key):
     next(b for b in at.button if b.key == key).click().run()
+
+
+def test_the_button_appears_from_the_keyword_match_even_when_the_model_calls_no_tool(monkeypatch):
+    """Evaluation 2026-12-18: the model answered without calling suggest_product_switch; the code offered it anyway."""
+    monkeypatch.setattr(config, "PRODUCT_KEYWORDS", KEYWORDS)
+    at, client = _app(monkeypatch, message(text("S")), message(text("This chat is about Product A.")))
+    at.query_params["product"], at.query_params["lang"] = "product-a", "en"
+    at.run()
+    at.chat_input[0].set_value("How do I mount the dashcam?").run()
+    assert not at.exception
+    assert at.session_state["switch_offer"] == "product-b"
+    assert any(b.key == "product_switch" for b in at.button)
 
 
 def test_the_offer_button_starts_a_linked_chat_with_the_question_ready(monkeypatch):

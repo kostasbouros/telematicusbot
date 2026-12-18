@@ -168,7 +168,7 @@ SETTINGS = {s.name: s for s in [
     _s("PRODUCT_KEYWORDS", "Content & lessons", "text", "",
        "Words that point to a product, for a customer who types a question before picking one: "
        "“product-a: tracker x1, fleet app; product-b: dashcam”. If a question matches exactly one product, Eva asks "
-       "“Is this about X?” and never switches on her own. Whole words, case and accents ignored. Empty = no guessing."),
+       "“Is this about X?” and never switches on her own. Also used in a chat after the pick: a question that names exactly one other product offers “Continue with X”. Whole words, case and accents ignored; add the Greek and Greeklish spellings customers use (“κάμερα, kamera”). Empty = no guessing."),
     _s("REVIEW_RANDOM_SAMPLE", "Content & lessons", "int", "12", "Random chats added to each weekly review sample.", 0, 100),
     _s("KPI_MIN_N", "Content & lessons", "int", "10", "Rates with fewer cases than this are greyed as low sample.", 1, 1000),
     _s("ABANDON_AFTER_HOURS", "Content & lessons", "float", "24",

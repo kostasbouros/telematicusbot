@@ -462,7 +462,7 @@ class ChatBot:
     def _protected_texts(self):
         """S3: what a reply must not repeat: the system prompt and this conversation's frozen guardrail items."""
         content = db.content_by_revision_ids(getattr(self.ss, "content_revision_ids", []))
-        return [identity(self.lang)] + [c["body"] for c in content if c["category"] in PROTECTED_CATEGORIES]
+        return [identity(self.lang, getattr(self.ss, "product", None))] + [c["body"] for c in content if c["category"] in PROTECTED_CATEGORIES]
 
     def _withheld(self, reply, protected):
         """S3 output check: the reasons to withhold this reply from display ([] = show it). Read-only."""
@@ -612,7 +612,7 @@ class ChatBot:
 
     def _params(self, messages, max_tokens, model):
         params = {
-            "model": model, "max_tokens": max_tokens, "system": identity(self.lang), "tools": tools.active(),
+            "model": model, "max_tokens": max_tokens, "system": identity(self.lang, getattr(self.ss, "product", None)), "tools": tools.active(),
             "messages": messages, "betas": [BINDING_BETA],
             "thinking": {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
             "cache_control": {"type": "ephemeral"},  # caches the conversation so far; the seed has its own breakpoint
@@ -687,6 +687,7 @@ class ChatBot:
         self.reason = self.reason or f"No routing for this call; {model} was requested directly."
         text = self._prepare(user_input)
         self._title = text
+        self._offer_switch(text)
         self.ss.retry_pending = None  # typing a new message instead of retrying drops the offer
         start = len(self.ss.messages)
         offered = any(LANGUAGE_NOTE_TOGGLE.get(self.lang, "\0") in json.dumps(m["content"])
@@ -1088,7 +1089,7 @@ class ChatBot:
             timeout = max(5.0, deadline - self.clock())
             return self.client.beta.messages.stream(**self._params(messages, routing.max_tokens(model), model),
                                                     timeout=timeout)
-        return providers.stream(provider, model, identity(self.lang), messages, routing.max_tokens(model))
+        return providers.stream(provider, model, identity(self.lang, getattr(self.ss, "product", None)), messages, routing.max_tokens(model))
 
     @staticmethod
     def _usage_of(final, messages):
@@ -1139,6 +1140,18 @@ class ChatBot:
             raise
         audit(status=status)
         return output
+
+    def _offer_switch(self, text):
+        """Evaluation 2026-12-18: once a product is picked, nothing else watched the customer's words, so a question about
+        another product was answered from this chat's knowledge. In code (the keyword match that already guesses before
+        the pick; no model call): when the message names exactly one product and it is not this chat's, offer the
+        "Continue with <product>" button. Two products named (a comparison) or none: the model decides. Never moves the chat."""
+        current = getattr(self.ss, "product", None)
+        if not products.enabled() or current not in products.ids():
+            return
+        found = products.match(text)
+        if len(found) == 1 and found[0] != current:
+            self.ss.switch_offer = found[0]
 
     def _suggest_switch(self, product):
         """The model saw a question about another product: remember it so app.py offers "Continue with <product>". The

@@ -329,7 +329,7 @@ REQUEST_TYPES = [
 PLATE_REQUIRED = {"driver_id", "false_alert", "battery", "no_communication", "device_fault", "install",
                   "deinstall", "cancellation_or_transfer"}
 # S4: longest value accepted per tool argument (tools.validate_args); the schema's strict mode is Anthropic-only.
-TOOL_MAX_LEN = {"summary": 500, "reason": 300, "contact_name": 100, "preferred_contact_time": 100,
+TOOL_MAX_LEN = {"summary": 500, "reason": 300, "note": 500, "contact_name": 100, "preferred_contact_time": 100,
                 "contact_phone": 40, "plate": 20}
 _URGENCY = {"type": "string", "enum": ["low", "medium", "high"]}
 _PHONE = {"type": "string", "description": "Contact phone. Pass it exactly as it appears in the chat, "
@@ -339,7 +339,7 @@ TOOLS = [
     _tool(
         "create_support_request",
         "Open a support request for a person to follow up. Ask for any field that is missing, then read back the details "
-        "and call this only after the customer has said yes. One vehicle per request. Customer details may appear as tokens like [PLATE_1], [PHONE_1] or "
+        "and call this only after the customer has said yes. One vehicle per request; if this chat already has an open request for the vehicle, use update_request instead. Customer details may appear as tokens like [PLATE_1], [PHONE_1] or "
         "[VIN]: pass them through unchanged, they count as provided. Returns the request number.",
         {
             "request_type": {"type": "string", "enum": REQUEST_TYPES},
@@ -356,13 +356,24 @@ TOOLS = [
     _tool(
         "escalate_to_human",
         "Ask for an urgent callback from a person; this does not transfer the chat. Call when the customer asks for a person, reports a theft "
-        "or security risk, has a repeating false alert, is angry or distressed, or several vehicles or users "
+        "or security risk, has a repeating false alert, or several vehicles or users "
         "are affected. Returns the request number; a colleague then phones the customer back.",
         {
             "reason": {"type": "string", "description": "Why the handoff is needed"},
             "summary": {"type": "string", "description": "Short summary of the conversation so far"},
             "urgency": _URGENCY,
             "contact_phone": _PHONE,
+        },
+    ),
+    _tool(
+        "update_request",
+        "Add a follow-up to this chat's open request instead of opening another: a new question, a detail the customer "
+        "gave later, or a plate for a request filed without one. Never name a request number. Raise urgency only for a "
+        "safety risk or a theft, never because the customer is upset or rude. Returns the request number.",
+        {
+            "note": {"type": "string", "description": "What the customer added, in English; keep tokens such as [PLATE_1]"},
+            "plate": {"type": "string", "description": "A plate given now (a token like [PLATE_1]); empty if none"},
+            "urgency": {"type": "string", "enum": ["unchanged", "medium", "high"]},
         },
     ),
 ]

@@ -417,6 +417,9 @@ and purged with the chat.
 customer:
 - Inside those hours, the request banner says a colleague can join, and the chat checks for staff replies every 5 seconds (`st.fragment`).
 - Outside them, only the callback is offered.
+- One fault, one request: when the customer adds a question or a plate to a request Eva already filed in this chat, she adds it to
+  that request (`update_request`) and staff get an "update to a request" email. A different plate is a new request. The Support
+  requests table shows the notes at the end of the summary, each with its time.
 - Either way Eva only promises a callback: after a request is filed she says a colleague will call back, with no time and no
   "I'm connecting you". If staff approved a `Business hours` line in Admin > Content (`EN:` / `EL:` lines), she adds it,
   for example `EN: Monday–Friday 09:00–17:00`. Without that line she gives no hours.

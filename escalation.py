@@ -31,3 +31,16 @@ def create_handoff(conversation_id, kind, fields, contact=None, idempotency_key=
                            outgoing | (contact or {})
                            | {"kind": kind, "product": product, "transcript": transcript or []})
     return ticket
+
+
+def update_handoff(conversation_id, ticket_id, note, plate=None, urgency=None, pii=None, product=None):
+    """A follow-up on an open request: a dated note on the same ticket (redacted like the rest), the plate if the ticket
+    had none, urgency only up, and one staff email. The Zoho Desk ticket is not changed (no comment call is known)."""
+    note = redact_pii(note)
+    used = {t: pii[t] for t in sorted(known_tokens(note)) if (pii or {}).get(t)}
+    db.update_ticket(conversation_id, ticket_id, note, plate=plate, urgency=urgency,
+                     token_map=json.dumps(used, ensure_ascii=False) if used else None)
+    if handoff_mail.enabled():
+        handoff_mail.notify((ticket_id, hash(note)), db.request_number(ticket_id), conversation_id,  # own key: one mail per note
+                            {"kind": "update", "summary": unmask(note, pii or {}), "urgency": urgency, "product": product,
+                             "update": True})

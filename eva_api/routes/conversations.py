@@ -82,6 +82,14 @@ class NewTicket(BaseModel):
     max_tickets: int | None = None
 
 
+class TicketUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str
+    plate: str | None = None
+    urgency: str | None = None
+    token_map: str | None = None
+
+
 @_route("post", "/v1/conversations", ["create_conversation"], "post_conversations", "Start a conversation", status_code=201)
 def create_conversation(body: NewConversation, request: Request, principal=Depends(CHAT)):
     payload = body.model_dump()
@@ -170,6 +178,18 @@ def create_ticket(conversation_id: Annotated[int, Path(alias="id")], body: NewTi
                       lambda: {"id": dbcall.call(db.create_ticket, conversation_id, payload["kind"], payload["fields"],
                                                  idempotency_key=payload["idempotency_key"],
                                                  max_tickets=payload["max_tickets"])})
+
+
+@_route("post", "/v1/conversations/{id}/tickets/{ticket_id}/updates", ["update_ticket"],
+        "post_conversations_id_tickets_ticket_id_updates",
+        "Add a dated note to one of this chat's tickets (a plate fills an empty one, urgency only goes up)")
+def update_ticket(conversation_id: Annotated[int, Path(alias="id")], ticket_id: int, body: TicketUpdate, request: Request,
+                  principal=Depends(CHAT)):
+    chat.authorise(request, conversation_id)
+    payload = body.model_dump()
+    return chat.keyed(request, principal, "/v1/conversations/{id}/tickets/{ticket_id}/updates",
+                      {"c": conversation_id, "t": ticket_id, **payload},
+                      lambda: {"id": dbcall.call(db.update_ticket, conversation_id, ticket_id, **payload)})
 
 
 @_route("get", "/v1/tickets/{id}/request-number", ["request_number"], "get_tickets_id_request_number",

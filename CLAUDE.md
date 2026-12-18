@@ -135,6 +135,13 @@
   staff-managed Business hours line (prompts.business_hours_line, per language, hidden while [CONFIRM]) when there is one. No new setting.
   Live Business hours and handoff examples are staff content: edit them in Admin > Content (knowledge/example_handoff.md is only the
   first-run default). Visitor IP behind a proxy needs TRUSTED_PROXY_HOPS (docs/api/RUNBOOK.md, incidents).
+- One fault, one ticket (2026-12-18, evaluation #6 #12 #14): tool update_request adds a dated note to this chat's open request
+  (db.update_ticket, POST /v1/conversations/{id}/tickets/{ticket_id}/updates, store.update_ticket; the ticket comes from the session,
+  never a model-given id; a plate fills an empty one only; urgency only goes up; token_map merged; one staff email per note,
+  escalation.update_handoff). In code (ChatBot._open_ticket): a create_support_request / escalate_to_human in a chat that already
+  has a ticket holding a phone is refused with 'use update_request' unless it names a different plate. Same chat only: matching a
+  returning customer across chats is a separate privacy decision. The Zoho Desk ticket is NOT updated (no comment call is
+  known). An insult alone no longer raises urgency (_SAFETY_URGENCY abuse = medium; escalate_to_human no longer lists anger).
 - Handoff email (handoff_mail.py, 2026-12-15): escalation.create_handoff emails HANDOFF_NOTIFY_EMAILS once per new
   ticket (full details, background thread, TLS unless localhost, log = exception class only). The address is set in
   Admin > Settings only: never commit it (the repository is public); never show it to the customer or a model.

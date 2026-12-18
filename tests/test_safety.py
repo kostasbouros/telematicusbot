@@ -187,7 +187,7 @@ def test_first_insult_is_answered_by_the_model():
     assert [r["safety_category"] for r in db.load_messages(ss.conversation_id)] == [None, None]
 
 
-def test_second_insult_gets_boundary_and_high_ticket_then_no_more_model_calls():
+def test_second_insult_gets_boundary_and_a_medium_ticket_then_no_more_model_calls():
     ss = session()
     ss.lang = "el"
     client = FakeClient(message(text("Ας το δούμε.")))
@@ -196,7 +196,7 @@ def test_second_insult_gets_boundary_and_high_ticket_then_no_more_model_calls():
     assert bot.process_user_input("είσαι μαλάκας", config.MODEL) == TEXT["el"]["abuse_reply"]
     assert bot.process_user_input("ΑΝΤΕ ΓΑΜΗΣΟΥ", config.MODEL) == TEXT["el"]["abuse_reply"]
     assert len(client.calls) == 1  # only the first insult reached the model
-    assert [t["urgency"] for t in db.list_tickets(ss.conversation_id)] == ["high"]  # no second ticket
+    assert [t["urgency"] for t in db.list_tickets(ss.conversation_id)] == ["medium"]  # no second ticket; an insult alone is not urgent
     assert [r["safety_category"] for r in db.load_messages(ss.conversation_id)][1::2] == [None, "abuse", "abuse"]
 
 

@@ -96,11 +96,12 @@ def test_the_switch_tool_lists_the_configured_products_to_the_model(scoped):
 
 
 def test_the_tool_is_offered_only_while_products_are_on(scoped, monkeypatch):
-    assert [t["name"] for t in tools.active()] == ["create_support_request", "escalate_to_human", "suggest_product_switch"]
+    assert [t["name"] for t in tools.active()] == ["create_support_request", "escalate_to_human", "update_request",
+                                              "suggest_product_switch"]
     assert _bot()[1]._params([], 10, "m")["tools"] == tools.active()
     monkeypatch.setattr(config, "PRODUCTS", [])
     assert tools.active() == config.TOOLS  # off: the model's tools are exactly what they were
-    assert [t["name"] for t in config.TOOLS] == ["create_support_request", "escalate_to_human"]
+    assert [t["name"] for t in config.TOOLS] == ["create_support_request", "escalate_to_human", "update_request"]
 
 
 def test_a_listed_other_product_is_remembered_and_audited(scoped):

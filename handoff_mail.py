@@ -35,7 +35,8 @@ def compose(request_number, conversation_id, details):
     """The email for one ticket. details: kind, urgency, reason, summary, contact fields, product, ..."""
     msg = EmailMessage()
     urgent = " [URGENT]" if details.get("urgency") in ("high", "urgent") else ""
-    msg["Subject"] = f"Eva: customer asks for a person{urgent} ({request_number or 'new request'})"
+    what = "update to a request" if details.get("update") else "customer asks for a person"
+    msg["Subject"] = f"Eva: {what}{urgent} ({request_number or 'new request'})"
     msg["From"] = config.SMTP_FROM
     msg["To"] = ", ".join(config.HANDOFF_NOTIFY_EMAILS)
     lines = [f"Request: {request_number or '-'}", f"Conversation: #{conversation_id}"]

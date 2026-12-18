@@ -58,6 +58,7 @@ transaction per call and fixed row shapes do not need it.
 | 20 | `POST /v1/messages/{id}/grounding-review` | admin:write | editor | `mark_grounding_reviewed` | 204 |  | Metadata only; never touches content. |
 | 21 | `GET /v1/conversations/{id}/latest-staff-message` | chat | - | `last_staff_message_id` | 200 |  |  [proof] |
 | 22 | `GET /v1/conversations/{id}/tickets` | chat, admin:read | viewer | `list_tickets` + `ticket_by_key` | 200 |  | With idempotency-key: 0 or 1 item (facade turns it into id\|None). [proof, viewer-redacted] |
+| 22b | `POST /v1/conversations/{id}/tickets/{ticket_id}/updates` | chat | - | `update_ticket` | 200 | required | A follow-up on an open request: dated note on the ticket, a plate fills an empty one, urgency only goes up (evaluation 2026-12-18). [proof] |
 | 23 | `POST /v1/conversations/{id}/tickets` | chat | - | `create_ticket` | 201 | required | Idempotency-Key header is passed to db as idempotency_key (db already dedupes under the conversation row lock). 409 tickets_full when max_tickets reached. [proof] |
 | 24 | `GET /v1/tickets` | admin:read | viewer | `list_tickets` | 200 |  | Contact fields null for viewer. [cursor, viewer-redacted] |
 | 25 | `GET /v1/tickets/{id}/request-number` | chat | - | `request_number` | 200 |  | Chat must name the conversation; API checks the ticket is on it. [proof] |

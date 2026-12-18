@@ -81,6 +81,13 @@ def create_ticket(conversation_id, kind, fields, idempotency_key=None, max_ticke
     return _need_row(answer) if answer is MISSING else codec.field(answer, "id", int)
 
 
+def update_ticket(conversation_id, ticket_id, note, plate=None, urgency=None, token_map=None):
+    body = {"note": note, "plate": plate, "urgency": urgency, "token_map": token_map}
+    answer = _call("POST", f"/v1/conversations/{conversation_id}/tickets/{ticket_id}/updates", body=body, key=_key(),
+                   absent={"not_found": MISSING})
+    return _need_row(answer) if answer is MISSING else codec.field(answer, "id", int)
+
+
 def ticket_by_key(conversation_id, idempotency_key):
     body = _call("GET", f"/v1/conversations/{conversation_id}/tickets", params={"idempotency_key": idempotency_key},
                  absent={"not_found": {"items": []}})

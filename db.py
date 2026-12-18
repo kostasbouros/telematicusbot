@@ -1344,6 +1344,30 @@ def create_ticket(conversation_id, kind, fields, idempotency_key=None, max_ticke
                     raise
 
 
+URGENCY_ORDER = ("low", "medium", "high", "urgent")
+
+
+def update_ticket(conversation_id, ticket_id, note, plate=None, urgency=None, token_map=None):
+    """Evaluation 2026-12-18 #6 #12: a follow-up on an open request is a dated note on that ticket, not a new one.
+    The note goes at the end of the summary; a plate fills an empty one only; urgency can only go up; token_map
+    (JSON) is merged into the ticket's own. A ticket of another chat raises ValueError. Returns the ticket id."""
+    with connect(write=True) as conn:
+        _lock_conversation(conn, conversation_id)
+        row = conn.execute("SELECT summary, plate, urgency, token_map FROM handoff_tickets "
+                           "WHERE id = ? AND conversation_id = ?", (ticket_id, conversation_id)).fetchone()
+        if row is None:
+            raise ValueError("ticket_not_in_conversation")
+        stamp = _utcnow()
+        summary = f"{row['summary']}\n\n[Update {stamp}] {note}".strip()
+        kept = row["plate"] or plate  # shortcut: the first plate wins; a different plate is a new request
+        old, new = row["urgency"], urgency or row["urgency"]
+        raised = new if new in URGENCY_ORDER and (old not in URGENCY_ORDER or URGENCY_ORDER.index(new) > URGENCY_ORDER.index(old)) else old
+        merged = {**json.loads(row["token_map"] or "{}"), **json.loads(token_map or "{}")}
+        conn.execute("UPDATE handoff_tickets SET summary = ?, plate = ?, urgency = ?, token_map = ? WHERE id = ?",
+                     (summary, kept, raised, json.dumps(merged, ensure_ascii=False) if merged else None, ticket_id))
+    return ticket_id
+
+
 def ticket_by_key(conversation_id, idempotency_key):
     """The id of the ticket this conversation already has for this idempotency key, or None."""
     with connect() as conn:

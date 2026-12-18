@@ -166,3 +166,20 @@ def test_settings_validation(name, value, ok):
 def test_no_real_address_is_committed():
     """The repository is public: the staff address is set in Admin > Settings, never in code or docs."""
     assert app_settings.SETTINGS["HANDOFF_NOTIFY_EMAILS"].default == ""
+
+
+def test_an_update_to_an_open_request_emails_staff_each_time_with_real_values(mail_on):
+    ss, bot = _bot()
+    ss.pii["[PLATE_1]"] = "IKX-1234"
+    bot._customer_text = lambda: "[PHONE_1] [PLATE_1]"
+    bot._yes_to_readback = lambda params: True
+    bot.handle_tool_use("create_support_request", {
+        "request_type": "battery", "plate": "[PLATE_1]", "summary": "Battery drains", "contact_name": "",
+        "contact_phone": "[PHONE_1]", "preferred_contact_time": "", "language": "en", "urgency": "medium"})
+    mail_on.clear()
+    bot.handle_tool_use("update_request", {"note": "Also asks about [PLATE_1] warranty", "plate": "", "urgency": "unchanged"})
+    bot.handle_tool_use("update_request", {"note": "Now it will not start", "plate": "", "urgency": "high"})
+    assert len(mail_on) == 2  # one ticket, but each follow-up reaches staff
+    subject, body = mail_on[0][1]["Subject"], mail_on[0][1].get_content()
+    assert "update" in subject.lower() and "IKX-1234" in body and "[PLATE_1]" not in body
+    assert "[URGENT]" in mail_on[1][1]["Subject"]

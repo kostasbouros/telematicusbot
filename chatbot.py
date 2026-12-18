@@ -51,7 +51,7 @@ UNRESOLVED_LIMIT = 3
 _REQUEST_TYPE = {"billing_dispute": "billing", "cancellation_refund": "cancellation_or_transfer"}
 # C1: the canned reply (i18n key) and ticket urgency per safety category; any other category gets the police-first reply.
 _SAFETY_REPLY = {"self_harm": "self_harm_reply", "abuse": "abuse_reply"}
-_SAFETY_URGENCY = {"abuse": "high"}
+_SAFETY_URGENCY = {"abuse": "medium"}  # evaluation 2026-12-18 #14: an insult alone does not raise urgency
 # Abusive messages in a chat before the boundary reply replaces the model ([CONFIRM] docs/OPEN_ITEMS.md).
 # shortcut: counted in session state, so reopening a chat restarts the count; store it if that matters.
 ABUSE_LIMIT = 2
@@ -67,6 +67,11 @@ NOT_FROM_CUSTOMER = ("The {field} must be exactly what the customer typed in thi
 TICKET_MESSAGE = ("Give the customer this request number and say a colleague will call them back. Do not say "
                   "you are connecting, transferring or handing over the chat, and do not promise a time.")
 TICKET_HOURS = " Colleagues call back during these hours: {hours}."
+USE_UPDATE = ("This chat already has an open request for this vehicle ({number}). Do not open another: call "
+              "update_request with what the customer added. If it is a different vehicle, ask for its plate first.")
+NO_OPEN_REQUEST = "This chat has no open request to add to. Collect the details and call create_support_request."
+DIFFERENT_VEHICLE = ("That plate belongs to another vehicle than this chat's open request. Call create_support_request "
+                     "for it, after reading the details back.")
 TICKET_CAP = ("This chat already has the most requests allowed ({numbers}). Do not open another. Tell the customer "
               "a colleague will follow up on the open request, and that they can also use the Talk to a person button.")
 CONFIRM_FIRST = ("Not submitted yet. Read back the request type, plate, device ID (if the customer gave one), short "
@@ -1184,6 +1189,8 @@ class ChatBot:
             return ("unknown_tool" if func_name not in tools.SCHEMAS else "invalid"), {"error": error}
         if func_name == "suggest_product_switch":
             return self._suggest_switch(func_params["product"].strip())
+        if func_name == "update_request":
+            return self._update_request(cid, func_params)
         error = tools.validate_request(func_params)
         if error:
             return "invalid", {"error": error}
@@ -1205,6 +1212,8 @@ class ChatBot:
         key = hashlib.sha256(f"{func_name}:{summary_text}".encode()).hexdigest()
         if existing := db.ticket_by_key(cid, key):
             return "duplicate", {"request_number": db.request_number(existing), "message": self._ticket_message()}
+        if open_ticket := self._open_ticket(cid, contact.get("plate")):  # one fault, one ticket
+            return "use_update", {"error": USE_UPDATE.format(number=db.request_number(open_ticket["id"]))}
         if len(db.list_tickets(cid)) >= config.MAX_TICKETS_PER_CONVERSATION:
             return self._capped(cid)
         if func_name == "create_support_request" and not (self._confirmed() or self._yes_to_readback(func_params)):
@@ -1234,6 +1243,38 @@ class ChatBot:
         hours = business_hours_line(self.lang)
         return TICKET_MESSAGE + (TICKET_HOURS.format(hours=hours) if hours else "")
 
+    @staticmethod
+    def _same_plate(a, b):
+        return re.sub(r"[\W_]", "", a or "").upper() == re.sub(r"[\W_]", "", b or "").upper() != ""
+
+    def _open_ticket(self, cid, plate):
+        """The ticket in this chat that a request for `plate` belongs to, else None (a different plate = a new request).
+        Only tickets that already hold a phone count: a code-made ticket without one must not swallow the number the
+        customer gives now. shortcut: same chat only; matching a returning customer across chats is a separate decision."""
+        tickets = [t for t in db.list_tickets(cid) if t.get("contact_phone")]
+        if not plate:
+            return tickets[0] if tickets else None
+        return next((t for t in tickets if self._same_plate(t.get("plate"), plate)),
+                    next((t for t in tickets if not t.get("plate")), None))
+
+    def _update_request(self, cid, params):
+        """update_request: a dated note on this chat's open request (identity from the session, never a model-given id)."""
+        tickets = db.list_tickets(cid)
+        if not tickets:
+            return "invalid", {"error": NO_OPEN_REQUEST}
+        plate = params["plate"].strip()
+        if plate:
+            if UNRESOLVED.search(unmask(plate, self.ss.pii)):
+                return "invalid", {"error": FORGOTTEN_DETAIL}
+            if plate not in self.ss.pii and not re.search(rf"\b{re.escape(plate)}\b", self._customer_text()):
+                return "invalid", {"error": NOT_FROM_CUSTOMER.format(field="plate")}
+        real = unmask(plate, self.ss.pii)
+        target = self._open_ticket(cid, real) or (tickets[0] if not real else None)
+        if target is None:
+            return "invalid", {"error": DIFFERENT_VEHICLE}
+        urgency = None if params["urgency"] == "unchanged" else params["urgency"]
+        escalation.update_handoff(cid, target["id"], params["note"], plate=real or None, urgency=urgency,
+                                  pii=self.ss.pii, product=getattr(self.ss, "product", None))
         return "ok", {"request_number": db.request_number(target["id"]),
                       "message": "Added to the open request. Tell the customer a colleague will see it when they call back."}
 

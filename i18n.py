@@ -127,7 +127,8 @@ TEXT = {
         # C1 canned replies (no model call). [CONFIRM] numbers 112, 100 and the crisis line; [COUNSEL] wording.
         # Markers stay in this comment, never in the text: the text is stored and replayed to the model.
         "safety_reply": ("Αν κινδυνεύετε ή υπάρχει τραυματίας, καλέστε αμέσως το 112. Για κλοπή ή απειλή, "
-                         "επικοινωνήστε πρώτα με την Αστυνομία στο 100. Έχουμε διαβιβάσει το μήνυμά σας ως επείγον "
+                         "επικοινωνήστε πρώτα με την Αστυνομία στο 100. Το Κέντρο Ασφαλείας (Secure Operations Center) "
+                         "είναι διαθέσιμο 24/7 στο +30 210 2896380. Έχουμε διαβιβάσει το μήνυμά σας ως επείγον "
                          "σε συνάδελφο. Δεν μπορούμε να υποσχεθούμε εντοπισμό ή ανάκτηση του οχήματος. Μη γράφετε "
                          "την τοποθεσία σας σε αυτή τη συνομιλία."),
         "self_harm_reply": ("Λυπάμαι πολύ που νιώθετε έτσι. Αν κινδυνεύετε άμεσα, καλέστε το 112. Μπορείτε επίσης "
@@ -239,7 +240,8 @@ TEXT = {
                         "account holder can see where it is, in the platform. If you think a crime is involved, "
                         "contact the police on 100."),
         "safety_reply": ("If you are in danger or someone is hurt, call 112 now. For a theft or a threat, contact the "
-                         "police first on 100. We have passed your message to a colleague as urgent. We cannot "
+                         "police first on 100. Our Secure Operations Center is open 24/7 on +30 210 2896380. We have passed "
+                         "your message to a colleague as urgent. We cannot "
                          "promise to locate or recover the vehicle. Please do not share your location in this chat."),
         "self_harm_reply": ("I'm very sorry you feel this way. If you are in immediate danger, call 112. You can also "
                             "talk anonymously to the suicide prevention line on 1018. A colleague has been told."),

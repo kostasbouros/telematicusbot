@@ -157,6 +157,18 @@ def test_canned_replies_have_no_coordinates_and_no_customer_text():
     assert not COORDINATES.search(reply) and "37.98" not in reply
 
 
+def test_theft_reply_gives_the_secure_operations_center_number_and_the_police_first():
+    """Evaluation 1b: a theft report gets the 24/7 Secure Operations Center number with 112 and 100, with no model call,
+    and still opens the urgent ticket."""
+    for lang, message_text in (("en", "my car was stolen"), ("el", "Μου έκλεψαν το αυτοκίνητο!")):
+        ss, bot, _ = _bot(lang)
+        reply = bot.process_user_input(message_text, config.MODEL)
+        assert "+30 210 2896380" in reply and "112" in reply and "100" in reply
+        assert reply.index("100") < reply.index("+30 210 2896380")  # the police come first
+        assert "24" in reply
+        assert [t["urgency"] for t in db.list_tickets()][-1] == "urgent"
+
+
 def test_safety_reply_points_to_police_first_and_self_harm_does_not():
     for lang in TEXT:
         assert "112" in TEXT[lang]["safety_reply"] and "100" in TEXT[lang]["safety_reply"]

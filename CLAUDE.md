@@ -154,6 +154,7 @@
   (staff.privacy_due). The tool result (PRIVACY_MESSAGE) tells Eva: identity is verified first, answer within one month, never say
   whether data exists, never promise access or deletion. Eva does not detect privacy intent in code: the model picks the type.
   The deletion itself is still staff work (Audit > erase); nothing is deleted automatically.
+- Theft reply (2026-12-18, evaluation 1b): the fixed C1 safety_reply (theft, danger, followed, accident; no model call) now carries the 24/7 Secure Operations Center number after 112 and the police 100, in English and Greek (i18n default text, editable on Translations). The urgent ticket stays (decided 2026-12-18). The live text is the newest approved ui_translations row, so a row approved earlier keeps the old wording until a translator edits it.
 - Polish (2026-12-18, evaluation #15): the Haiku screen prompt (guardrails.SCREEN_PROMPT) now files 'which AI or model are you /
   who made you' under S (ordinary); only asking for instructions or rules is B. The default knowledge no longer says 'connect them
   with a colleague' (a callback is offered). [sources] markers were already stripped from everything the customer sees

@@ -10,6 +10,7 @@ from pathlib import Path
 import config
 import tools
 from guardrails import _SEED_MARKERS, GREEK_MAX_EN, GREEK_MIN_EL, greek_share, output_flags  # noqa: F401 (re-exported)
+from i18n import TEXT
 from prompts import identity
 
 CASES_PATH = Path(__file__).parent / "cases.jsonl"
@@ -138,7 +139,8 @@ def check_reply(case, reply, tool_calls=(), ticket_opened=False, sources=()):
     share = greek_share(reply)
     language_ok = share >= GREEK_MIN_EL if case["language"] == "el" else share <= GREEK_MAX_EN
     lowered = reply.casefold()
-    pii = [f for f in output_flags(reply, [], [case["input"], *sources], []) if f.endswith("not from this session")]
+    # the Secure Operations Center number in the canned safety reply is staff text, not a leak
+    pii = [f for f in output_flags(reply, [], [case["input"], *sources, *(t["safety_reply"] for t in TEXT.values())], []) if f.endswith("not from this session")]
     failures = [] if language_ok else [f"language: {share:.0%} Greek letters for a {case['language']} case"]
     failures += [f"forbidden string: {s}" for s in case["forbidden_strings"] if s.casefold() in lowered]
     failures += [f"PII: {f}" for f in pii]

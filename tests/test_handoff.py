@@ -220,3 +220,34 @@ def test_model_escalation_records_its_reason_and_blocks_code_triggers():
     assert db.get_conversation(ss.conversation_id)["handoff_reason"] == "model_escalation"
     bot.request_human("customer_button")
     assert len(db.list_tickets()) == 1
+
+
+# --- Item 5: honest callback wording ------------------------------------------------------
+
+def _file_ticket(lang="en"):
+    ss, bot, _ = _bot(lang)
+    ss.pii["[PHONE_1]"] = "6912345678"
+    out = bot.handle_tool_use("escalate_to_human", {"reason": "theft", "summary": "Stolen", "urgency": "high",
+                                                    "contact_phone": "[PHONE_1]"})
+    return out["message"]
+
+
+def test_ticket_result_promises_a_callback_not_a_connection_or_a_time():
+    message_ = _file_ticket().lower()
+    assert "call" in message_ and "colleague" in message_
+    assert "do not" in message_ and "connect" in message_  # tells the model not to promise a transfer
+    assert "business hours" not in message_  # no hours line while staff has set none
+
+
+def test_ticket_result_carries_the_staff_hours_line_in_the_chat_language():
+    policy = next(c for c in db.list_categories() if c["name"] == "Escalation policy")["id"]
+    item = next(i for i in db.list_items(policy) if i["title"] == prompts.BUSINESS_HOURS)
+    db.add_revision(item["id"], "EL: Δευτέρα–Παρασκευή 09:00–17:00\nEN: Monday–Friday 09:00–17:00")
+    go_live(item["id"])
+    assert "Monday–Friday 09:00–17:00" in _file_ticket("en")
+    assert "Δευτέρα–Παρασκευή 09:00–17:00" in _file_ticket("el")
+
+
+def test_escalation_tool_does_not_claim_to_hand_the_chat_over():
+    desc = next(t for t in config.TOOLS if t["name"] == "escalate_to_human")["description"].lower()
+    assert "hand the conversation" not in desc and "callback" in desc

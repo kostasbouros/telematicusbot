@@ -130,6 +130,11 @@
   in all), ignores the store/httpx loggers and its own thread's logs, and is dropped (never raised) if it fails. The
   chat app writes over HTTP (store.record_error, chat scope); the API through store.direct(). Rows go with
   purge_older_than (RETENTION_DAYS). The page is staff_errors.py (every staff role reads, editors acknowledge).
+- Callback wording (2026-12-18): Eva never says she is connecting, transferring or handing over the chat; a ticket is a callback
+  request. The tool result (ChatBot._ticket_message) tells the model to say a colleague will call back, promise no time, and adds the
+  staff-managed Business hours line (prompts.business_hours_line, per language, hidden while [CONFIRM]) when there is one. No new setting.
+  Live Business hours and handoff examples are staff content: edit them in Admin > Content (knowledge/example_handoff.md is only the
+  first-run default). Visitor IP behind a proxy needs TRUSTED_PROXY_HOPS (docs/api/RUNBOOK.md, incidents).
 - Handoff email (handoff_mail.py, 2026-12-15): escalation.create_handoff emails HANDOFF_NOTIFY_EMAILS once per new
   ticket (full details, background thread, TLS unless localhost, log = exception class only). The address is set in
   Admin > Settings only: never commit it (the repository is public); never show it to the customer or a model.

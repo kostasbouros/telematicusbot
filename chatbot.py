@@ -64,7 +64,9 @@ FORGOTTEN_DETAIL = "The customer's phone number or plate from earlier is no long
 # C4 / S4 tool results for the model, which relays them in the conversation's language.
 NOT_FROM_CUSTOMER = ("The {field} must be exactly what the customer typed in this chat (or its token, such as "
                      "[PHONE_1]). Ask the customer for it.")
-TICKET_MESSAGE = "Give the customer this request number. A person will follow up."
+TICKET_MESSAGE = ("Give the customer this request number and say a colleague will call them back. Do not say "
+                  "you are connecting, transferring or handing over the chat, and do not promise a time.")
+TICKET_HOURS = " Colleagues call back during these hours: {hours}."
 TICKET_CAP = ("This chat already has the most requests allowed ({numbers}). Do not open another. Tell the customer "
               "a colleague will follow up on the open request, and that they can also use the Talk to a person button.")
 CONFIRM_FIRST = ("Not submitted yet. Read back the request type, plate, device ID (if the customer gave one), short "
@@ -1202,7 +1204,7 @@ class ChatBot:
         summary_text = " ".join(_norm(func_params["summary"]).split())
         key = hashlib.sha256(f"{func_name}:{summary_text}".encode()).hexdigest()
         if existing := db.ticket_by_key(cid, key):
-            return "duplicate", {"request_number": db.request_number(existing), "message": TICKET_MESSAGE}
+            return "duplicate", {"request_number": db.request_number(existing), "message": self._ticket_message()}
         if len(db.list_tickets(cid)) >= config.MAX_TICKETS_PER_CONVERSATION:
             return self._capped(cid)
         if func_name == "create_support_request" and not (self._confirmed() or self._yes_to_readback(func_params)):
@@ -1225,7 +1227,15 @@ class ChatBot:
         db.set_handoff_reason(cid, f"model_{kind}")
         self.ss.handoff_ticket, self.ss.handoff_urgency = ticket, params.get("urgency")
         self.ss.confirm_pending_turn = None
-        return "ok", {"request_number": db.request_number(ticket), "message": TICKET_MESSAGE}
+        return "ok", {"request_number": db.request_number(ticket), "message": self._ticket_message()}
+
+    def _ticket_message(self):
+        """The tool result text for a filed request: a callback promise, plus the staff-set hours when there are any."""
+        hours = business_hours_line(self.lang)
+        return TICKET_MESSAGE + (TICKET_HOURS.format(hours=hours) if hours else "")
+
+        return "ok", {"request_number": db.request_number(target["id"]),
+                      "message": "Added to the open request. Tell the customer a colleague will see it when they call back."}
 
     def _capped(self, cid):
         numbers = ", ".join(f"REQ-{t['ref']}" for t in sorted(db.list_tickets(cid), key=lambda t: t["id"]))

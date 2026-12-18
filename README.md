@@ -417,6 +417,9 @@ and purged with the chat.
 customer:
 - Inside those hours, the request banner says a colleague can join, and the chat checks for staff replies every 5 seconds (`st.fragment`).
 - Outside them, only the callback is offered.
+- Either way Eva only promises a callback: after a request is filed she says a colleague will call back, with no time and no
+  "I'm connecting you". If staff approved a `Business hours` line in Admin > Content (`EN:` / `EL:` lines), she adds it,
+  for example `EN: Monday–Friday 09:00–17:00`. Without that line she gives no hours.
 
 Editors can always pick up a chat. There are no notifications: staff watch the Inbox.
 

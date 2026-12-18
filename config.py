@@ -355,9 +355,9 @@ TOOLS = [
     ),
     _tool(
         "escalate_to_human",
-        "Hand the conversation to a person urgently. Call when the customer asks for a person, reports a theft "
+        "Ask for an urgent callback from a person; this does not transfer the chat. Call when the customer asks for a person, reports a theft "
         "or security risk, has a repeating false alert, is angry or distressed, or several vehicles or users "
-        "are affected. Returns the request number.",
+        "are affected. Returns the request number; a colleague then phones the customer back.",
         {
             "reason": {"type": "string", "description": "Why the handoff is needed"},
             "summary": {"type": "string", "description": "Short summary of the conversation so far"},

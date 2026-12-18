@@ -2529,6 +2529,393 @@ def resolve_access(email):
     return (tier, RBAC_TIER_PERMISSIONS[tier]) if tier else (None, frozenset())
 
 
+RBAC_EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+RBAC_NAME_MAX = 100
+
+
+def _rbac_email(value):
+    email = (value or "").strip().lower()
+    if not RBAC_EMAIL_RE.fullmatch(email):
+        raise ValueError("Enter a valid email address, such as ana@example.com.")
+    return email
+
+
+def _rbac_event(conn, actor, action, target_type, target_id):
+    """One audit row in the caller's transaction: ids and emails only, never free text."""
+    conn.execute("INSERT INTO rbac_events (actor, action, target_type, target_id) VALUES (?, ?, ?, ?)",
+                 (actor, action, target_type, str(target_id)))
+
+
+def rbac_events(limit=200):
+    """The newest audit rows first: [{"id", "actor", "action", "target_type", "target_id", "created_at"}]."""
+    with connect() as conn:
+        rows = conn.execute("SELECT id, actor, action, target_type, target_id, created_at FROM rbac_events "
+                            "ORDER BY id DESC LIMIT ?", (max(1, min(int(limit), 1000)),)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def rbac_users():
+    """Every staff user, by email: [{"email", "display_name", "status", "created_by", "created_at", "role_ids"}]."""
+    with connect() as conn:
+        users = [dict(r) for r in conn.execute(
+            "SELECT email, display_name, status, created_by, created_at FROM staff_users ORDER BY email").fetchall()]
+        granted = conn.execute("SELECT email, role_id FROM rbac_user_roles ORDER BY role_id").fetchall()
+    for user in users:
+        user["role_ids"] = [g["role_id"] for g in granted if g["email"] == user["email"]]
+    return users
+
+
+def rbac_create_user(actor, email, display_name=""):
+    """Add a staff user (no roles yet, so they cannot sign in until given one). Returns the lowercased email. ValueError
+    with a message the page shows; PermissionError for a STAFF_ADMINS email, which is managed in the environment."""
+    actor, email = _rbac_email(actor), _rbac_email(email)
+    display_name = (display_name or "").strip()
+    if len(display_name) > RBAC_NAME_MAX:
+        raise ValueError(f"A name is at most {RBAC_NAME_MAX} characters.")
+    _rbac_not_env_admin(email)
+    try:
+        with connect(write=True) as conn:
+            conn.execute("INSERT INTO staff_users (email, display_name, created_by) VALUES (?, ?, ?)",
+                         (email, display_name, actor))
+            _rbac_event(conn, actor, "create", "user", email)
+    except IntegrityError as exc:
+        raise ValueError(f"{email} is already a staff user.") from exc
+    return email
+
+
+def _rbac_not_env_admin(email):
+    if email in config.STAFF_ADMINS:
+        raise PermissionError(f"{email} is an administrator set in the environment (STAFF_ADMINS): it is managed there.")
+
+
+def _rbac_admin_count(conn):
+    """Active staff users who are administrators through an active admin-tier role, direct or through an active group."""
+    return conn.execute(
+        "SELECT COUNT(*) FROM staff_users u WHERE u.status = 'active' AND EXISTS (SELECT 1 FROM rbac_roles r "
+        "WHERE r.tier = 'admin' AND r.archived_at IS NULL AND (r.id IN (SELECT role_id FROM rbac_user_roles "
+        "WHERE email = u.email) OR r.id IN (SELECT gr.role_id FROM rbac_group_roles gr "
+        "JOIN rbac_groups g ON g.id = gr.group_id AND g.archived_at IS NULL "
+        "JOIN rbac_group_members m ON m.group_id = g.id WHERE m.email = u.email)))").fetchone()[0]
+
+
+def _rbac_keep_an_admin(conn, before):
+    """Call after a change inside its transaction: refuse (rolling it back) when it removed the last administrator."""
+    if before and not _rbac_admin_count(conn):
+        raise ValueError("Keep at least one administrator: this change would remove the last one.")
+
+
+# Names must be unique ignoring case (and Greek final sigma), on both backends: checked here, not by LOWER() in SQL.
+_RBAC_NAMES = {"role": "SELECT id, name FROM rbac_roles", "template": "SELECT id, name FROM rbac_templates",
+               "group": "SELECT id, name FROM rbac_groups"}
+
+
+def _rbac_name(conn, kind, value, own_id=None):
+    """The trimmed name, or ValueError when it is empty, too long or another {kind}'s name ignoring case."""
+    name = (value or "").strip()
+    if not 1 <= len(name) <= RBAC_NAME_MAX:
+        raise ValueError(f"Give the {kind} a name of 1 to {RBAC_NAME_MAX} characters.")
+    key = _category_key(name)
+    if any(row["id"] != own_id and _category_key(row["name"]) == key for row in conn.execute(_RBAC_NAMES[kind])):
+        raise ValueError(f"A {kind} named {name} already exists.")
+    return name
+
+
+def _rbac_tier(value):
+    if value not in RBAC_TIER_ORDER:
+        raise ValueError("Pick a tier: admin, editor, viewer or translator.")
+    return value
+
+
+def rbac_roles(include_archived=True):
+    """Roles by name: [{"id", "name", "tier", "created_by", "created_at", "archived_at", "template_ids"}]."""
+    with connect() as conn:
+        roles = [dict(r) for r in conn.execute(
+            "SELECT id, name, tier, created_by, created_at, archived_at FROM rbac_roles "
+            "WHERE archived_at IS NULL OR ? ORDER BY name, id", (bool(include_archived),)).fetchall()]
+        linked = conn.execute("SELECT role_id, template_id FROM rbac_role_templates ORDER BY template_id").fetchall()
+    for role in roles:
+        role["template_ids"] = [link["template_id"] for link in linked if link["role_id"] == role["id"]]
+    return roles
+
+
+def rbac_create_role(actor, name, tier):
+    """A role: a tier (the legacy staff role it counts as for every existing page) plus, later, ACL templates. Returns
+    the id. ValueError with a message the page shows."""
+    actor, tier = _rbac_email(actor), _rbac_tier(tier)
+    with connect(write=True) as conn:
+        name = _rbac_name(conn, "role", name)
+        role_id = conn.insert_returning_id("INSERT INTO rbac_roles (name, tier, created_by) VALUES (?, ?, ?)",
+                                           (name, tier, actor))
+        _rbac_event(conn, actor, "create", "role", role_id)
+    return role_id
+
+
+def rbac_update_role(actor, role_id, name=None, tier=None, archived=None):
+    """Rename, change the tier, archive (archived=True) or restore (False). Roles are never deleted. One audit row per
+    kind of change: update (name or tier), then archive or restore."""
+    actor = _rbac_email(actor)
+    if tier is not None:
+        _rbac_tier(tier)
+    with connect(write=True) as conn:
+        row = conn.execute("SELECT name, tier, archived_at FROM rbac_roles WHERE id = ?", (role_id,)).fetchone()
+        if row is None:
+            raise ValueError("No such role.")
+        before = _rbac_admin_count(conn)
+        new_name = _rbac_name(conn, "role", name, own_id=role_id) if name is not None else row["name"]
+        new_tier = tier or row["tier"]
+        if (new_name, new_tier) != (row["name"], row["tier"]):
+            conn.execute("UPDATE rbac_roles SET name = ?, tier = ? WHERE id = ?", (new_name, new_tier, role_id))
+            _rbac_event(conn, actor, "update", "role", role_id)
+        if archived is not None and bool(archived) != (row["archived_at"] is not None):
+            conn.execute("UPDATE rbac_roles SET archived_at = ? WHERE id = ?", (_utcnow() if archived else None, role_id))
+            _rbac_event(conn, actor, "archive" if archived else "restore", "role", role_id)
+        _rbac_keep_an_admin(conn, before)
+
+
+def _rbac_permissions(values):
+    unknown = sorted(set(values or ()) - RBAC_PERMISSIONS)
+    if unknown:
+        raise ValueError(f"Unknown permission: {', '.join(unknown)}. Use resource:action, for example inbox:read.")
+    return sorted(set(values or ()))
+
+
+def rbac_templates(include_archived=True):
+    """ACL templates by name: [{"id", "name", "created_by", "created_at", "archived_at", "permissions"}]."""
+    with connect() as conn:
+        templates = [dict(r) for r in conn.execute(
+            "SELECT id, name, created_by, created_at, archived_at FROM rbac_templates "
+            "WHERE archived_at IS NULL OR ? ORDER BY name, id", (bool(include_archived),)).fetchall()]
+        granted = conn.execute("SELECT template_id, permission FROM rbac_template_perms ORDER BY permission").fetchall()
+    for template in templates:
+        template["permissions"] = [g["permission"] for g in granted if g["template_id"] == template["id"]]
+    return templates
+
+
+def rbac_create_template(actor, name, permissions):
+    """An ACL template: a named, reusable set of 'resource:action' permissions from RBAC_PERMISSIONS. Returns the id."""
+    actor, permissions = _rbac_email(actor), _rbac_permissions(permissions)
+    with connect(write=True) as conn:
+        name = _rbac_name(conn, "template", name)
+        template_id = conn.insert_returning_id("INSERT INTO rbac_templates (name, created_by) VALUES (?, ?)", (name, actor))
+        for permission in permissions:
+            conn.execute("INSERT INTO rbac_template_perms (template_id, permission) VALUES (?, ?)",
+                         (template_id, permission))
+        _rbac_event(conn, actor, "create", "template", template_id)
+    return template_id
+
+
+def rbac_set_template_permissions(actor, template_id, permissions):
+    """Replace the template's permissions (every role using it changes with it)."""
+    actor, permissions = _rbac_email(actor), _rbac_permissions(permissions)
+    with connect(write=True) as conn:
+        if conn.execute("SELECT 1 FROM rbac_templates WHERE id = ?", (template_id,)).fetchone() is None:
+            raise ValueError("No such template.")
+        conn.execute("DELETE FROM rbac_template_perms WHERE template_id = ?", (template_id,))
+        for permission in permissions:
+            conn.execute("INSERT INTO rbac_template_perms (template_id, permission) VALUES (?, ?)",
+                         (template_id, permission))
+        _rbac_event(conn, actor, "set_permissions", "template", template_id)
+
+
+def rbac_update_template(actor, template_id, name=None, archived=None):
+    """Rename, archive (archived=True) or restore (False) a template; never deleted. Audit rows: update, archive/restore."""
+    actor = _rbac_email(actor)
+    with connect(write=True) as conn:
+        row = conn.execute("SELECT name, archived_at FROM rbac_templates WHERE id = ?", (template_id,)).fetchone()
+        if row is None:
+            raise ValueError("No such template.")
+        new_name = _rbac_name(conn, "template", name, own_id=template_id) if name is not None else row["name"]
+        if new_name != row["name"]:
+            conn.execute("UPDATE rbac_templates SET name = ? WHERE id = ?", (new_name, template_id))
+            _rbac_event(conn, actor, "update", "template", template_id)
+        if archived is not None and bool(archived) != (row["archived_at"] is not None):
+            conn.execute("UPDATE rbac_templates SET archived_at = ? WHERE id = ?",
+                         (_utcnow() if archived else None, template_id))
+            _rbac_event(conn, actor, "archive" if archived else "restore", "template", template_id)
+
+
+def rbac_update_user(actor, email, display_name=None, status=None):
+    """Rename a user and/or disable or re-enable them (users are never deleted). One audit row per change, the name
+    first. ValueError for an unknown user or status; PermissionError for a STAFF_ADMINS email."""
+    actor, email = _rbac_email(actor), _rbac_email(email)
+    if status not in (None, "active", "disabled"):
+        raise ValueError("A user's status is active or disabled.")
+    if display_name is not None and len(display_name.strip()) > RBAC_NAME_MAX:
+        raise ValueError(f"A name is at most {RBAC_NAME_MAX} characters.")
+    _rbac_not_env_admin(email)
+    with connect(write=True) as conn:
+        row = conn.execute("SELECT display_name, status FROM staff_users WHERE email = ?", (email,)).fetchone()
+        if row is None:
+            raise ValueError(f"No such user: {email}.")
+        before = _rbac_admin_count(conn)
+        if display_name is not None and display_name.strip() != row["display_name"]:
+            conn.execute("UPDATE staff_users SET display_name = ? WHERE email = ?", (display_name.strip(), email))
+            _rbac_event(conn, actor, "update", "user", email)
+        if status is not None and status != row["status"]:
+            conn.execute("UPDATE staff_users SET status = ? WHERE email = ?", (status, email))
+            _rbac_event(conn, actor, "disable" if status == "disabled" else "enable", "user", email)
+        _rbac_keep_an_admin(conn, before)
+
+
+def rbac_groups(include_archived=True):
+    """Groups by name: [{"id", "name", "created_by", "created_at", "archived_at", "member_emails", "role_ids"}]."""
+    with connect() as conn:
+        groups = [dict(r) for r in conn.execute(
+            "SELECT id, name, created_by, created_at, archived_at FROM rbac_groups "
+            "WHERE archived_at IS NULL OR ? ORDER BY name, id", (bool(include_archived),)).fetchall()]
+        members = conn.execute("SELECT group_id, email FROM rbac_group_members ORDER BY email").fetchall()
+        roles = conn.execute("SELECT group_id, role_id FROM rbac_group_roles ORDER BY role_id").fetchall()
+    for group in groups:
+        group["member_emails"] = [m["email"] for m in members if m["group_id"] == group["id"]]
+        group["role_ids"] = [r["role_id"] for r in roles if r["group_id"] == group["id"]]
+    return groups
+
+
+def rbac_create_group(actor, name):
+    """A group of staff users; roles given to the group reach every member. Returns the id."""
+    actor = _rbac_email(actor)
+    with connect(write=True) as conn:
+        name = _rbac_name(conn, "group", name)
+        group_id = conn.insert_returning_id("INSERT INTO rbac_groups (name, created_by) VALUES (?, ?)", (name, actor))
+        _rbac_event(conn, actor, "create", "group", group_id)
+    return group_id
+
+
+def rbac_update_group(actor, group_id, name=None, archived=None):
+    """Rename, archive (archived=True) or restore (False) a group; never deleted. An archived group grants nothing."""
+    actor = _rbac_email(actor)
+    with connect(write=True) as conn:
+        row = conn.execute("SELECT name, archived_at FROM rbac_groups WHERE id = ?", (group_id,)).fetchone()
+        if row is None:
+            raise ValueError("No such group.")
+        before = _rbac_admin_count(conn)
+        new_name = _rbac_name(conn, "group", name, own_id=group_id) if name is not None else row["name"]
+        if new_name != row["name"]:
+            conn.execute("UPDATE rbac_groups SET name = ? WHERE id = ?", (new_name, group_id))
+            _rbac_event(conn, actor, "update", "group", group_id)
+        if archived is not None and bool(archived) != (row["archived_at"] is not None):
+            conn.execute("UPDATE rbac_groups SET archived_at = ? WHERE id = ?", (_utcnow() if archived else None, group_id))
+            _rbac_event(conn, actor, "archive" if archived else "restore", "group", group_id)
+        _rbac_keep_an_admin(conn, before)
+
+
+def _rbac_ids(conn, query, values, what):
+    """The distinct ids, each of which must be a row of `query` (an id list of live rows); else ValueError."""
+    ids = sorted({int(v) for v in values or ()})
+    live = {r[0] for r in conn.execute(query).fetchall()}
+    if not set(ids) <= live:
+        raise ValueError(f"Pick {what} that exist and are not archived.")
+    return ids
+
+
+def _rbac_replace(conn, delete, insert, key, values):
+    conn.execute(delete, (key,))
+    for value in values:
+        conn.execute(insert, (key, value))
+
+
+def rbac_set_user_roles(actor, email, role_ids):
+    """Replace a user's roles. PermissionError for your own roles and for a STAFF_ADMINS email; ValueError for an
+    unknown user or an unknown or archived role, or when it would remove the last administrator."""
+    actor, email = _rbac_email(actor), _rbac_email(email)
+    if actor == email:
+        raise PermissionError("You cannot change your own roles: ask another administrator.")
+    _rbac_not_env_admin(email)
+    with connect(write=True) as conn:
+        if conn.execute("SELECT 1 FROM staff_users WHERE email = ?", (email,)).fetchone() is None:
+            raise ValueError(f"No such user: {email}.")
+        before = _rbac_admin_count(conn)
+        ids = _rbac_ids(conn, "SELECT id FROM rbac_roles WHERE archived_at IS NULL", role_ids, "roles")
+        _rbac_replace(conn, "DELETE FROM rbac_user_roles WHERE email = ?",
+                      "INSERT INTO rbac_user_roles (email, role_id) VALUES (?, ?)", email, ids)
+        _rbac_event(conn, actor, "set_roles", "user", email)
+        _rbac_keep_an_admin(conn, before)
+
+
+def rbac_set_group_members(actor, group_id, emails):
+    """Replace a group's members (all must be staff users). PermissionError when it adds or removes you."""
+    actor = _rbac_email(actor)
+    wanted = sorted({_rbac_email(e) for e in emails or ()})
+    with connect(write=True) as conn:
+        if conn.execute("SELECT 1 FROM rbac_groups WHERE id = ?", (group_id,)).fetchone() is None:
+            raise ValueError("No such group.")
+        known = {r[0] for r in conn.execute("SELECT email FROM staff_users").fetchall()}
+        if not set(wanted) <= known:
+            raise ValueError("Every member must be a staff user: add the user first.")
+        current = {r[0] for r in conn.execute("SELECT email FROM rbac_group_members WHERE group_id = ?",
+                                              (group_id,)).fetchall()}
+        if actor in current ^ set(wanted):
+            raise PermissionError("You cannot change your own group membership: ask another administrator.")
+        before = _rbac_admin_count(conn)
+        _rbac_replace(conn, "DELETE FROM rbac_group_members WHERE group_id = ?",
+                      "INSERT INTO rbac_group_members (group_id, email) VALUES (?, ?)", group_id, wanted)
+        _rbac_event(conn, actor, "set_members", "group", group_id)
+        _rbac_keep_an_admin(conn, before)
+
+
+def rbac_set_group_roles(actor, group_id, role_ids):
+    """Replace the roles a group grants its members. PermissionError when you are a member (it changes your own access)."""
+    actor = _rbac_email(actor)
+    with connect(write=True) as conn:
+        if conn.execute("SELECT 1 FROM rbac_groups WHERE id = ?", (group_id,)).fetchone() is None:
+            raise ValueError("No such group.")
+        if conn.execute("SELECT 1 FROM rbac_group_members WHERE group_id = ? AND email = ?", (group_id, actor)).fetchone():
+            raise PermissionError("You cannot change your own access: you are a member of this group.")
+        before = _rbac_admin_count(conn)
+        ids = _rbac_ids(conn, "SELECT id FROM rbac_roles WHERE archived_at IS NULL", role_ids, "roles")
+        _rbac_replace(conn, "DELETE FROM rbac_group_roles WHERE group_id = ?",
+                      "INSERT INTO rbac_group_roles (group_id, role_id) VALUES (?, ?)", group_id, ids)
+        _rbac_event(conn, actor, "set_roles", "group", group_id)
+        _rbac_keep_an_admin(conn, before)
+
+
+RBAC_TIER_NAMES = {"admin": "Administrator", "editor": "Editor", "viewer": "Viewer", "translator": "Translator"}
+
+
+def rbac_seed_from_env(actor):
+    """One-time cutover: turn the STAFF_EDITORS / VIEWERS / TRANSLATORS lists into staff users with one built-in role and
+    ACL template per tier, so nobody loses access when the first user row switches sign-in to the database. STAFF_ADMINS
+    are skipped (managed in the environment, always administrators). Returns the counts. ValueError when staff users
+    already exist or the lists hold nobody to import."""
+    actor = _rbac_email(actor)
+    emails = sorted((config.STAFF_EDITORS | config.STAFF_VIEWERS | config.STAFF_TRANSLATORS
+                     | config.STAFF_TRANSLATION_ADMINS) - config.STAFF_ADMINS)
+    with connect(write=True) as conn:
+        if conn.execute("SELECT 1 FROM staff_users LIMIT 1").fetchone() is not None:
+            raise ValueError("Staff users already exist: the import only runs on an empty list.")
+        if not emails:
+            raise ValueError("Nothing to import: STAFF_EDITORS, STAFF_VIEWERS and STAFF_TRANSLATORS are empty.")
+        role_ids = {}
+        for tier in RBAC_TIER_ORDER:
+            name = RBAC_TIER_NAMES[tier]
+            _rbac_name(conn, "role", name)
+            _rbac_name(conn, "template", name)
+            template_id = conn.insert_returning_id("INSERT INTO rbac_templates (name, created_by) VALUES (?, ?)", (name, actor))
+            for permission in sorted(RBAC_TIER_PERMISSIONS[tier]):
+                conn.execute("INSERT INTO rbac_template_perms (template_id, permission) VALUES (?, ?)",
+                             (template_id, permission))
+            role_ids[tier] = conn.insert_returning_id("INSERT INTO rbac_roles (name, tier, created_by) VALUES (?, ?, ?)",
+                                                      (name, tier, actor))
+            conn.execute("INSERT INTO rbac_role_templates (role_id, template_id) VALUES (?, ?)", (role_ids[tier], template_id))
+        for email in emails:
+            conn.execute("INSERT INTO staff_users (email, created_by) VALUES (?, ?)", (email, actor))
+            conn.execute("INSERT INTO rbac_user_roles (email, role_id) VALUES (?, ?)", (email, role_ids[_env_tier(email)]))
+        _rbac_event(conn, actor, "seed", "env", "staff")
+    return {"users": len(emails), "roles": len(role_ids), "templates": len(role_ids)}
+
+
+def rbac_set_role_templates(actor, role_id, template_ids):
+    """Replace the ACL templates a role grants (archived templates cannot be added)."""
+    actor = _rbac_email(actor)
+    with connect(write=True) as conn:
+        if conn.execute("SELECT 1 FROM rbac_roles WHERE id = ?", (role_id,)).fetchone() is None:
+            raise ValueError("No such role.")
+        ids = _rbac_ids(conn, "SELECT id FROM rbac_templates WHERE archived_at IS NULL", template_ids, "templates")
+        _rbac_replace(conn, "DELETE FROM rbac_role_templates WHERE role_id = ?",
+                      "INSERT INTO rbac_role_templates (role_id, template_id) VALUES (?, ?)", role_id, ids)
+        _rbac_event(conn, actor, "set_templates", "role", role_id)
+
+
 # --- O3 budgets and rate limits (limits.py) -------------------------------------------------
 
 def spend_between(start, end):

@@ -205,3 +205,37 @@ def test_inbox_refuses_a_person_without_inbox_read(sign_in):
     _person("desk@example.com", "editor", ["feedback:read", "feedback:write"])
     at = _open(INBOX, "desk@example.com", sign_in)
     assert [e.value for e in at.error] == ["This account may not open this page."]
+
+
+AUDIT = str(Path(__file__).parent.parent / "pages" / "audit.py")
+
+
+def _chat():
+    cid = db.create_conversation(language="en")
+    db.append_messages(cid, [{"role": "user", "content": "Hello"}])
+    return cid
+
+
+def test_audit_with_only_audit_read_is_read_only_and_reads_a_chat_without_inbox_read(sign_in):
+    cid = _chat()
+    _person("auditor@example.com", "translator", ["audit:read"])
+    at = _open(AUDIT, "auditor@example.com", sign_in)
+    assert not at.error and "Read-only" in [i.value for i in at.info][0]
+    assert not [b for b in at.button if b.label == "Erase permanently"]
+    next(s for s in at.selectbox if s.label == "Open a conversation").set_value(cid).run(timeout=30)
+    assert not at.exception  # no inbox:read: the "continued in chat" links are skipped, not an error
+
+
+def test_audit_erasure_needs_both_audit_write_and_inbox_write(sign_in):
+    _person("half@example.com", "viewer", ["audit:read", "audit:write"])  # the contact lookup is an inbox route
+    assert "Read-only" in _open(AUDIT, "half@example.com", sign_in).info[0].value
+    _person("full@example.com", "viewer", ["audit:read", "audit:write", "inbox:write"])
+    at = _open(AUDIT, "full@example.com", sign_in)
+    assert not any("Read-only" in i.value for i in at.info)
+    assert any(t.label == "Conversation number" or t.label.startswith("Phone") for t in at.text_input)
+
+
+def test_audit_refuses_a_person_without_audit_read(sign_in):
+    _person("desk@example.com", "editor", ["inbox:read", "inbox:write", "audit:write"])
+    at = _open(AUDIT, "desk@example.com", sign_in)
+    assert [e.value for e in at.error] == ["This account may not open this page."]

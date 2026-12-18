@@ -22,7 +22,7 @@ ME = staff_email()
 ADMIN = is_translation_admin()
 TRANSLATOR = i18n.can_translate(ME)
 if not TRANSLATOR:
-    st.info("Read only: ask for your email to be added to STAFF_TRANSLATORS to translate.")
+    st.info("Read only: translating needs the translations:write permission (or your email in STAFF_TRANSLATORS).")
 if notice := st.session_state.pop("translations_notice", None):
     (st.success if notice[0] == "ok" else st.error)(notice[1])
 

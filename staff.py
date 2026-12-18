@@ -44,6 +44,20 @@ def _tier(email):
         return None
 
 
+def _permissions(email):
+    """The 'resource:action' permissions the data API gives this email (db.resolve_access); none on any failure."""
+    try:
+        return store.resolve_access(email)[1]
+    except Exception as exc:
+        logging.warning("staff access lookup failed: %s", type(exc).__name__)
+        return frozenset()
+
+
+def can(permission):
+    """May the signed-in person do this? Only after require_staff(read=...) on this run; otherwise nobody can."""
+    return permission in st.session_state.get("staff_permissions", ())
+
+
 def _role(email):
     """The page role: administrators count as editors on the pages."""
     tier = _tier(email)
@@ -55,16 +69,24 @@ def _api_role(email, role):
     return "admin" if role == "editor" and _tier(email) == "admin" else role
 
 
-def require_staff(allow=("editor", "viewer")):
-    """S4: the signed-in role, or stop the page. A translator opens only the pages that allow 'translator'
-    (pages/translations.py). Checked on every run, so removing someone from the allowlist or an idle timeout takes
-    effect on their next click, not when Streamlit's 30-day login cookie expires."""
+def require_staff(allow=("editor", "viewer"), read=None):
+    """S4: the signed-in role, or stop the page. A page opens by role (`allow`: a translator opens only the pages that
+    allow 'translator', pages/translations.py) or, once migrated, by the permission `read` (can() then answers for the
+    page's own actions, whatever the tier). Checked on every run, so removing someone from the allowlist or an idle
+    timeout takes effect on their next click, not when Streamlit's 30-day login cookie expires."""
     st.session_state.pop("staff_grid_frames", None)  # the tables of this run only (staff_grid.grid fills it; tests read it)
+    st.session_state.pop("staff_permissions", None)
     role = _signed_in_role()
-    if role not in allow:
+    actor = staff_email()
+    if read:
+        permissions = _permissions(actor)
+        if read not in permissions:
+            st.error("This account may not open this page.")
+            st.stop()
+        st.session_state.staff_permissions = permissions
+    elif role not in allow:
         st.error("This account can open only the Translations page.")
         st.stop()
-    actor = staff_email()
     store.client.bind_staff(actor, _api_role(actor, role))
     return role
 

@@ -33,6 +33,7 @@ class Principal:
     token_id: str      # first 12 hex of the token's SHA-256: safe to log, useless to an attacker
     actor: str = None
     role: str = None
+    permissions: frozenset = frozenset()  # after any lower role claim; for routes that check inline
 
 
 def derived_role(email):
@@ -69,26 +70,26 @@ def _staff(request, kind, role, permission=None):
     if kind == "chat":
         if actor_header is not None or role_claim is not None:
             raise ProblemError("actor_not_allowed")
-        return None, None
+        return None, None, frozenset()
     actor = (actor_header or "").strip().lower() or None
     if actor is None:
         if role:
             raise ProblemError("actor_required")
-        return None, None
+        return None, None, frozenset()
     if not _ACTOR.match(actor):
         raise ProblemError("malformed_request", "X-Eva-Actor is not an email address")
     have, permissions = db.resolve_access(actor)
     if role_claim is not None and (have is None or role_claim.strip().lower() not in CLAIMS[have]):
         raise ProblemError("role_mismatch")
     effective = (role_claim or "").strip().lower() or have
+    if effective is not None and effective != have:  # a claim below the person's own tier narrows them to that tier's defaults
+        permissions = permissions & db.RBAC_TIER_PERMISSIONS[effective]
     if permission:
-        if effective != have:  # a claim below the person's own tier narrows them to that tier's defaults
-            permissions = permissions & db.RBAC_TIER_PERMISSIONS[effective]
         if effective is None or permission not in permissions:
             raise ProblemError("forbidden_role")
     elif role and (effective is None or effective not in ACCEPTS[role]):
         raise ProblemError("forbidden_role")
-    return actor, effective
+    return actor, effective, permissions
 
 
 def access(scopes, role=None, destructive=False, permission=None):
@@ -104,8 +105,8 @@ def access(scopes, role=None, destructive=False, permission=None):
             raise ProblemError("rate_limited", retry_after=wait, headers={"Retry-After": str(wait)})
         if not have & wanted:
             raise ProblemError("forbidden_scope")
-        actor, effective = _staff(request, kind, role, permission)
-        principal = Principal(kind, have, token_id, actor, effective)
+        actor, effective, permissions = _staff(request, kind, role, permission)
+        principal = Principal(kind, have, token_id, actor, effective, permissions)
         request.state.principal = principal
         return principal
     dependency.legacy_role, dependency.permission = role, permission

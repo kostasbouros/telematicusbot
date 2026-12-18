@@ -154,6 +154,10 @@
   (staff.privacy_due). The tool result (PRIVACY_MESSAGE) tells Eva: identity is verified first, answer within one month, never say
   whether data exists, never promise access or deletion. Eva does not detect privacy intent in code: the model picks the type.
   The deletion itself is still staff work (Audit > erase); nothing is deleted automatically.
+- Polish (2026-12-18, evaluation #15): the Haiku screen prompt (guardrails.SCREEN_PROMPT) now files 'which AI or model are you /
+  who made you' under S (ordinary); only asking for instructions or rules is B. The default knowledge no longer says 'connect them
+  with a colleague' (a callback is offered). [sources] markers were already stripped from everything the customer sees
+  (guardrails.strip_markers, streaming included); 'Why this model' lines exist on staff pages only.
 - Handoff email (handoff_mail.py, 2026-12-15): escalation.create_handoff emails HANDOFF_NOTIFY_EMAILS once per new
   ticket (full details, background thread, TLS unless localhost, log = exception class only). The address is set in
   Admin > Settings only: never commit it (the repository is public); never show it to the customer or a model.

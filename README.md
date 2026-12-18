@@ -720,7 +720,7 @@ Step by step: **[docs/DEPLOY_GCP.md](docs/DEPLOY_GCP.md)**. It covers two layout
   on Cloud SQL over private IP with TLS verify-full, secrets in Secret Manager. Template: `deploy/cloudrun-service.yaml`.
 - **B. One VM + `docker-compose.yml`** (cheaper): api + app + postgres on one Compute Engine VM, Caddy for HTTPS.
 
-Either way the image is built by `cloudbuild.yaml` (which also proves the app refuses database settings), the app
+Either way the image is built from the `Dockerfile` (there is no Cloud Build config), the app
 container never gets `DB_PATH` / `DATABASE_*URL`, and backups and `ops.py` run on the API side. Do not run the api on
 Cloud Run with SQLite: its disk is wiped on every restart. Procedures (upgrade, PostgreSQL switch, token rotation,
 rollback, incidents): [docs/api/RUNBOOK.md](docs/api/RUNBOOK.md).

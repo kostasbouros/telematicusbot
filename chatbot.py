@@ -1191,6 +1191,7 @@ class ChatBot:
             return self._suggest_switch(func_params["product"].strip())
         if func_name == "update_request":
             return self._update_request(cid, func_params)
+        func_params = self._reuse_contact(cid, func_name, func_params)
         error = tools.validate_request(func_params)
         if error:
             return "invalid", {"error": error}
@@ -1242,6 +1243,25 @@ class ChatBot:
         """The tool result text for a filed request: a callback promise, plus the staff-set hours when there are any."""
         hours = business_hours_line(self.lang)
         return TICKET_MESSAGE + (TICKET_HOURS.format(hours=hours) if hours else "")
+
+    def _reuse_contact(self, cid, func_name, params):
+        """Evaluation #8: a phone or name this chat already holds (an earlier ticket) is not asked for again. It enters as
+        a token of this session's own map, so the identity checks that follow run as for any other value."""
+        known = next((t for t in db.list_tickets(cid) if t.get("contact_phone")), None)
+        if known is None or func_name not in ("create_support_request", "escalate_to_human"):
+            return params
+        out = dict(params)
+        for field, kind in (("contact_phone", "PHONE"), ("contact_name", "NAME")):
+            if field in out and not out[field].strip() and known.get(field):
+                out[field] = next((t for t, v in self.ss.pii.items() if v == known[field]), None) or self._new_token(kind, known[field])
+        return out
+
+    def _new_token(self, kind, value):
+        n = 1 + sum(t.startswith(f"[{kind}_") for t in self.ss.pii)
+        while f"[{kind}_{n}]" in self.ss.pii:
+            n += 1
+        self.ss.pii[f"[{kind}_{n}]"] = value
+        return f"[{kind}_{n}]"
 
     @staticmethod
     def _same_plate(a, b):

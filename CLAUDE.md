@@ -142,6 +142,12 @@
   has a ticket holding a phone is refused with 'use update_request' unless it names a different plate. Same chat only: matching a
   returning customer across chats is a separate privacy decision. The Zoho Desk ticket is NOT updated (no comment call is
   known). An insult alone no longer raises urgency (_SAFETY_URGENCY abuse = medium; escalate_to_human no longer lists anger).
+- Contact once, privacy notice (2026-12-18, evaluation #8 #11): a phone or name this chat already holds (an earlier ticket) is
+  reused when the model leaves it empty on a new create_support_request / escalate_to_human (ChatBot._reuse_contact: it enters as
+  a token of the session's own map, so the identity checks still run). The read-back stays code-enforced for create_support_request
+  only; escalate_to_human keeps NO confirmation step on purpose (docs/REPLY_FLOW_REVIEW.md, tests/test_security.py). The privacy
+  notice (i18n privacy_notice / privacy_label, [COUNSEL] placeholder wording) renders under the AI notice, so it is on screen
+  before the form or Eva asks for a phone number; translators edit it like any i18n line.
 - Handoff email (handoff_mail.py, 2026-12-15): escalation.create_handoff emails HANDOFF_NOTIFY_EMAILS once per new
   ticket (full details, background thread, TLS unless localhost, log = exception class only). The address is set in
   Admin > Settings only: never commit it (the repository is public); never show it to the customer or a model.

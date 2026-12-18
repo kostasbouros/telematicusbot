@@ -417,6 +417,9 @@ and purged with the chat.
 customer:
 - Inside those hours, the request banner says a colleague can join, and the chat checks for staff replies every 5 seconds (`st.fragment`).
 - Outside them, only the callback is offered.
+- Contact details once: if Eva already has the customer's phone (and name) from a request in this chat, a second request for
+  another vehicle reuses them instead of asking again. A short privacy notice sits under the AI notice, so the customer reads how
+  the phone number is used before any form or question asks for it (Admin > Translations can edit it per language).
 - One fault, one request: when the customer adds a question or a plate to a request Eva already filed in this chat, she adds it to
   that request (`update_request`) and staff get an "update to a request" email. A different plate is a new request. The Support
   requests table shows the notes at the end of the summary, each with its time.

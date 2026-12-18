@@ -7,7 +7,9 @@ from streamlit.testing.v1 import AppTest
 
 import config
 import db
+import i18n
 import lesson_policy
+import store
 
 BOSS = "boss@example.com"
 LESSONS = str(Path(__file__).parent.parent / "pages" / "lessons.py")
@@ -299,3 +301,36 @@ def test_translations_opens_read_only_with_translations_read_on_any_tier(sign_in
     _person("reader@example.com", "viewer", ["translations:read"])
     at = _open(TRANSLATIONS, "reader@example.com", sign_in)
     assert not at.error and "Read only" in at.info[0].value
+
+
+@pytest.fixture
+def signed_in_as():
+    """The page binds the person's own role to the API; calling i18n directly must do the same (the harness would guess)."""
+    tokens = []
+
+    def bind(email, role):
+        tokens.append(store.client.bind_staff(email, role))
+    yield bind
+    for token in reversed(tokens):
+        store.client.reset_staff(token)
+
+
+def test_translating_follows_translations_write_whatever_the_tier(sign_in, signed_in_as):
+    _person("ed@example.com", "editor", ["translations:read", "translations:write"])
+    signed_in_as("ed@example.com", "editor")
+    assert i18n.save("new", "el", "Νέο", "ed@example.com")
+    _person("ro@example.com", "editor", ["translations:read"])  # an editor tier is not enough by itself
+    with pytest.raises(PermissionError):
+        i18n.save("new", "el", "Νέο", "ro@example.com")
+    _person("tv@example.com", "viewer", ["translations:read", "translations:write"])  # a viewer tier may, by permission
+    at = _open(TRANSLATIONS, "tv@example.com", sign_in)
+    assert not any("Read only" in i.value for i in at.info)
+
+
+def test_a_plain_editor_translates_and_a_plain_viewer_does_not(monkeypatch, signed_in_as):
+    monkeypatch.setattr(config, "STAFF_EDITORS", {"e@example.com"})
+    monkeypatch.setattr(config, "STAFF_VIEWERS", {"v@example.com"})
+    signed_in_as("e@example.com", "editor")
+    assert i18n.save("new", "el", "Νέο", "e@example.com")  # the editor defaults include translations:write
+    with pytest.raises(PermissionError):
+        i18n.save("new", "el", "Νέο", "v@example.com")

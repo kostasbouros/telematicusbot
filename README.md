@@ -298,6 +298,8 @@ seeded as approved). A key added to `i18n.TEXT["en"]` registers itself on the ne
 - **Roles** (`.env`, locked): `STAFF_TRANSLATORS` open only the Translations page. They save lines (as *pending*) and
   send their own lines for review. `STAFF_TRANSLATION_ADMINS` (and `STAFF_ADMINS`) can also approve lines, send them
   back, edit the English base text, add languages and switch them on or off. Admins may approve their own lines.
+  Translating follows the `translations:write` permission, whatever the tier: editors have it by default, viewers do not, and a role
+  made on the Access page can grant or withhold it. Approving and managing languages stay on the `STAFF_TRANSLATION_ADMINS` list.
 - **Statuses:** pending → under review → approved. Customers see only the newest *approved* version of each line;
   any line without one shows in English. Approved versions are final (history is append-only): to correct one,
   save a new version. Filter by status, by *outdated* (English changed after the translation was approved) or by text.

@@ -16,6 +16,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 import anthropic
 
@@ -181,6 +182,18 @@ def language_note(text, lang, offered):
     if (lang == "en" and share < GREEK_MIN_EL) or (lang == "el" and share > GREEK_MAX_EN):
         return ""
     return f"\n\n<language_note>{LANGUAGE_NOTE[lang]}{'' if offered else LANGUAGE_NOTE_TOGGLE[lang]}</language_note>"
+
+
+# Evaluation 2026-12-18 #5: a reply that stops at the output limit is continued once. Sent to the model only, never stored.
+CONTINUE_PROMPT = ("Continue your previous reply exactly where it stopped, in the same language and format. "
+                   "Do not repeat anything and do not add an introduction.")
+_SENTENCE_END = re.compile(r"[.!?…;·](?=\s|$)|\n")  # ; is the Greek question mark
+
+
+def _complete_sentences(text):
+    """A reply cut by the output limit, ended at its last complete sentence or line; unchanged when it has no end."""
+    ends = [m.start() if m.group() == "\n" else m.end() for m in _SENTENCE_END.finditer(text)]
+    return text[:max((e for e in ends if e > 0), default=len(text))].rstrip()
 
 
 def _text_of(content, user=False):
@@ -984,6 +997,9 @@ class ChatBot:
             for block in repeated:  # S4: a call the guard stopped is still audited, never run
                 db.record_tool_call(self._conversation_id(self._title), str(block.name)[:100],
                                     _args_hash(block.input), status="loop_guard", model=model)
+            if final.stop_reason == "max_tokens" and any(b.type == "text" for b in final.content) \
+                    and not any(b.type == "tool_use" for b in final.content):
+                final = yield from self._continue_cut_reply(model, messages, final, deadline)
             if final.stop_reason == "tool_use" and not looped:
                 self.ss.messages.append({"role": "assistant", "content": final.content})
                 self.ss.messages.append({"role": "user", "content": self._run_tools(final.content)})
@@ -1008,6 +1024,36 @@ class ChatBot:
             self.ss.messages.append({"role": "assistant", "content": content})
             self._partial = ""
             return
+
+    def _continue_cut_reply(self, model, messages, cut, deadline):
+        """Evaluation 2026-12-18 #5: the reply stopped at the output limit. Ask once for the rest (the extra user turn is
+        sent, never stored), stream it on, and return the whole reply as one message. If the rest is cut too, or its call
+        fails, the reply ends at its last complete sentence: the first part is good and is never thrown away."""
+        kept = [b for b in cut.content if b.type != "text"]  # the thinking blocks stay, bound to the same history
+        text = "".join(b.text for b in cut.content if b.type == "text")
+        asked = messages + [{"role": "assistant", "content": cut.content}, {"role": "user", "content": CONTINUE_PROMPT}]
+        started, ttft, stream, more, done = time.monotonic(), None, None, "", None
+        try:
+            with self._slot(deadline):
+                with self._stream(asked, model, deadline) as stream:
+                    for chunk in stream.text_stream:
+                        ttft = _ms(started) if ttft is None else ttft
+                        self._partial += chunk
+                        more += chunk
+                        yield chunk
+                    done = stream.get_final_message()
+        except BaseException as exc:  # O1: a failed attempt gets its row; a cancelled turn still stops
+            self._log_failure(model, exc, ttft, started, stream)
+            if not isinstance(exc, Exception):
+                raise
+        if done is not None:
+            self._log_usage(model, "reply", self._usage_of(done, asked), status="ok", ttft_ms=ttft, total_ms=_ms(started),
+                            provider_request_id=_request_id(stream), response_model=getattr(done, "model", None),
+                            stop_reason=done.stop_reason, tool_calls_count=0, **self._thinking_usage(done))
+        whole = text + more
+        if done is None or done.stop_reason == "max_tokens":
+            whole = _complete_sentences(whole)
+        return SimpleNamespace(content=kept + [_TextBlock(whole)], stop_reason="end_turn")
 
     def _repeated_calls(self, content):
         """O3 loop guard: tool_use blocks whose (tool, arguments hash) already ran LOOP_GUARD_REPEATS times this turn.

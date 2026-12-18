@@ -37,6 +37,10 @@
   the way out. Never store provider-specific shapes.
 - Every model API attempt (failed ones too) is one usage_log row (db.record_usage) with turn_id, attempt_no, status
   and its cost frozen at call time (routing.cost, config.PRICE_VERSION). Append-only. No text in it, not even str(exc).
+  A reply that stops at the output limit (stop_reason max_tokens, text only) is continued once (decided 2026-12-18,
+  ChatBot._continue_cut_reply): the continuation prompt is sent to the model only and never stored, the two parts are stored
+  as one reply, and the continuation is its own usage_log row. If it is cut too or its call fails, the reply ends at its last
+  complete sentence (_complete_sentences). The caps themselves (MAX_TOKENS_TIER1/2) stay a staff setting.
 - A customer's delete is a soft delete (conversations.deleted_at); only purge_older_than hard-deletes.
 - conversations.client_ip / user_agent (set in app.py from st.context) are for staff audit only: never send them
   to a model. Real customer details on staff pages (ticket phone/plate/name, visitor IP, full User-Agent) are shown

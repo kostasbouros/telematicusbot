@@ -48,6 +48,8 @@ TABLES = (
     "budget_alerts", "rate_buckets", "health_check", "settings_values", "settings_revisions", "staff_activity",
     "ui_languages", "ui_strings", "ui_translations", "api_idempotency", "error_events", "error_acks",
     "reply_templates", "grid_layouts", "staff_sessions",
+    "staff_users", "rbac_roles", "rbac_templates", "rbac_template_perms", "rbac_groups", "rbac_role_templates",
+    "rbac_user_roles", "rbac_group_roles", "rbac_group_members", "rbac_events",
 )
 # Columns that may hold a date-only value ('2090-06-01'); it becomes midnight UTC (contract change C2).
 DATE_ONLY_OK = {("content_revisions", "review_due"), ("content_revisions", "expires_at"), ("lessons", "expires_at")}

@@ -774,6 +774,89 @@ MIGRATIONS = [
     PRAGMA user_version = 36;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- RBAC (docs/decisions/0001-db-driven-rbac.md): staff users, roles, ACL templates (named sets of permissions),
+    -- groups and the links between them. Users are disabled, roles/templates/groups archived, never deleted; the link
+    -- tables hold the current assignments (replaced in place) and rbac_events is the append-only history.
+    -- A role's tier is the legacy staff role it counts as for every existing page and API route.
+    CREATE TABLE IF NOT EXISTS staff_users (
+        email TEXT PRIMARY KEY,
+        display_name TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now'))
+    );
+    CREATE TABLE IF NOT EXISTS rbac_roles (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        tier TEXT NOT NULL CHECK (tier IN ('admin', 'editor', 'viewer', 'translator')),
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now')),
+        archived_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS rbac_templates (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now')),
+        archived_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS rbac_template_perms (
+        template_id INTEGER NOT NULL REFERENCES rbac_templates(id),
+        permission TEXT NOT NULL,
+        PRIMARY KEY (template_id, permission)
+    );
+    CREATE TABLE IF NOT EXISTS rbac_groups (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now')),
+        archived_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS rbac_role_templates (
+        role_id INTEGER NOT NULL REFERENCES rbac_roles(id),
+        template_id INTEGER NOT NULL REFERENCES rbac_templates(id),
+        PRIMARY KEY (role_id, template_id)
+    );
+    CREATE TABLE IF NOT EXISTS rbac_user_roles (
+        email TEXT NOT NULL REFERENCES staff_users(email),
+        role_id INTEGER NOT NULL REFERENCES rbac_roles(id),
+        PRIMARY KEY (email, role_id)
+    );
+    CREATE TABLE IF NOT EXISTS rbac_group_roles (
+        group_id INTEGER NOT NULL REFERENCES rbac_groups(id),
+        role_id INTEGER NOT NULL REFERENCES rbac_roles(id),
+        PRIMARY KEY (group_id, role_id)
+    );
+    CREATE TABLE IF NOT EXISTS rbac_group_members (
+        group_id INTEGER NOT NULL REFERENCES rbac_groups(id),
+        email TEXT NOT NULL REFERENCES staff_users(email),
+        PRIMARY KEY (group_id, email)
+    );
+    CREATE TABLE IF NOT EXISTS rbac_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        actor TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target_type TEXT NOT NULL,
+        target_id TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now'))
+    );
+    CREATE TRIGGER IF NOT EXISTS staff_users_no_delete BEFORE DELETE ON staff_users
+        BEGIN SELECT RAISE(ABORT, 'staff users are disabled, never deleted'); END;
+    CREATE TRIGGER IF NOT EXISTS rbac_roles_no_delete BEFORE DELETE ON rbac_roles
+        BEGIN SELECT RAISE(ABORT, 'roles are archived, never deleted'); END;
+    CREATE TRIGGER IF NOT EXISTS rbac_templates_no_delete BEFORE DELETE ON rbac_templates
+        BEGIN SELECT RAISE(ABORT, 'ACL templates are archived, never deleted'); END;
+    CREATE TRIGGER IF NOT EXISTS rbac_groups_no_delete BEFORE DELETE ON rbac_groups
+        BEGIN SELECT RAISE(ABORT, 'groups are archived, never deleted'); END;
+    CREATE TRIGGER IF NOT EXISTS rbac_events_no_update BEFORE UPDATE ON rbac_events
+        BEGIN SELECT RAISE(ABORT, 'rbac events are append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS rbac_events_no_delete BEFORE DELETE ON rbac_events
+        BEGIN SELECT RAISE(ABORT, 'rbac events are append-only'); END;
+    PRAGMA user_version = 37;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",

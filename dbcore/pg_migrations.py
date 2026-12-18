@@ -713,6 +713,89 @@ CREATE TABLE staff_sessions (
 GRANT SELECT, INSERT, UPDATE, DELETE ON staff_sessions TO eva_app;
 """
 
+RBAC = """
+-- Same as SQLite migration 37: staff users, roles, ACL templates, groups, their links and the append-only audit trail.
+-- Users are disabled, roles/templates/groups archived, never deleted; link tables hold the current assignments.
+CREATE TABLE staff_users (
+    email        text PRIMARY KEY,
+    display_name text NOT NULL DEFAULT '',
+    status       text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+    created_by   text NOT NULL,
+    created_at   timestamptz(0) NOT NULL DEFAULT eva_now_s()
+);
+CREATE TABLE rbac_roles (
+    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name        text NOT NULL UNIQUE,
+    tier        text NOT NULL CHECK (tier IN ('admin', 'editor', 'viewer', 'translator')),
+    created_by  text NOT NULL,
+    created_at  timestamptz(0) NOT NULL DEFAULT eva_now_s(),
+    archived_at timestamptz(0)
+);
+CREATE TABLE rbac_templates (
+    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name        text NOT NULL UNIQUE,
+    created_by  text NOT NULL,
+    created_at  timestamptz(0) NOT NULL DEFAULT eva_now_s(),
+    archived_at timestamptz(0)
+);
+CREATE TABLE rbac_template_perms (
+    template_id bigint NOT NULL REFERENCES rbac_templates (id),
+    permission  text NOT NULL,
+    PRIMARY KEY (template_id, permission)
+);
+CREATE TABLE rbac_groups (
+    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name        text NOT NULL UNIQUE,
+    created_by  text NOT NULL,
+    created_at  timestamptz(0) NOT NULL DEFAULT eva_now_s(),
+    archived_at timestamptz(0)
+);
+CREATE TABLE rbac_role_templates (
+    role_id     bigint NOT NULL REFERENCES rbac_roles (id),
+    template_id bigint NOT NULL REFERENCES rbac_templates (id),
+    PRIMARY KEY (role_id, template_id)
+);
+CREATE TABLE rbac_user_roles (
+    email   text NOT NULL REFERENCES staff_users (email),
+    role_id bigint NOT NULL REFERENCES rbac_roles (id),
+    PRIMARY KEY (email, role_id)
+);
+CREATE TABLE rbac_group_roles (
+    group_id bigint NOT NULL REFERENCES rbac_groups (id),
+    role_id  bigint NOT NULL REFERENCES rbac_roles (id),
+    PRIMARY KEY (group_id, role_id)
+);
+CREATE TABLE rbac_group_members (
+    group_id bigint NOT NULL REFERENCES rbac_groups (id),
+    email    text NOT NULL REFERENCES staff_users (email),
+    PRIMARY KEY (group_id, email)
+);
+CREATE TABLE rbac_events (
+    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    actor       text NOT NULL,
+    action      text NOT NULL,
+    target_type text NOT NULL,
+    target_id   text NOT NULL,
+    created_at  timestamptz(0) NOT NULL DEFAULT eva_now_s()
+);
+CREATE TRIGGER staff_users_no_delete BEFORE DELETE ON staff_users
+    FOR EACH ROW EXECUTE FUNCTION eva_refuse('staff users are disabled, never deleted');
+CREATE TRIGGER rbac_roles_no_delete BEFORE DELETE ON rbac_roles
+    FOR EACH ROW EXECUTE FUNCTION eva_refuse('roles are archived, never deleted');
+CREATE TRIGGER rbac_templates_no_delete BEFORE DELETE ON rbac_templates
+    FOR EACH ROW EXECUTE FUNCTION eva_refuse('ACL templates are archived, never deleted');
+CREATE TRIGGER rbac_groups_no_delete BEFORE DELETE ON rbac_groups
+    FOR EACH ROW EXECUTE FUNCTION eva_refuse('groups are archived, never deleted');
+CREATE TRIGGER rbac_events_no_update BEFORE UPDATE ON rbac_events
+    FOR EACH ROW EXECUTE FUNCTION eva_refuse('rbac events are append-only');
+CREATE TRIGGER rbac_events_no_delete BEFORE DELETE ON rbac_events
+    FOR EACH ROW EXECUTE FUNCTION eva_refuse('rbac events are append-only');
+GRANT SELECT, INSERT, UPDATE ON staff_users, rbac_roles, rbac_templates, rbac_groups TO eva_app;
+GRANT SELECT, INSERT, DELETE ON rbac_template_perms, rbac_role_templates, rbac_user_roles, rbac_group_roles,
+    rbac_group_members TO eva_app;
+GRANT SELECT, INSERT ON rbac_events TO eva_app;
+"""
+
 PG_MIGRATIONS = [
     (28, "baseline = SQLite migrations 1-28", BASELINE),
     (29, "perf indexes (prompt 9)", PERF_INDEXES),
@@ -723,6 +806,7 @@ PG_MIGRATIONS = [
     (34, "inbox reply templates", REPLY_TEMPLATES),
     (35, "saved grid layouts", GRID_LAYOUTS),
     (36, "staff sessions that survive a refresh", STAFF_SESSIONS),
+    (37, "RBAC: staff users, roles, ACL templates, groups", RBAC),
 ]
 NEWER = "database is newer than this code: deploy the newer code or restore"
 

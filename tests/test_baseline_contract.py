@@ -37,6 +37,7 @@ NOT_CHARACTERISED = {
     "connect": "the connection context manager every case goes through; tested by tests/test_db.py",
     "restore_check": "PostgreSQL only (pg_restore into a throw-away database); tests/test_ops_pg.py",
     "health_report": "PostgreSQL only (connections, replicas, log flags); tests/test_ops_pg.py",
+    "resolve_access": "new in RBAC (ADR 0001), nothing legacy to freeze; tests/test_rbac_resolver.py",
 }
 
 # --- the world: built once, copied per case -------------------------------------------------------------------

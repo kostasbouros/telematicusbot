@@ -2472,6 +2472,63 @@ def staff_idle(email, idle_minutes):
                             ((email or "").lower(), cutoff)).fetchone() is not None
 
 
+# --- RBAC (docs/decisions/0001-db-driven-rbac.md) ---------------------------------------------
+
+# The one list of permissions a template may grant: 'resource:action', one resource per staff page or area.
+RBAC_RESOURCES = ("inbox", "content", "lessons", "feedback", "review", "audit", "errors", "translations", "settings",
+                  "rbac")
+RBAC_PERMISSIONS = frozenset(f"{resource}:{action}" for resource in RBAC_RESOURCES for action in ("read", "write"))
+# Highest first: a person with several roles counts as the highest tier among them.
+RBAC_TIER_ORDER = ("admin", "editor", "viewer", "translator")
+_RBAC_SETTINGS_ONLY = frozenset({"settings:write", "rbac:read", "rbac:write"})
+# What each legacy tier may do, used while no staff users exist (the env allowlists decide) and for break-glass admins.
+RBAC_TIER_PERMISSIONS = {
+    "admin": RBAC_PERMISSIONS,
+    "editor": RBAC_PERMISSIONS - _RBAC_SETTINGS_ONLY,
+    "viewer": frozenset(p for p in RBAC_PERMISSIONS if p.endswith(":read")) - _RBAC_SETTINGS_ONLY,
+    "translator": frozenset({"translations:read", "translations:write"}),
+}
+
+
+def _env_tier(email):
+    """The tier the STAFF_* allowlists give this email (the same rules staff._role used), or None."""
+    if email in config.STAFF_ADMINS:
+        return "admin"
+    if email in config.STAFF_EDITORS:
+        return "editor"
+    if email in config.STAFF_VIEWERS:
+        return "viewer"
+    return "translator" if email in config.STAFF_TRANSLATORS | config.STAFF_TRANSLATION_ADMINS else None
+
+
+def resolve_access(email):
+    """(tier, permissions) for a staff email: the legacy role every existing page and route still checks, and the
+    frozenset of 'resource:action' permissions. (None, frozenset()) for anyone who may not sign in: fail closed."""
+    email = (email or "").strip().lower()
+    if email in config.STAFF_ADMINS:  # break-glass: the env admins are admins whatever the tables say
+        return "admin", RBAC_TIER_PERMISSIONS["admin"]
+    with connect() as conn:
+        if conn.execute("SELECT 1 FROM staff_users LIMIT 1").fetchone() is not None:
+            roles = conn.execute(
+                "SELECT r.id, r.tier FROM rbac_roles r JOIN staff_users u ON u.email = ? AND u.status = 'active' "
+                "WHERE r.archived_at IS NULL AND (r.id IN (SELECT role_id FROM rbac_user_roles WHERE email = u.email) "
+                "OR r.id IN (SELECT gr.role_id FROM rbac_group_roles gr "
+                "JOIN rbac_groups g ON g.id = gr.group_id AND g.archived_at IS NULL "
+                "JOIN rbac_group_members m ON m.group_id = g.id WHERE m.email = u.email))", (email,)).fetchall()
+            if not roles:
+                return None, frozenset()
+            marks = ", ".join("?" for _ in roles)
+            permissions = conn.execute(
+                "SELECT DISTINCT p.permission FROM rbac_template_perms p "
+                "JOIN rbac_templates t ON t.id = p.template_id AND t.archived_at IS NULL "
+                "JOIN rbac_role_templates rt ON rt.template_id = t.id "
+                f"WHERE rt.role_id IN ({marks})", [r["id"] for r in roles]).fetchall()  # marks are '?' only
+            tier = min((r["tier"] for r in roles), key=RBAC_TIER_ORDER.index)
+            return tier, frozenset(p[0] for p in permissions)
+    tier = _env_tier(email)
+    return (tier, RBAC_TIER_PERMISSIONS[tier]) if tier else (None, frozenset())
+
+
 # --- O3 budgets and rate limits (limits.py) -------------------------------------------------
 
 def spend_between(start, end):

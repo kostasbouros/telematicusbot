@@ -42,6 +42,7 @@ INTERNAL = {
     "message_in_conversation": 'the API\'s own check that a feedback message belongs to the chat it names',
     "ticket_conversation_id": 'the API\'s own ticket-to-conversation lookup that authorises request_number',
     "conversation_access": 'the API\'s own proof check for chat routes (DESIGN 3.3); the proofs travel in a header',
+    "resolve_access": 'RBAC step 2: called in-process by eva_api/auth.py; its route for the app comes in step 4, then this entry goes',
 }
 
 # Routed in DESIGN.md, not built yet. Shrink only.

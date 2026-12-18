@@ -15,10 +15,10 @@ import streamlit as st
 import store as db
 import limits
 import staff_grid
-from staff import browser, contact, product_label, require_staff, sees_contact, staff_email, staff_nav, transcript
+from staff import browser, can, contact, product_label, require_staff, sees_contact, staff_email, staff_nav, transcript
 
 st.title("Usage & audit")
-ROLE = require_staff()
+require_staff(read="audit:read")
 staff_nav()
 
 
@@ -97,7 +97,7 @@ def _conversations(start, end):
     chosen = st.selectbox("Open a conversation", list(by_id), index=None, placeholder="Choose a conversation",
                           format_func=lambda cid: f"#{cid} · {by_id[cid]['created_at']} · {by_id[cid]['title']}")
     if chosen:
-        transcript(by_id[chosen])
+        transcript(by_id[chosen], continuations=can("inbox:read"))
 
 
 def _budget():
@@ -232,7 +232,7 @@ else:
 def _erasure():
     """S2 DSAR: find a customer's conversations, export them, then erase them for good (editors only)."""
     st.subheader("Erasure request (DSAR)")
-    if ROLE != "editor":
+    if not (can("audit:write") and can("inbox:write")):  # the contact search is an inbox route
         st.info("Read-only: only editors can export or erase a customer's data.")
         return
     st.caption("Finds conversations by number, or by the phone, plate or name on their tickets (chat text is stored "

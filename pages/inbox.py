@@ -10,7 +10,7 @@ import config
 import store as db
 from guardrails import redact_pii
 import staff_grid
-from staff import (friendly_error, notify, require_staff, session_active, show_notices, staff_email, staff_nav,
+from staff import (can, friendly_error, notify, require_staff, session_active, show_notices, staff_email, staff_nav,
                    transcript)
 
 REFRESH_S = 15  # the queue and the open chat refresh by themselves; typing in the reply box is never lost
@@ -18,10 +18,10 @@ TOPICS = ["general", *config.REQUEST_TYPES]
 LANGUAGES = ["both", "el", "en"]
 
 st.title("Inbox")
-EDITOR = require_staff() == "editor"
+require_staff(read="inbox:read")
 staff_nav()
 show_notices()
-if not EDITOR:
+if not can("inbox:write"):
     st.info("Editors only: replying to customers needs editor rights.")
     st.stop()
 
@@ -31,7 +31,7 @@ me = staff_email()
 @st.fragment(run_every=REFRESH_S)
 def _queue():
     """The open handoffs, re-read every REFRESH_S seconds without rerunning the page."""
-    if not session_active():
+    if not session_active(permission="inbox:write"):
         st.warning("Auto-refresh paused: click Refresh to continue.")
         return
     rows = db.open_handoffs()
@@ -46,8 +46,11 @@ def _queue():
 
 @st.fragment(run_every=REFRESH_S)
 def _live_transcript(conversation_id):
-    if session_active():
-        transcript(db.get_conversation(conversation_id))  # stored text: customer words are already redacted
+    if session_active(permission="inbox:write"):
+        if can("audit:read"):  # the messages are read through the audit timeline route
+            transcript(db.get_conversation(conversation_id))  # stored text: customer words are already redacted
+        else:
+            st.caption("Reading the chat needs the audit permission: ask an administrator to add it to your role.")
     else:
         st.warning("Auto-refresh paused: click Refresh to continue.")
 

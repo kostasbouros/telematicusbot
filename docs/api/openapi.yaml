@@ -6061,6 +6061,642 @@ paths:
       responses:
         "200":
           description: "ok"
+  "/v1/rbac/users":
+    get:
+      operationId: "get_rbac_users"
+      tags:
+        - "staff-portal"
+      summary: "get_rbac_users"
+      description: "Staff users with their role ids. A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_users"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      responses:
+        "200":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    post:
+      operationId: "post_rbac_users"
+      tags:
+        - "staff-portal"
+      summary: "post_rbac_users"
+      description: "Add a staff user. A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_create_user"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      responses:
+        "201":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/rbac/users/{email}":
+    patch:
+      operationId: "patch_rbac_users_email"
+      tags:
+        - "staff-portal"
+      summary: "patch_rbac_users_email"
+      description: "Rename, disable or re-enable a user (users are never deleted). A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_update_user"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      responses:
+        "204":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/rbac/users/{email}/roles":
+    put:
+      operationId: "put_rbac_users_email_roles"
+      tags:
+        - "staff-portal"
+      summary: "put_rbac_users_email_roles"
+      description: "Replace a user's roles. A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_set_user_roles"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      responses:
+        "204":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/rbac/roles":
+    get:
+      operationId: "get_rbac_roles"
+      tags:
+        - "staff-portal"
+      summary: "get_rbac_roles"
+      description: "Roles with their template ids. A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_roles"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      responses:
+        "200":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    post:
+      operationId: "post_rbac_roles"
+      tags:
+        - "staff-portal"
+      summary: "post_rbac_roles"
+      description: "Add a role. A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_create_role"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      responses:
+        "201":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/rbac/roles/{id}":
+    patch:
+      operationId: "patch_rbac_roles_id"
+      tags:
+        - "staff-portal"
+      summary: "patch_rbac_roles_id"
+      description: "Rename, change the tier of, archive or restore a role. A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_update_role"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      responses:
+        "204":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/rbac/roles/{id}/templates":
+    put:
+      operationId: "put_rbac_roles_id_templates"
+      tags:
+        - "staff-portal"
+      summary: "put_rbac_roles_id_templates"
+      description: "Replace the ACL templates a role grants. A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_set_role_templates"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      responses:
+        "204":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/rbac/templates":
+    get:
+      operationId: "get_rbac_templates"
+      tags:
+        - "staff-portal"
+      summary: "get_rbac_templates"
+      description: "ACL templates with their permissions. A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_templates"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      responses:
+        "200":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    post:
+      operationId: "post_rbac_templates"
+      tags:
+        - "staff-portal"
+      summary: "post_rbac_templates"
+      description: "Add an ACL template. A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_create_template"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      responses:
+        "201":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/rbac/templates/{id}":
+    patch:
+      operationId: "patch_rbac_templates_id"
+      tags:
+        - "staff-portal"
+      summary: "patch_rbac_templates_id"
+      description: "Rename, archive or restore a template. A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_update_template"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      responses:
+        "204":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/rbac/templates/{id}/permissions":
+    put:
+      operationId: "put_rbac_templates_id_permissions"
+      tags:
+        - "staff-portal"
+      summary: "put_rbac_templates_id_permissions"
+      description: "Replace a template's permissions. A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_set_template_permissions"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      responses:
+        "204":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/rbac/groups":
+    get:
+      operationId: "get_rbac_groups"
+      tags:
+        - "staff-portal"
+      summary: "get_rbac_groups"
+      description: "Groups with their members and role ids. A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_groups"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      responses:
+        "200":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+    post:
+      operationId: "post_rbac_groups"
+      tags:
+        - "staff-portal"
+      summary: "post_rbac_groups"
+      description: "Add a group. A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_create_group"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      responses:
+        "201":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/rbac/groups/{id}":
+    patch:
+      operationId: "patch_rbac_groups_id"
+      tags:
+        - "staff-portal"
+      summary: "patch_rbac_groups_id"
+      description: "Rename, archive or restore a group. A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_update_group"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      responses:
+        "204":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/rbac/groups/{id}/members":
+    put:
+      operationId: "put_rbac_groups_id_members"
+      tags:
+        - "staff-portal"
+      summary: "put_rbac_groups_id_members"
+      description: "Replace a group's members. A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_set_group_members"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      responses:
+        "204":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/rbac/groups/{id}/roles":
+    put:
+      operationId: "put_rbac_groups_id_roles"
+      tags:
+        - "staff-portal"
+      summary: "put_rbac_groups_id_roles"
+      description: "Replace the roles a group grants its members. A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_set_group_roles"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      responses:
+        "204":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/rbac/events":
+    get:
+      operationId: "get_rbac_events"
+      tags:
+        - "staff-portal"
+      summary: "get_rbac_events"
+      description: "The RBAC audit trail, newest first. A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_events"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      responses:
+        "200":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/rbac/seed":
+    post:
+      operationId: "post_rbac_seed"
+      tags:
+        - "staff-portal"
+      summary: "post_rbac_seed"
+      description: "One-time import of the STAFF_* allowlists into staff users and built-in roles. A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "rbac_seed_from_env"
+      x-min-role: "admin"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      responses:
+        "200":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+  "/v1/rbac/access":
+    get:
+      operationId: "get_rbac_access"
+      tags:
+        - "staff-portal"
+      summary: "get_rbac_access"
+      description: "The tier and permissions of one staff email (sign-in asks this before the person has a role). A db refusal travels as 409 business_rule_refused with its message. Request and response schemas: openapi.json. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "resolve_access"
+      x-min-role: "staff"
+      security:
+        - bearerAuth:
+            - "admin:read"
+      responses:
+        "200":
+          description: "Done."
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
 components:
   securitySchemes:
     bearerAuth:

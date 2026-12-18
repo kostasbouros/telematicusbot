@@ -64,7 +64,7 @@ def test_a_status_must_be_active_or_disabled_and_an_unknown_user_is_refused():
 
 def test_an_env_admin_is_managed_in_the_environment_and_cannot_be_added_or_changed_here(monkeypatch):
     monkeypatch.setattr(config, "STAFF_ADMINS", {"root@example.com"})
-    with pytest.raises(PermissionError, match="environment"):
+    with pytest.raises(ValueError, match="environment"):
         db.rbac_create_user(BOSS, "root@example.com")
     assert db.rbac_users() == []
 
@@ -72,7 +72,7 @@ def test_an_env_admin_is_managed_in_the_environment_and_cannot_be_added_or_chang
 def test_a_user_who_later_became_an_env_admin_cannot_be_disabled_here(monkeypatch):
     db.rbac_create_user(BOSS, "root@example.com")
     monkeypatch.setattr(config, "STAFF_ADMINS", {"root@example.com"})
-    with pytest.raises(PermissionError, match="environment"):
+    with pytest.raises(ValueError, match="environment"):
         db.rbac_update_user(BOSS, "root@example.com", status="disabled")
     assert db.rbac_users()[0]["status"] == "active"
 
@@ -238,11 +238,11 @@ def test_you_cannot_change_your_own_roles_or_your_own_group_membership():
     db.rbac_create_user(BOSS, "ana@example.com")
     group = db.rbac_create_group(BOSS, "Team")
     db.rbac_set_group_members(BOSS, group, ["ana@example.com"])
-    with pytest.raises(PermissionError, match="your own"):
+    with pytest.raises(ValueError, match="your own"):
         db.rbac_set_user_roles("root@example.com", "root@example.com", [])
-    with pytest.raises(PermissionError, match="your own"):
+    with pytest.raises(ValueError, match="your own"):
         db.rbac_set_group_members("ana@example.com", group, [])       # removes themselves
-    with pytest.raises(PermissionError, match="your own"):
+    with pytest.raises(ValueError, match="your own"):
         db.rbac_set_group_roles("ana@example.com", group, [role])     # changes what their group grants them
     assert db.resolve_access("root@example.com")[0] == "admin"
 
@@ -285,14 +285,14 @@ def test_an_env_admin_cannot_be_given_or_stripped_of_roles_here(monkeypatch):
     db.rbac_create_user(BOSS, "root@example.com")
     role = db.rbac_create_role(BOSS, "Reader", "viewer")
     monkeypatch.setattr(config, "STAFF_ADMINS", {"root@example.com"})
-    with pytest.raises(PermissionError, match="environment"):
+    with pytest.raises(ValueError, match="environment"):
         db.rbac_set_user_roles(BOSS, "root@example.com", [role])
 
 
 def test_you_cannot_add_yourself_to_a_group():
     db.rbac_create_user(BOSS, "ana@example.com")
     group = db.rbac_create_group(BOSS, "Team")
-    with pytest.raises(PermissionError, match="your own"):
+    with pytest.raises(ValueError, match="your own"):
         db.rbac_set_group_members("ana@example.com", group, ["ana@example.com"])
     assert db.rbac_groups()[0]["member_emails"] == []
 

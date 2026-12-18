@@ -2567,7 +2567,7 @@ def rbac_users():
 
 def rbac_create_user(actor, email, display_name=""):
     """Add a staff user (no roles yet, so they cannot sign in until given one). Returns the lowercased email. ValueError
-    with a message the page shows; PermissionError for a STAFF_ADMINS email, which is managed in the environment."""
+    with a message the page shows (also for a STAFF_ADMINS email, which is managed in the environment)."""
     actor, email = _rbac_email(actor), _rbac_email(email)
     display_name = (display_name or "").strip()
     if len(display_name) > RBAC_NAME_MAX:
@@ -2585,7 +2585,7 @@ def rbac_create_user(actor, email, display_name=""):
 
 def _rbac_not_env_admin(email):
     if email in config.STAFF_ADMINS:
-        raise PermissionError(f"{email} is an administrator set in the environment (STAFF_ADMINS): it is managed there.")
+        raise ValueError(f"{email} is an administrator set in the environment (STAFF_ADMINS): it is managed there.")
 
 
 def _rbac_admin_count(conn):
@@ -2736,7 +2736,7 @@ def rbac_update_template(actor, template_id, name=None, archived=None):
 
 def rbac_update_user(actor, email, display_name=None, status=None):
     """Rename a user and/or disable or re-enable them (users are never deleted). One audit row per change, the name
-    first. ValueError for an unknown user or status; PermissionError for a STAFF_ADMINS email."""
+    first. ValueError for an unknown user or status, or a STAFF_ADMINS email."""
     actor, email = _rbac_email(actor), _rbac_email(email)
     if status not in (None, "active", "disabled"):
         raise ValueError("A user's status is active or disabled.")
@@ -2815,11 +2815,11 @@ def _rbac_replace(conn, delete, insert, key, values):
 
 
 def rbac_set_user_roles(actor, email, role_ids):
-    """Replace a user's roles. PermissionError for your own roles and for a STAFF_ADMINS email; ValueError for an
+    """Replace a user's roles. ValueError for your own roles, a STAFF_ADMINS email, an
     unknown user or an unknown or archived role, or when it would remove the last administrator."""
     actor, email = _rbac_email(actor), _rbac_email(email)
     if actor == email:
-        raise PermissionError("You cannot change your own roles: ask another administrator.")
+        raise ValueError("You cannot change your own roles: ask another administrator.")
     _rbac_not_env_admin(email)
     with connect(write=True) as conn:
         if conn.execute("SELECT 1 FROM staff_users WHERE email = ?", (email,)).fetchone() is None:
@@ -2833,7 +2833,7 @@ def rbac_set_user_roles(actor, email, role_ids):
 
 
 def rbac_set_group_members(actor, group_id, emails):
-    """Replace a group's members (all must be staff users). PermissionError when it adds or removes you."""
+    """Replace a group's members (all must be staff users). ValueError when it adds or removes you."""
     actor = _rbac_email(actor)
     wanted = sorted({_rbac_email(e) for e in emails or ()})
     with connect(write=True) as conn:
@@ -2845,7 +2845,7 @@ def rbac_set_group_members(actor, group_id, emails):
         current = {r[0] for r in conn.execute("SELECT email FROM rbac_group_members WHERE group_id = ?",
                                               (group_id,)).fetchall()}
         if actor in current ^ set(wanted):
-            raise PermissionError("You cannot change your own group membership: ask another administrator.")
+            raise ValueError("You cannot change your own group membership: ask another administrator.")
         before = _rbac_admin_count(conn)
         _rbac_replace(conn, "DELETE FROM rbac_group_members WHERE group_id = ?",
                       "INSERT INTO rbac_group_members (group_id, email) VALUES (?, ?)", group_id, wanted)
@@ -2854,13 +2854,13 @@ def rbac_set_group_members(actor, group_id, emails):
 
 
 def rbac_set_group_roles(actor, group_id, role_ids):
-    """Replace the roles a group grants its members. PermissionError when you are a member (it changes your own access)."""
+    """Replace the roles a group grants its members. ValueError when you are a member (it changes your own access)."""
     actor = _rbac_email(actor)
     with connect(write=True) as conn:
         if conn.execute("SELECT 1 FROM rbac_groups WHERE id = ?", (group_id,)).fetchone() is None:
             raise ValueError("No such group.")
         if conn.execute("SELECT 1 FROM rbac_group_members WHERE group_id = ? AND email = ?", (group_id, actor)).fetchone():
-            raise PermissionError("You cannot change your own access: you are a member of this group.")
+            raise ValueError("You cannot change your own access: you are a member of this group.")
         before = _rbac_admin_count(conn)
         ids = _rbac_ids(conn, "SELECT id FROM rbac_roles WHERE archived_at IS NULL", role_ids, "roles")
         _rbac_replace(conn, "DELETE FROM rbac_group_roles WHERE group_id = ?",

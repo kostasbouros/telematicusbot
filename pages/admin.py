@@ -29,13 +29,21 @@ from guardrails import instruction_flags, url_hosts
 from prompts import (CONFIRM_ITEMS, confirm_mode, knowledge_tokens, seed_messages,
                      seed_text)
 import staff_grid
-from staff import friendly_error, is_admin, notify, require_staff, show_notices, staff_email, staff_nav
+from staff import can, friendly_error, is_admin, notify, require_staff, show_notices, staff_email, staff_nav
 from uploads import TYPES, extract_text
 
 SAFETY_CATEGORIES = ("Guardrails", "Escalation policy")
 
 st.title("Admin")
-EDITOR = require_staff() == "editor"
+# Each section opens by the permissions of the routes it reads (Analytics' KPIs also read review findings).
+_SECTION_NEEDS = {"Content": ("content:read",), "Analytics": ("audit:read", "review:read"), "Errors": ("errors:read",),
+                  "Settings": ("settings:read",)}
+require_staff(read=tuple(p for needs in _SECTION_NEEDS.values() for p in needs))
+ALLOWED = [name for name, needs in _SECTION_NEEDS.items() if all(can(p) for p in needs)]
+if not ALLOWED:
+    st.error("This account may not open this page.")
+    st.stop()
+EDITOR = can("content:write")
 staff_nav()
 
 
@@ -673,12 +681,14 @@ def _content_section():
 _SECTIONS = {"Content": ":material/library_books: Content", "Analytics": ":material/insights: Analytics",
              "Errors": ":material/error: Errors", "Settings": ":material/tune: Settings"}
 # A switcher, not st.tabs: only the chosen section runs, and it reads as the page's main menu above the inner tabs.
-SECTION = st.segmented_control("Section", list(_SECTIONS), default="Content", key="admin_section", required=True,
+if st.session_state.get("admin_section") not in ALLOWED:
+    st.session_state.pop("admin_section", None)  # a section this person can no longer use must not stay selected
+SECTION = st.segmented_control("Section", ALLOWED, default=ALLOWED[0], key="admin_section", required=True,
                                format_func=_SECTIONS.get, label_visibility="collapsed")
 if SECTION == "Analytics":
     staff_analytics.render()
 elif SECTION == "Errors":
-    staff_errors.render(EDITOR, staff_email())
+    staff_errors.render(can("errors:write"), staff_email())
 elif SECTION == "Settings":
     staff_settings.render(is_admin(), staff_email())
 else:

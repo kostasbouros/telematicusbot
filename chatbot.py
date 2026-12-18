@@ -883,8 +883,9 @@ class ChatBot:
 
     def _transcript(self, extra_words=()):
         """The whole discussion for staff, oldest first: [(who, text)] of customer and reply text only. No seed turn,
-        thinking, tool traffic or [sources] marker; customer text is stored redacted and replies are not unmasked, so
-        no real phone or plate beyond the form fields leaves. extra_words: stored text not in ss.messages (O3)."""
+        thinking, tool traffic or [sources] marker. Tokens are resolved to the real values from this chat (decided
+        2026-12-18: the agent gets the full conversation, as the Desk ticket already carries the contact details).
+        extra_words: stored text not in ss.messages (O3)."""
         from guardrails import redact_pii
         rows = []
         for m in self.ss.messages[2:]:
@@ -897,9 +898,9 @@ class ChatBot:
                 who, text = "Eva", strip_markers(filter_competitors(_text_of(content)))
             else:
                 continue
-            if text := redact_pii(text).strip():
+            if text := unmask(redact_pii(text), self.ss.pii).strip():
                 rows.append((who, text))
-        return rows + [("Customer", redact_pii(w)) for w in extra_words if w]
+        return rows + [("Customer", unmask(redact_pii(w), self.ss.pii)) for w in extra_words if w]
 
     def _session_contact(self):
         """The latest real phone, plate and name the customer typed in this session (identity from session state)."""

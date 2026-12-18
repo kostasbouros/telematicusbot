@@ -130,7 +130,12 @@
   never committed, logged or shown; httpx loggers are held at WARNING because they print URLs. Needs HANDOFF_MCP_DEPARTMENT_ID
   and HANDOFF_MCP_CONTACT_ID (shared bot contact); HANDOFF_MCP_ORG_ID optional. Tests fake the transport. The Desk
   description is HTML (Details / Summary / Customer / Conversation, every value escaped) and carries the customer's whole
-  chat (customer and Eva text only, redacted as stored; newest part when over 30000 characters), decided 2026-12-16.
+  chat (customer and Eva text only), decided 2026-12-16. Changed 2026-12-18: the Desk record and the staff email show real
+  values in the conversation and in summary/reason (tokens resolved from ss.pii in escalation.create_handoff); over 30000
+  characters the newest messages stay in full and older ones become a one-line digest, only those that fit neither are
+  left out and counted; a failed send is retried 3 times (about 2/4/8 s with jitter; network, 429 and 5xx only).
+  The stored ticket text stays redacted; handoff_tickets.token_map (migration 38) holds the tokens its text uses mapped
+  to real values, shown to editors only (REDACTED_FIELDS, staff.ticket_text; viewers and the chat get null).
 - Support form (app.py, 2026-12-16): phone required; email optional (handoff_tickets.contact_email, migration 33, real
   detail like the phone: staff editors only, HIDDEN for viewers); the form no longer asks for a contact date/time
   (removed 2026-12-17; preferred_contact_time stays in the schema, empty from the form, still filled by the model tool).

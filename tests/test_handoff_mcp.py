@@ -3,6 +3,7 @@ evabotticketing MCP server, once, in the background; the URL holds the access ke
 breaks the chat. The server is always faked (httpx.MockTransport): no test reaches the network."""
 import json
 import logging
+import re
 
 import httpx
 import pytest
@@ -25,6 +26,7 @@ def mcp_on(monkeypatch):
     started = []
     monkeypatch.setattr(handoff_mcp, "_spawn", lambda target, *args: started.append(args))
     monkeypatch.setattr(handoff_mcp, "_SENT", set())
+    monkeypatch.setattr(handoff_mcp, "_sleep", lambda seconds: None)  # no real waiting between retries
     return started
 
 
@@ -123,19 +125,20 @@ def _chat(ss):
 
 def test_whole_conversation_is_attached_in_order(mcp_on):
     """Decided 2026-12-16: the Desk ticket carries the customer's whole discussion with the bot, oldest first: customer
-    and Eva text only (no seed turn, thinking, tool traffic or [sources] marker), still redacted as stored."""
+    and Eva text only (no seed turn, thinking, tool traffic or [sources] marker). Changed 2026-12-18: the agent gets the
+    real values (phone, name, plate), not [PHONE_1] tokens."""
     ss, bot = _bot()
     _chat(ss)
     bot.request_human("customer_button")
     text = mcp_on[0][1]["body"]["description"]
     assert "<p><b>Conversation</b>" in text
     lines = text.split("Conversation</b><br>")[1].split("</p>")[0].split("<br>")
-    assert lines == ["<b>Customer:</b> My tracker stopped. Call me on [PHONE_1]",
+    assert lines == ["<b>Customer:</b> My tracker stopped. Call me on 6912345678",
                      "<b>Eva:</b> Sorry to hear that.", "<b>Eva:</b> Let me get a colleague.",
                      "<b>Customer:</b> yes please"]
     conversation = text.split("Conversation</b><br>")[1]
-    for hidden in ("seed", "Understood", "hidden", "internal", "sources", "6912345678"):
-        assert hidden not in conversation  # the real phone is in the Customer section only, never in the chat text
+    for hidden in ("seed", "Understood", "hidden", "internal", "sources", "[PHONE_1]"):
+        assert hidden not in conversation
 
 
 def test_model_escalation_attaches_the_conversation_too(mcp_on):
@@ -152,6 +155,17 @@ def test_conversation_text_is_escaped_and_a_huge_chat_keeps_the_newest_part():
     assert "&lt;b&gt;last&lt;/b&gt;" in text and "<b>last</b>" not in text
     assert len(text) <= handoff_mcp.MAX_DESCRIPTION and "message 0 " not in text
     assert "earlier messages left out" in text
+
+
+def test_older_messages_that_do_not_fit_come_as_a_shortened_digest():
+    """2026-12-18: a long chat keeps the newest messages in full and the older ones as one short line each; only
+    messages that do not fit even in the digest are left out (and counted)."""
+    big = [("Customer", f"message {n} " + "x" * 400) for n in range(200)] + [("Customer", "the last one")]
+    text = handoff_mcp.compose("REQ-1", 1, {"transcript": big})["body"]["description"]
+    assert len(text) <= handoff_mcp.MAX_DESCRIPTION
+    assert "Earlier part of the conversation, shortened" in text
+    assert re.search(r"message \d+ x{80,95}…", text) and "x" * 400 in text  # digest lines and full newest lines
+    assert "the last one" in text and "message 0 " not in text and "earlier messages left out" in text
 
 
 def test_a_chat_with_no_messages_has_no_conversation_section():
@@ -257,6 +271,51 @@ def test_failure_logs_only_the_class_and_allows_a_retry(monkeypatch, mcp_on, cap
     assert "synthetic-key" not in caplog.text and "desk-mcp.example.com" not in caplog.text
     assert "6912345678" not in caplog.text
     assert 41 not in handoff_mcp._SENT
+
+
+def _flaky(fail_times, error):
+    """A server whose first `fail_times` requests fail with `error`, then answers like _ok."""
+    count = {"n": 0}
+
+    def handler(request):
+        if json.loads(request.content).get("method") == "initialize":
+            count["n"] += 1
+            if count["n"] <= fail_times:
+                return error(request)
+        return _ok(request)
+    return handler, count
+
+
+def test_a_failed_send_is_retried_up_to_three_times_then_succeeds(monkeypatch, mcp_on, caplog):
+    def refuse(request):
+        raise httpx.ConnectError("down")
+    handler, count = _flaky(3, refuse)
+    _fake_server(monkeypatch, handler)
+    waits = []
+    monkeypatch.setattr(handoff_mcp, "_sleep", waits.append)
+    handoff_mcp._SENT.add(7)
+    with caplog.at_level(logging.DEBUG):
+        handoff_mcp._deliver(7, handoff_mcp.compose("REQ-1", 1, {}))
+    assert count["n"] == 4 and len(waits) == 3 and waits == sorted(waits)  # 1 try + 3 retries, growing waits
+    assert 7 in handoff_mcp._SENT and "handoff ticket mirror failed" not in caplog.text
+
+
+def test_it_gives_up_after_three_retries_and_logs_once(monkeypatch, mcp_on, caplog):
+    handler, count = _flaky(99, lambda request: httpx.Response(503))
+    _fake_server(monkeypatch, handler)
+    handoff_mcp._SENT.add(8)
+    with caplog.at_level(logging.DEBUG):
+        handoff_mcp._deliver(8, handoff_mcp.compose("REQ-1", 1, {}))
+    assert count["n"] == 4 and 8 not in handoff_mcp._SENT
+    assert caplog.text.count("handoff ticket mirror failed") == 1 and "HTTPStatusError" in caplog.text
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404])
+def test_a_permanent_error_is_not_retried(monkeypatch, mcp_on, status):
+    handler, count = _flaky(99, lambda request: httpx.Response(status))
+    _fake_server(monkeypatch, handler)
+    handoff_mcp._deliver(9, handoff_mcp.compose("REQ-1", 1, {}))
+    assert count["n"] == 1
 
 
 def test_http_error_status_is_a_failure_without_the_url_in_the_log(monkeypatch, mcp_on, caplog):

@@ -31,6 +31,7 @@ TEXT = {
                            "σχετικά με το αίτημά σας. Μπορείτε να ζητήσετε πρόσβαση στα δεδομένα σας ή διαγραφή τους "
                            "οποιαδήποτε στιγμή· πρώτα επαληθεύουμε την ταυτότητά σας."),
         "privacy_label": "Ενημέρωση: πώς χρησιμοποιούνται τα στοιχεία επικοινωνίας",
+        "privacy_close": "Κλείσιμο ενημέρωσης",
         # Support form + feedback form. [CONFIRM] Greek wording, docs/OPEN_ITEMS.md
         "form_title": "Αίτημα επικοινωνίας με συνάδελφο",
         "form_name": "Ονοματεπώνυμο (προαιρετικό)",
@@ -151,6 +152,7 @@ TEXT = {
                            "request. You can ask for access to your data, or for it to be deleted, at any time; we "
                            "check who you are first."),
         "privacy_label": "Notice: how your contact details are used",
+        "privacy_close": "Close this notice",
         # Support form + feedback form. [CONFIRM] wording, docs/OPEN_ITEMS.md
         "form_title": "Request a call from a colleague",
         "form_name": "Full name (optional)",

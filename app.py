@@ -45,6 +45,10 @@ h1 {font-size: 1.5rem !important; font-weight: 700 !important; letter-spacing: -
 /* The AI notice (S1): dark text on a light tint, well above WCAG AA contrast. */
 .eva-disclosure {background: #E6F4FB; color: #00476B; border: 1px solid #BFE3F5; border-left: 4px solid #0088CB;
                  border-radius: 10px; padding: 0.6rem 0.85rem; margin: 0.75rem 0 0.25rem; font-size: 0.9rem;}
+.eva-footnote {color: #5C5C5C; font-size: 0.8rem; text-align: center; margin: 1.5rem 0 5rem;}  /* the AI notice, last on the page */
+.eva-privacy {padding-right: 2.5rem;}
+.st-key-privacy_notice {position: relative;}
+.st-key-privacy_close {position: absolute; top: 0.35rem; right: 0.35rem; width: auto;}  /* the X inside the bubble */
 .eva-hero {background: #FFFFFF; border: 1px solid #E8E6E6; border-top: 4px solid #ED1C24; border-radius: 20px;
            padding: 1.75rem 1.5rem; margin: 1.25rem 0 1rem; box-shadow: 0 1px 2px rgba(36, 35, 35, 0.06);}
 .eva-hero h2 {font-size: 1.35rem; margin: 0 0 0.35rem; padding: 0;}
@@ -398,13 +402,17 @@ if products.enabled() and ss.get("product") is not None:
 new_col.button(t["talk_to_person"], icon=":material/person:", key="talk_to_person", on_click=_talk_to_person,
                help=t["talk_to_person_help"], disabled=bool(ss.handoff_ticket))
 
-# S1: the AI notice is the first item of every chat, from i18n.texts only (approved, escaped); display-only, never in stored history.
-st.markdown(f'<div class="eva-disclosure" role="note" aria-label="{escape(t["disclosure_label"])}">'
-            f'{escape(t["disclosure"])}</div>', unsafe_allow_html=True)
 # Evaluation #11: the privacy notice comes before any phone number is asked for (the form below, or Eva in the chat).
-st.markdown(f'<div class="eva-disclosure eva-privacy" role="note" aria-label="{escape(t["privacy_label"])}">'
-            f'{escape(t["privacy_notice"])}</div>', unsafe_allow_html=True)
-if not ss.handoff_ticket:  # one ticket per chat: once it exists the banner below replaces the form
+# The customer may close it (2026-12-19); it stays closed for this browser session only.
+if not ss.get("privacy_closed"):
+    with st.container(key="privacy_notice"):
+        st.markdown(f'<div class="eva-disclosure eva-privacy" role="note" aria-label="{escape(t["privacy_label"])}">'
+                    f'{escape(t["privacy_notice"])}</div>', unsafe_allow_html=True)
+        st.button("", icon=":material/close:", key="privacy_close", type="tertiary", help=t["privacy_close"],
+                  on_click=lambda: ss.update(privacy_closed=True))
+# One way to ask for a person (2026-12-19): the "Talk to a person" button above. Its form shows only once opened,
+# and closing the expander hides it again.
+if not ss.handoff_ticket and ss.get("support_form_open"):  # one ticket per chat: once it exists the banner below replaces the form
     with st.expander(t["form_title"], icon=":material/call:", key="support_form_open", on_change="rerun"):  # keyed state, so code can reopen it after the user closed it
         with st.form("support_form"):
             st.text_input(t["form_name"], key="form_name", max_chars=100, autocomplete="name")
@@ -674,3 +682,7 @@ if shown or retry:
             placeholder.error(t["unavailable"])
             st.stop()
     st.rerun()  # refresh the sidebar list, the handoff banner, the feedback widgets and the retry offer
+
+# S1: the AI notice is a footnote at the end of the page: i18n.texts only (approved, escaped); display-only, never in stored history.
+st.markdown(f'<div class="eva-footnote" role="note" aria-label="{escape(t["disclosure_label"])}">'
+            f'{escape(t["disclosure"])}</div>', unsafe_allow_html=True)

@@ -136,8 +136,10 @@ punctuation and treats Greek and Latin lookalike letters as equal. Other redacti
 (`[NAME_n]`, `[DEVICE_ID_n]`).
 
 ## Customer chat
-- Language toggle: Greek and English, plus any language staff switched on (Translations page); one language at a
-  time. `?lang=<code>` picks it on the first visit; `?widget=1` is the
+- Language: Eva answers in the language of the customer's latest message (Greek, Greeklish and English are told apart in
+  code; a short "ok", a number or a plate keeps the previous language). A choice the customer makes wins and sticks: the
+  toggle (Greek, English, plus any language staff switched on on the Translations page), or asking in words, for example
+  "answer in Greek please". `?lang=<code>` is such a choice on the first visit; `?widget=1` is the
   embedded-widget layout. A notice tells the customer they are talking to an AI (S1).
 - Accessibility (C05, WCAG 2.1 AA; audit in `docs/accessibility-audit.md`): `<html lang>` follows the toggle,
   screen readers hear "Eva replied" when a reply arrives (fixed i18n text in a `role="status"` region, never the

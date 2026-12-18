@@ -59,6 +59,17 @@ def test_request_routed_to_sonnet_shows_number_and_reopens_in_same_session(monke
     assert "REQ-1" in at.info[0].value
 
 
+def test_an_english_message_gets_an_english_reply_and_the_page_language_stays(monkeypatch):
+    """Evaluation 2026-12-18 #4: no toggle choice, so the reply follows the message; the toggle is untouched."""
+    client = _fake(monkeypatch, message(text("S")), message(text("Sure.")), message(text("S")), message(text("Done.")))
+    at = AppTest.from_file(APP).run(timeout=30)
+    at.chat_input[0].set_value("hw do i instal teh trakcer in my car").run(timeout=30)
+    assert not at.exception
+    assert client.calls[1]["system"] == identity("en") and at.session_state.lang == "el"
+    at.chat_input[0].set_value("ok").run(timeout=30)  # no signal: the language stays English
+    assert not at.exception and client.calls[3]["system"] == identity("en")
+
+
 def test_history_lists_only_this_sessions_chats(monkeypatch):
     other = db.create_conversation("another customer's chat")  # e.g. a different browser
     _fake(monkeypatch, message(text("S")), message(text("Γεια σας!")))

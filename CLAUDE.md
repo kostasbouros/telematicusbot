@@ -5,8 +5,14 @@
   2026-12-05; Authlib 2026-12-06; pillow 2026-12-07 (C08 image checks); Pre-translate = Google Cloud Translation v2 over
   stdlib urllib, replaced libretranslate 2026-12-08; psycopg[binary,pool] 2026-12-11; streamlit-aggrid 2026-12-17, staff table layouts). No new deps without asking. Tests mock every model client; conftest pins config.MODELS.
 - Prompt architecture (from Anthropic's customer support guide): system prompt = short IDENTITY only
-  (prompts.identity(lang): the chat's one language, picked by the customer's toggle: Greek, English, or a language
-  staff enabled on pages/translations.py, whose ui_languages.name_en goes into the prompt; el/en never read the DB).
+  (prompts.identity(lang): the language of the reply: Greek, English, or a language staff enabled on pages/translations.py,
+  whose ui_languages.name_en goes into the prompt; el/en never read the DB). Decided 2026-12-18 (evaluation #4): the
+  reply language is resolved per message in code (language.py, ChatBot.resolve_language; no model call), in this order:
+  1) an explicit choice sticks (toggle, host page ?lang=, or "answer in Greek please"); 2) else the message's language
+  when clear (Greek script and Greeklish = Greek, typo-ridden English = English, the sentence's main language wins over
+  embedded terms); 3) else the previous language (short replies, numbers, plates, ids, urls, gibberish). ss.lang is only
+  the explicit choice and the page's language; ChatBot.lang is the language of replies, canned texts, the screen refusal,
+  tickets and the conversation row. Only Greek and English are detected; other languages come from the toggle.
   All knowledge, examples and guardrails are staff-managed content in SQLite (content_categories / content_items /
   append-only content_revisions), edited in pages/admin.py. prompts.seed_messages(content, lessons) renders it as the
   FIRST USER TURN followed by an assistant "Understood". knowledge/*.md are only the first-run defaults

@@ -34,6 +34,7 @@ from guardrails import (ECHOED, _norm, filter_competitors, handoff_category, is_
                         wrong_language,
                         GREEK_MAX_EN, GREEK_MIN_EL, LANGUAGE_MIN_LETTERS, greek_share)
 import i18n
+import language
 from prompts import (PROTECTED_CATEGORIES, SEED_RENDERER_VERSION, business_hours_line, identity,
                      knowledge_tokens, safety_keywords, seed_messages, seed_text)
 
@@ -294,6 +295,7 @@ class ChatBot:
         self.ss.last_model = None  # for routing: a warm Claude cache makes staying on that model cheaper
         # token -> real phone or plate, for this browser session only: never stored, never sent to the model.
         self.ss.pii = {}
+        self.ss.reply_lang = None  # resolved per message (resolve_language); None = the toggle's language
 
     def load_conversation(self, conversation_id):
         conversation = db.get_conversation(conversation_id)
@@ -332,6 +334,7 @@ class ChatBot:
                                        | ({"staff": True} if r["staff"] else {}))
         self.ss.staff_seen = max((r["id"] for r in rows if r["staff"]), default=0)
         self.ss.conversation_id = conversation_id
+        self.ss.reply_lang = None
         if conversation["language"] != self.ss.lang:  # as the language toggle does (app._change_language)
             db.set_conversation_language(conversation_id, self.ss.lang)
         tickets = db.list_tickets(conversation_id)
@@ -358,7 +361,7 @@ class ChatBot:
         if self.ss.conversation_id is None:
             token = secrets.token_urlsafe(16)
             self.ss.conversation_id = db.create_conversation(  # IP and browser: staff audit only, never sent
-                title[:60], self.ss.lesson_ids, self.ss.content_revision_ids, self.ss.lang,
+                title[:60], self.ss.lesson_ids, self.ss.content_revision_ids, self.lang,
                 getattr(self.ss, "client_ip", None), getattr(self.ss, "user_agent", None),
                 getattr(self.ss, "disclosure_shown_at", None),  # set by app.py when the AI notice renders
                 getattr(self.ss, "publication_id", None), getattr(self.ss, "seed_renderer_version", 1),
@@ -446,7 +449,7 @@ class ChatBot:
     def _protected_texts(self):
         """S3: what a reply must not repeat: the system prompt and this conversation's frozen guardrail items."""
         content = db.content_by_revision_ids(getattr(self.ss, "content_revision_ids", []))
-        return [identity(self.ss.lang)] + [c["body"] for c in content if c["category"] in PROTECTED_CATEGORIES]
+        return [identity(self.lang)] + [c["body"] for c in content if c["category"] in PROTECTED_CATEGORIES]
 
     def _withheld(self, reply, protected):
         """S3 output check: the reasons to withhold this reply from display ([] = show it). Read-only."""
@@ -527,9 +530,39 @@ class ChatBot:
         self.last_reply, self.last_model, self.last_message_id = reply, None, None
         return reason
 
+    @property
+    def lang(self):
+        """The language of this turn's replies, canned texts, ticket and hand-off: the customer's own (resolve_language),
+        else the toggle's (ss.lang). ss.lang is only what the customer chose, and the page's language."""
+        return getattr(self.ss, "reply_lang", None) or self.ss.lang
+
+    def resolve_language(self, text):
+        """Evaluation 2026-12-18 #4, called once per customer message before anything is answered. Priority: 1) a choice
+        the customer made (toggle, ?lang=, or "answer in Greek please") sticks until they change it; 2) else the
+        message's language when clear (language.detect, code only); 3) else the previous language."""
+        asked = language.requested(text)
+        if asked in i18n.languages():
+            return self.choose_language(asked)
+        if getattr(self.ss, "lang_explicit", False):
+            return self._set_reply_language(self.ss.lang)
+        seen = language.detect(text)
+        self._set_reply_language(seen if seen in i18n.languages() else self.lang)
+
+    def choose_language(self, code):
+        """The customer's own choice: the toggle, the host page's ?lang=, or a request in words."""
+        if code in i18n.languages():
+            self.ss.lang, self.ss.lang_explicit = code, True
+            self._set_reply_language(code)
+
+    def _set_reply_language(self, code):
+        changed = code != self.lang
+        self.ss.reply_lang = code
+        if changed and self.ss.conversation_id:  # staff and tickets see the language the chat is really in
+            db.set_conversation_language(self.ss.conversation_id, code)
+
     def _t(self):
         """The customer screen's texts in this chat's language (approved only, English for the rest)."""
-        return i18n.texts(self.ss.lang)
+        return i18n.texts(self.lang)
 
     def screened_reply(self):
         """The fixed reply when route() returned None: the generic refusal, or (privacy screen) why Eva cannot share
@@ -538,7 +571,7 @@ class ChatBot:
 
     def _degraded_text(self):
         """Static degraded-mode reply: fixed text plus the staff-managed hours and contact line (hidden if unconfirmed)."""
-        hours = business_hours_line(self.ss.lang)
+        hours = business_hours_line(self.lang)
         return self._t()["degraded"] + (f"\n\n{hours}" if hours else "")
 
     # --- usage audit ------------------------------------------------------------------------
@@ -566,7 +599,7 @@ class ChatBot:
 
     def _params(self, messages, max_tokens, model):
         params = {
-            "model": model, "max_tokens": max_tokens, "system": identity(self.ss.lang), "tools": tools.active(),
+            "model": model, "max_tokens": max_tokens, "system": identity(self.lang), "tools": tools.active(),
             "messages": messages, "betas": [BINDING_BETA],
             "thinking": {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
             "cache_control": {"type": "ephemeral"},  # caches the conversation so far; the seed has its own breakpoint
@@ -643,9 +676,9 @@ class ChatBot:
         self._title = text
         self.ss.retry_pending = None  # typing a new message instead of retrying drops the offer
         start = len(self.ss.messages)
-        offered = any(LANGUAGE_NOTE_TOGGLE.get(self.ss.lang, "\0") in json.dumps(m["content"])
+        offered = any(LANGUAGE_NOTE_TOGGLE.get(self.lang, "\0") in json.dumps(m["content"])
                       for m in self.ss.messages[2:] if m["role"] == "user")
-        sent = text + language_note(text, self.ss.lang, offered)  # F6; the title and display keep `text`
+        sent = text + language_note(text, self.lang, offered)  # F6; the title and display keep `text`
         self.ss.messages.append({"role": "user", "content": _user_content(sent, image)})
         self._save(text, [self.ss.messages[start]])
         yield from self._answer(start, candidates)
@@ -820,7 +853,7 @@ class ChatBot:
         sources = [i for i in dict.fromkeys(source_ids(reply)) if i in frozen]
         if not sources and getattr(self.ss, "seed_renderer_version", 1) >= 2:
             flags = flags + [NO_SOURCE]
-        if wrong_language(reply, self.ss.lang):  # F6: flagged for staff review; stored and shown as sent
+        if wrong_language(reply, self.lang):  # F6: flagged for staff review; stored and shown as sent
             flags = flags + [WRONG_LANGUAGE]
         # V2: whether this turn was a fallback, stored next to the reply for the KPI dashboard (content unchanged).
         self._save(self._title, self.ss.messages[self._stored:], model=self.last_model, grounding_flags=flags,
@@ -863,7 +896,7 @@ class ChatBot:
         cid = self._conversation_id(words[-1] if words else self._t()["talk_to_person"])
         from guardrails import redact_pii
         payload = {
-            "trigger": trigger, "category": category or "general", "language": self.ss.lang,
+            "trigger": trigger, "category": category or "general", "language": self.lang,
             "session_conversation_ids": list(self.ss.session_conversation_ids),  # no login: the session is the id
             "customer_words": [redact_pii(w) for w in words],  # redact before JSON encoding to prevent corruption
             "bot_said": [_text_of(m["content"]) for m in history if m["role"] == "assistant" and _text_of(m["content"])],
@@ -871,7 +904,7 @@ class ChatBot:
             "tool_errors": [redact_pii(b["content"]) for role, b in blocks if b.get("type") == "tool_result" and b.get("is_error")],
         }
         fields = {"reason": redact_pii(trigger), "summary": redact_pii((words[-1] if words else trigger)[:300]), "urgency": urgency,
-                  "request_type": _REQUEST_TYPE.get(category, "other"), "language": self.ss.lang,
+                  "request_type": _REQUEST_TYPE.get(category, "other"), "language": self.lang,
                   "payload": json.dumps(payload, ensure_ascii=False)}
         ticket = escalation.create_handoff(cid, "escalation", fields,
                                            self._session_contact() | {k: v for k, v in (contact or {}).items() if v},
@@ -1009,7 +1042,7 @@ class ChatBot:
             timeout = max(5.0, deadline - self.clock())
             return self.client.beta.messages.stream(**self._params(messages, routing.max_tokens(model), model),
                                                     timeout=timeout)
-        return providers.stream(provider, model, identity(self.ss.lang), messages, routing.max_tokens(model))
+        return providers.stream(provider, model, identity(self.lang), messages, routing.max_tokens(model))
 
     @staticmethod
     def _usage_of(final, messages):
@@ -1117,7 +1150,7 @@ class ChatBot:
             self.ss.confirm_pending_turn = self._turn_start
             return "needs_confirmation", {"status": "needs_confirmation", "message": CONFIRM_FIRST}
         kind = "request" if func_name == "create_support_request" else "escalation"
-        params = func_params | {"language": self.ss.lang}  # from the session, not the model
+        params = func_params | {"language": self.lang}  # from the session, not the model
         params |= {f: tools.AI_MARK + params[f] for f in ("summary", "reason") if f in params}
         # shortcut: a code-triggered ticket earlier in the chat does not stop this one, so staff may see two
         # tickets on one conversation (the cap above bounds it).

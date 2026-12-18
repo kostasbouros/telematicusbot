@@ -262,9 +262,7 @@ def _retry():
 def _change_language():
     ss = st.session_state
     if ss.lang_picker in i18n.languages():  # clicking the selected option clears it: keep the current language
-        ss.lang = ss.lang_picker
-        if ss.conversation_id:
-            db.set_conversation_language(ss.conversation_id, ss.lang)
+        ChatBot(ss).choose_language(ss.lang_picker)  # an explicit choice: it sticks, whatever language they type in
 
 
 def _page_a11y(lang, message, nonce, scroll=None, note=""):
@@ -343,7 +341,7 @@ if WIDGET:
     st.markdown(WIDGET_CSS, unsafe_allow_html=True)
 LANGUAGES = i18n.languages()
 if "lang" not in ss and st.query_params.get("lang") in LANGUAGES:  # the host page's language, first visit only
-    ss.lang = st.query_params["lang"]
+    ss.lang, ss.lang_explicit = st.query_params["lang"], True
 if "client_ip" not in ss:  # staff audit and the O3 per-IP rate limit; never sent to the model
     # Only proxy-set headers are trusted (config.TRUSTED_PROXY_HOPS); a browser-sent X-Forwarded-For is ignored.
     headers = st.context.headers
@@ -638,6 +636,7 @@ if shown or retry:
             if retry:
                 _stream_into(placeholder, bot.retry_turn())
             else:
+                bot.resolve_language(prompt)  # the reply language, before any reply (safety, gate, screen) is worded
                 safety = bot.safety_turn(prompt)  # C1: before route(), whose Haiku screen is itself a model call
                 if safety:
                     placeholder.markdown(safety)

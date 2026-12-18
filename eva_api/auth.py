@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 
 import config
+import db
 from fastapi import Request
 from eva_api import ratelimit, settings
 from eva_api.problems import ProblemError
@@ -35,14 +36,8 @@ class Principal:
 
 
 def derived_role(email):
-    """The role the allowlists give this email (the same rules as staff._role, plus admin)."""
-    if email in config.STAFF_ADMINS:
-        return "admin"
-    if email in config.STAFF_EDITORS:
-        return "editor"
-    if email in config.STAFF_VIEWERS:
-        return "viewer"
-    return "translator" if email in config.STAFF_TRANSLATORS | config.STAFF_TRANSLATION_ADMINS else None
+    """The tier db.resolve_access gives this email (the allowlists, or the RBAC tables once staff users exist)."""
+    return db.resolve_access(email)[0]
 
 
 def _authenticate(request):

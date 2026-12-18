@@ -308,7 +308,12 @@ def can_review(actor):
 
 
 def can_translate(actor):
-    return can_review(actor) or (bool(actor) and actor.lower() in config.STAFF_TRANSLATORS)
+    if can_review(actor):
+        return True
+    try:  # the one resolver decides: the database once staff users exist, the env list until then
+        return bool(actor) and db.resolve_access(actor.lower())[0] == "translator"
+    except Exception:
+        return False  # fail closed
 
 
 def _require(allowed, message):

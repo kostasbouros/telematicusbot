@@ -137,15 +137,17 @@ def show_notices():
         (st.success if kind == "success" else st.error)(text)
 
 
-def session_active(role="editor"):
+def session_active(role="editor", permission=None):
     """For st.fragment auto-refreshes, which skip require_staff: still on the allowlist with this role and not idle.
     Checks only; never records activity (a refresh is not the person clicking). When it returns True the person is also
     bound for the staff API calls the fragment makes next: a fragment rerun starts without the identity that
-    require_staff bound in the page run (every staff run starts with clear_staff, so it never outlives the run)."""
+    require_staff bound in the page run (every staff run starts with clear_staff, so it never outlives the run).
+    A migrated page passes the `permission` it needs instead of a role."""
     email = staff_email()
-    if not email or _role(email) != role:
+    actual = _role(email) if email else None
+    if not email or (permission not in _permissions(email) if permission else actual != role) or actual is None:
         return False
-    api_role = _api_role(email, role)
+    api_role = _api_role(email, actual)
     if config.STAFF_AUTH == "password":
         seen = st.session_state.get("staff_seen")
         if seen and time.time() - seen > config.STAFF_IDLE_MINUTES * 60:
@@ -161,16 +163,16 @@ def session_active(role="editor"):
     return True
 
 
-def run_signed_in(call, *args, role="editor"):
+def run_signed_in(call, *args, role="editor", permission=None):
     """Run a data call from an on_click callback and return its result. Streamlit runs callbacks BEFORE the page script,
     so require_staff() has not bound the signed-in person yet and a staff API call would fail as "staff data API is not
     configured". Checks the person as session_active does (allowlist role, not idle) and binds them for this one call;
     a signed-out, removed or idle person runs nothing (the page script stops them on the rerun that follows)."""
     before = store.client.staff_identity()
-    if not session_active(role):
+    if not session_active(role, permission):
         return None
     email = staff_email()
-    token = store.client.bind_staff(email, _api_role(email, role))
+    token = store.client.bind_staff(email, _api_role(email, _role(email)))
     try:
         return call(*args)
     finally:

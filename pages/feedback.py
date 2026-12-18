@@ -119,7 +119,7 @@ if can("review:read"):
             st.text(reply)  # plain text: model output is never rendered as markdown or HTML here
             if can("review:write"):  # a callback, not st.rerun() mid-script: the row is gone on the very next run
                 st.button("Reviewed", key=f"grounding_{item['id']}", on_click=run_signed_in,
-                          args=(db.mark_grounding_reviewed, item["id"]))
+                          args=(db.mark_grounding_reviewed, item["id"]), kwargs={"permission": "review:write"})
 
 if can("lessons:read"):
     st.subheader("Lessons")

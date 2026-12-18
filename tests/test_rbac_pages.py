@@ -152,3 +152,56 @@ def test_feedback_refuses_a_person_without_feedback_read(sign_in):
     _person("desk@example.com", "editor", ["inbox:read", "review:read"])
     at = _open(FEEDBACK, "desk@example.com", sign_in)
     assert [e.value for e in at.error] == ["This account may not open this page."]
+
+
+def test_marking_a_figure_reviewed_works_with_review_write_on_a_viewer_tier(sign_in):
+    cid = db.create_conversation("t")
+    db.append_messages(cid, [{"role": "assistant", "content": [{"type": "text", "text": "It costs €89."}]}],
+                       grounding_flags=["€89"])
+    _person("checker@example.com", "viewer", ["feedback:read", "review:read", "review:write"])
+    at = _open(FEEDBACK, "checker@example.com", sign_in)
+    next(b for b in at.button if b.label == "Reviewed").click().run(timeout=30)
+    assert not at.exception and db.list_grounding_flags() == []  # the callback ran, it did not silently do nothing
+
+
+INBOX = str(Path(__file__).parent.parent / "pages" / "inbox.py")
+
+
+def _handoff():
+    from tests.test_takeover import _handed_off  # a chat with one customer turn and an open handoff ticket
+    return _handed_off()[0].conversation_id
+
+
+def test_inbox_with_only_inbox_read_shows_the_editors_only_notice(sign_in):
+    _handoff()
+    _person("watcher@example.com", "translator", ["inbox:read"])
+    at = _open(INBOX, "watcher@example.com", sign_in)
+    assert not at.error and "Editors only" in at.info[0].value
+    assert not [b for b in at.button if b.key in ("pickup", "handback")]
+
+
+def test_inbox_lets_a_viewer_tier_with_inbox_write_pick_up_and_reply(sign_in):
+    cid = _handoff()
+    _person("agent@example.com", "viewer", ["inbox:read", "inbox:write", "audit:read"])
+    at = _open(INBOX, "agent@example.com", sign_in)
+    at.button(key="pickup").click().run(timeout=30)
+    assert not at.exception and db.takeover_holder(cid) == "agent@example.com"
+    at.text_area(key="reply_text").set_value("Hello, Ana here.")
+    next(b for b in at.button if b.label == "Send").click().run(timeout=30)
+    assert not at.exception
+    assert [e["action"] for e in db.takeover_events(cid)] == ["pickup", "reply"]
+
+
+def test_inbox_without_audit_read_says_the_chat_cannot_be_shown_and_does_not_fail(sign_in):
+    _handoff()
+    _person("blind@example.com", "viewer", ["inbox:read", "inbox:write"])  # may reply, may not read the audit timeline
+    at = _open(INBOX, "blind@example.com", sign_in)
+    assert not at.exception and not at.error
+    assert any("audit" in c.value.lower() for c in at.caption)
+
+
+def test_inbox_refuses_a_person_without_inbox_read(sign_in):
+    _handoff()
+    _person("desk@example.com", "editor", ["feedback:read", "feedback:write"])
+    at = _open(INBOX, "desk@example.com", sign_in)
+    assert [e.value for e in at.error] == ["This account may not open this page."]

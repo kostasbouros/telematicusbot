@@ -670,6 +670,8 @@ TOKEN_MAP = """
 -- eva_app already holds table-wide SELECT, INSERT on handoff_tickets; eva_ro reads only the columns granted in the
 -- baseline, so the new column stays hidden from it.
 ALTER TABLE handoff_tickets ADD COLUMN token_map text;
+-- update_request (db.update_ticket) appends a note to summary, may fill an empty plate, raise urgency and merge token_map.
+GRANT UPDATE (plate, summary, token_map, urgency) ON handoff_tickets TO eva_app;
 """
 
 REPLY_TEMPLATES = """

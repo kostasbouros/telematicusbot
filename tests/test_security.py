@@ -371,11 +371,12 @@ def test_ticket_cap_lost_race_gives_the_same_refusal(auto_confirm, monkeypatch):
     """O1: a parallel turn filled the chat between the pre-check and the insert; create_ticket's locked re-check wins."""
     monkeypatch.setattr(config, "MAX_TICKETS_PER_CONVERSATION", 1)
     ss, bot = _bot()
+    ss.pii["[PLATE_2]"] = "ZZZ-9999"  # one ticket per vehicle: only a new plate reaches the cap
     bot.handle_tool_use("create_support_request", REQUEST | {"summary": "issue 1"})
     real_list, stale = db.list_tickets, [True]
     # the pre-check reads the chat as it was before the other turn's ticket; later reads are real
     monkeypatch.setattr(db, "list_tickets", lambda *a, **k: [] if stale and stale.pop() else real_list(*a, **k))
-    refused = bot.handle_tool_use("create_support_request", REQUEST | {"summary": "issue 2"})
+    refused = bot.handle_tool_use("create_support_request", REQUEST | {"summary": "issue 2", "plate": "[PLATE_2]"})
     assert "REQ-1" in refused["error"] and len(real_list()) == 1 and _statuses()[-1] == "capped"
 
 

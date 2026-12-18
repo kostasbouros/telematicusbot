@@ -50,7 +50,7 @@ def test_support_request_runs_tool_loop_and_streams():
     assert first["thinking"]["block_binding"] == {"prefix_mismatch_behavior": "drop_block"}
     assert first["cache_control"] == {"type": "ephemeral"}
     assert first["messages"][:2] == default_seed()
-    assert {t["name"] for t in first["tools"]} == {"create_support_request", "escalate_to_human"}
+    assert {t["name"] for t in first["tools"]} == {"create_support_request", "update_request", "escalate_to_human"}
     tool_result = second["messages"][-1]["content"][0]
     assert tool_result["tool_use_id"] == "toolu_2" and not tool_result["is_error"]
     assert json.loads(tool_result["content"])["request_number"] == "REQ-1"
@@ -100,7 +100,7 @@ def test_escalation_requires_phone_and_creates_ticket():
 
 
 def test_removed_tools_are_unknown():
-    assert {t["name"] for t in config.TOOLS} == {"create_support_request", "escalate_to_human"}
+    assert {t["name"] for t in config.TOOLS} == {"create_support_request", "update_request", "escalate_to_human"}
     bot = ChatBot(session(), FakeClient())
     for name in ("get_quote", "lookup_customer", "get_order_status"):
         assert "error" in bot.handle_tool_use(name, {})

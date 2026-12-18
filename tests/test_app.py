@@ -59,6 +59,17 @@ def test_request_routed_to_sonnet_shows_number_and_reopens_in_same_session(monke
     assert "REQ-1" in at.info[0].value
 
 
+def test_an_english_message_gets_an_english_reply_and_the_page_language_stays(monkeypatch):
+    """Evaluation 2026-12-18 #4: no toggle choice, so the reply follows the message; the toggle is untouched."""
+    client = _fake(monkeypatch, message(text("S")), message(text("Sure.")), message(text("S")), message(text("Done.")))
+    at = AppTest.from_file(APP).run(timeout=30)
+    at.chat_input[0].set_value("hw do i instal teh trakcer in my car").run(timeout=30)
+    assert not at.exception
+    assert client.calls[1]["system"] == identity("en") and at.session_state.lang == "el"
+    at.chat_input[0].set_value("ok").run(timeout=30)  # no signal: the language stays English
+    assert not at.exception and client.calls[3]["system"] == identity("en")
+
+
 def test_history_lists_only_this_sessions_chats(monkeypatch):
     other = db.create_conversation("another customer's chat")  # e.g. a different browser
     _fake(monkeypatch, message(text("S")), message(text("Γεια σας!")))
@@ -572,3 +583,18 @@ def test_the_app_never_purges_the_data_api_does(monkeypatch):
     assert not at.exception and calls == []
     source = (Path(APP).read_text(encoding="utf-8"))
     assert "purge_older_than" not in source and "db.init_db(" not in source
+
+
+@pytest.mark.parametrize("lang, other", [("el", "en"), ("en", "el")])
+def test_privacy_notice_shows_before_any_contact_is_asked_for(monkeypatch, lang, other):
+    """Evaluation 2026-12-18 #11: the customer reads how a phone number is used before Eva or the form asks for one."""
+    client = _fake(monkeypatch)
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = lang
+    at.run(timeout=30)
+    notice = _markdown_index(at, '<div class="eva-disclosure eva-privacy"')
+    assert notice is not None and notice < _markdown_index(at, '<div class="eva-hero"')
+    value = at.markdown[notice].value
+    assert escape(TEXT[lang]["privacy_notice"]) in value and escape(TEXT[other]["privacy_notice"]) not in value
+    assert 'role="note"' in value and f'aria-label="{escape(TEXT[lang]["privacy_label"])}"' in value
+    assert client.calls == []

@@ -15,6 +15,7 @@ trigger's RAISE text), never an engine's wording.
 Regenerate after a deliberate change: EVA_UPDATE_GOLDEN=1 pytest tests/test_baseline_contract.py, then review the
 diff of tests/golden/. A normal run never writes, and a missing golden file fails.
 """
+import re
 import inspect
 import itertools
 import json
@@ -324,6 +325,17 @@ def c_ticket_conversation_id(w, tmp):
 @case
 def c_request_number(w, tmp):
     return {"t1": db.request_number(w["t1"]), "missing": db.request_number(999)}
+
+
+@case
+def c_update_ticket(w, tmp):
+    tid = db.create_ticket(w["c2"], "request", {"summary": "Base", "urgency": "medium", "token_map": '{"[PHONE_1]": "6900"}'})
+    done = db.update_ticket(w["c2"], tid, "more", plate="TST-0003", urgency="high", token_map='{"[PLATE_1]": "TST-0003"}')
+    again = db.update_ticket(w["c2"], tid, "lower", plate="OTHER", urgency="low")
+    mine = [t | {"summary": re.sub(r"\[Update [\d: -]+\]", "[Update <ts>]", t["summary"])}  # the note carries its time
+            for t in db.list_tickets() if t["id"] == tid]  # all tickets: the chat view hides the summary
+    return {"done": done == tid, "again": again == tid, "ticket": mine,
+            "other_chat": attempt(db.update_ticket, w["c1"], tid, "no")}
 
 
 @case

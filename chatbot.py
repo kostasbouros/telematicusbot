@@ -16,6 +16,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 import anthropic
 
@@ -34,6 +35,7 @@ from guardrails import (ECHOED, _norm, filter_competitors, handoff_category, is_
                         wrong_language,
                         GREEK_MAX_EN, GREEK_MIN_EL, LANGUAGE_MIN_LETTERS, greek_share)
 import i18n
+import language
 from prompts import (PROTECTED_CATEGORIES, SEED_RENDERER_VERSION, business_hours_line, identity,
                      knowledge_tokens, safety_keywords, seed_messages, seed_text)
 
@@ -49,7 +51,7 @@ UNRESOLVED_LIMIT = 3
 _REQUEST_TYPE = {"billing_dispute": "billing", "cancellation_refund": "cancellation_or_transfer"}
 # C1: the canned reply (i18n key) and ticket urgency per safety category; any other category gets the police-first reply.
 _SAFETY_REPLY = {"self_harm": "self_harm_reply", "abuse": "abuse_reply"}
-_SAFETY_URGENCY = {"abuse": "high"}
+_SAFETY_URGENCY = {"abuse": "medium"}  # evaluation 2026-12-18 #14: an insult alone does not raise urgency
 # Abusive messages in a chat before the boundary reply replaces the model ([CONFIRM] docs/OPEN_ITEMS.md).
 # shortcut: counted in session state, so reopening a chat restarts the count; store it if that matters.
 ABUSE_LIMIT = 2
@@ -62,7 +64,17 @@ FORGOTTEN_DETAIL = "The customer's phone number or plate from earlier is no long
 # C4 / S4 tool results for the model, which relays them in the conversation's language.
 NOT_FROM_CUSTOMER = ("The {field} must be exactly what the customer typed in this chat (or its token, such as "
                      "[PHONE_1]). Ask the customer for it.")
-TICKET_MESSAGE = "Give the customer this request number. A person will follow up."
+TICKET_MESSAGE = ("Give the customer this request number and say a colleague will call them back. Do not say "
+                  "you are connecting, transferring or handing over the chat, and do not promise a time.")
+PRIVACY_MESSAGE = ("Give the customer this request number. Tell them the privacy team verifies their identity before it "
+                   "acts and answers within one month. Do not say or hint whether any data about them exists, and do not "
+                   "promise access or deletion. Do not say a colleague will call back at a time.")
+TICKET_HOURS = " Colleagues call back during these hours: {hours}."
+USE_UPDATE = ("This chat already has an open request for this vehicle ({number}). Do not open another: call "
+              "update_request with what the customer added. If it is a different vehicle, ask for its plate first.")
+NO_OPEN_REQUEST = "This chat has no open request to add to. Collect the details and call create_support_request."
+DIFFERENT_VEHICLE = ("That plate belongs to another vehicle than this chat's open request. Call create_support_request "
+                     "for it, after reading the details back.")
 TICKET_CAP = ("This chat already has the most requests allowed ({numbers}). Do not open another. Tell the customer "
               "a colleague will follow up on the open request, and that they can also use the Talk to a person button.")
 CONFIRM_FIRST = ("Not submitted yet. Read back the request type, plate, device ID (if the customer gave one), short "
@@ -182,6 +194,18 @@ def language_note(text, lang, offered):
     return f"\n\n<language_note>{LANGUAGE_NOTE[lang]}{'' if offered else LANGUAGE_NOTE_TOGGLE[lang]}</language_note>"
 
 
+# Evaluation 2026-12-18 #5: a reply that stops at the output limit is continued once. Sent to the model only, never stored.
+CONTINUE_PROMPT = ("Continue your previous reply exactly where it stopped, in the same language and format. "
+                   "Do not repeat anything and do not add an introduction.")
+_SENTENCE_END = re.compile(r"[.!?…;·](?=\s|$)|\n")  # ; is the Greek question mark
+
+
+def _complete_sentences(text):
+    """A reply cut by the output limit, ended at its last complete sentence or line; unchanged when it has no end."""
+    ends = [m.start() if m.group() == "\n" else m.end() for m in _SENTENCE_END.finditer(text)]
+    return text[:max((e for e in ends if e > 0), default=len(text))].rstrip()
+
+
 def _text_of(content, user=False):
     """The words of a message as people see them: text blocks joined. A customer turn (user=True) loses its F6
     language note; a reply never does, so a note the model writes stays visible to the output check and to staff."""
@@ -294,6 +318,7 @@ class ChatBot:
         self.ss.last_model = None  # for routing: a warm Claude cache makes staying on that model cheaper
         # token -> real phone or plate, for this browser session only: never stored, never sent to the model.
         self.ss.pii = {}
+        self.ss.reply_lang = None  # resolved per message (resolve_language); None = the toggle's language
 
     def load_conversation(self, conversation_id):
         conversation = db.get_conversation(conversation_id)
@@ -332,6 +357,7 @@ class ChatBot:
                                        | ({"staff": True} if r["staff"] else {}))
         self.ss.staff_seen = max((r["id"] for r in rows if r["staff"]), default=0)
         self.ss.conversation_id = conversation_id
+        self.ss.reply_lang = None
         if conversation["language"] != self.ss.lang:  # as the language toggle does (app._change_language)
             db.set_conversation_language(conversation_id, self.ss.lang)
         tickets = db.list_tickets(conversation_id)
@@ -358,7 +384,7 @@ class ChatBot:
         if self.ss.conversation_id is None:
             token = secrets.token_urlsafe(16)
             self.ss.conversation_id = db.create_conversation(  # IP and browser: staff audit only, never sent
-                title[:60], self.ss.lesson_ids, self.ss.content_revision_ids, self.ss.lang,
+                title[:60], self.ss.lesson_ids, self.ss.content_revision_ids, self.lang,
                 getattr(self.ss, "client_ip", None), getattr(self.ss, "user_agent", None),
                 getattr(self.ss, "disclosure_shown_at", None),  # set by app.py when the AI notice renders
                 getattr(self.ss, "publication_id", None), getattr(self.ss, "seed_renderer_version", 1),
@@ -446,7 +472,7 @@ class ChatBot:
     def _protected_texts(self):
         """S3: what a reply must not repeat: the system prompt and this conversation's frozen guardrail items."""
         content = db.content_by_revision_ids(getattr(self.ss, "content_revision_ids", []))
-        return [identity(self.ss.lang)] + [c["body"] for c in content if c["category"] in PROTECTED_CATEGORIES]
+        return [identity(self.lang, getattr(self.ss, "product", None))] + [c["body"] for c in content if c["category"] in PROTECTED_CATEGORIES]
 
     def _withheld(self, reply, protected):
         """S3 output check: the reasons to withhold this reply from display ([] = show it). Read-only."""
@@ -527,9 +553,39 @@ class ChatBot:
         self.last_reply, self.last_model, self.last_message_id = reply, None, None
         return reason
 
+    @property
+    def lang(self):
+        """The language of this turn's replies, canned texts, ticket and hand-off: the customer's own (resolve_language),
+        else the toggle's (ss.lang). ss.lang is only what the customer chose, and the page's language."""
+        return getattr(self.ss, "reply_lang", None) or self.ss.lang
+
+    def resolve_language(self, text):
+        """Evaluation 2026-12-18 #4, called once per customer message before anything is answered. Priority: 1) a choice
+        the customer made (toggle, ?lang=, or "answer in Greek please") sticks until they change it; 2) else the
+        message's language when clear (language.detect, code only); 3) else the previous language."""
+        asked = language.requested(text)
+        if asked in i18n.languages():
+            return self.choose_language(asked)
+        if getattr(self.ss, "lang_explicit", False):
+            return self._set_reply_language(self.ss.lang)
+        seen = language.detect(text)
+        self._set_reply_language(seen if seen in i18n.languages() else self.lang)
+
+    def choose_language(self, code):
+        """The customer's own choice: the toggle, the host page's ?lang=, or a request in words."""
+        if code in i18n.languages():
+            self.ss.lang, self.ss.lang_explicit = code, True
+            self._set_reply_language(code)
+
+    def _set_reply_language(self, code):
+        changed = code != self.lang
+        self.ss.reply_lang = code
+        if changed and self.ss.conversation_id:  # staff and tickets see the language the chat is really in
+            db.set_conversation_language(self.ss.conversation_id, code)
+
     def _t(self):
         """The customer screen's texts in this chat's language (approved only, English for the rest)."""
-        return i18n.texts(self.ss.lang)
+        return i18n.texts(self.lang)
 
     def screened_reply(self):
         """The fixed reply when route() returned None: the generic refusal, or (privacy screen) why Eva cannot share
@@ -538,7 +594,7 @@ class ChatBot:
 
     def _degraded_text(self):
         """Static degraded-mode reply: fixed text plus the staff-managed hours and contact line (hidden if unconfirmed)."""
-        hours = business_hours_line(self.ss.lang)
+        hours = business_hours_line(self.lang)
         return self._t()["degraded"] + (f"\n\n{hours}" if hours else "")
 
     # --- usage audit ------------------------------------------------------------------------
@@ -566,7 +622,7 @@ class ChatBot:
 
     def _params(self, messages, max_tokens, model):
         params = {
-            "model": model, "max_tokens": max_tokens, "system": identity(self.ss.lang), "tools": tools.active(),
+            "model": model, "max_tokens": max_tokens, "system": identity(self.lang, getattr(self.ss, "product", None)), "tools": tools.active(),
             "messages": messages, "betas": [BINDING_BETA],
             "thinking": {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
             "cache_control": {"type": "ephemeral"},  # caches the conversation so far; the seed has its own breakpoint
@@ -641,11 +697,12 @@ class ChatBot:
         self.reason = self.reason or f"No routing for this call; {model} was requested directly."
         text = self._prepare(user_input)
         self._title = text
+        self._offer_switch(text)
         self.ss.retry_pending = None  # typing a new message instead of retrying drops the offer
         start = len(self.ss.messages)
-        offered = any(LANGUAGE_NOTE_TOGGLE.get(self.ss.lang, "\0") in json.dumps(m["content"])
+        offered = any(LANGUAGE_NOTE_TOGGLE.get(self.lang, "\0") in json.dumps(m["content"])
                       for m in self.ss.messages[2:] if m["role"] == "user")
-        sent = text + language_note(text, self.ss.lang, offered)  # F6; the title and display keep `text`
+        sent = text + language_note(text, self.lang, offered)  # F6; the title and display keep `text`
         self.ss.messages.append({"role": "user", "content": _user_content(sent, image)})
         self._save(text, [self.ss.messages[start]])
         yield from self._answer(start, candidates)
@@ -820,7 +877,7 @@ class ChatBot:
         sources = [i for i in dict.fromkeys(source_ids(reply)) if i in frozen]
         if not sources and getattr(self.ss, "seed_renderer_version", 1) >= 2:
             flags = flags + [NO_SOURCE]
-        if wrong_language(reply, self.ss.lang):  # F6: flagged for staff review; stored and shown as sent
+        if wrong_language(reply, self.lang):  # F6: flagged for staff review; stored and shown as sent
             flags = flags + [WRONG_LANGUAGE]
         # V2: whether this turn was a fallback, stored next to the reply for the KPI dashboard (content unchanged).
         self._save(self._title, self.ss.messages[self._stored:], model=self.last_model, grounding_flags=flags,
@@ -863,7 +920,7 @@ class ChatBot:
         cid = self._conversation_id(words[-1] if words else self._t()["talk_to_person"])
         from guardrails import redact_pii
         payload = {
-            "trigger": trigger, "category": category or "general", "language": self.ss.lang,
+            "trigger": trigger, "category": category or "general", "language": self.lang,
             "session_conversation_ids": list(self.ss.session_conversation_ids),  # no login: the session is the id
             "customer_words": [redact_pii(w) for w in words],  # redact before JSON encoding to prevent corruption
             "bot_said": [_text_of(m["content"]) for m in history if m["role"] == "assistant" and _text_of(m["content"])],
@@ -871,20 +928,21 @@ class ChatBot:
             "tool_errors": [redact_pii(b["content"]) for role, b in blocks if b.get("type") == "tool_result" and b.get("is_error")],
         }
         fields = {"reason": redact_pii(trigger), "summary": redact_pii((words[-1] if words else trigger)[:300]), "urgency": urgency,
-                  "request_type": _REQUEST_TYPE.get(category, "other"), "language": self.ss.lang,
+                  "request_type": _REQUEST_TYPE.get(category, "other"), "language": self.lang,
                   "payload": json.dumps(payload, ensure_ascii=False)}
         ticket = escalation.create_handoff(cid, "escalation", fields,
                                            self._session_contact() | {k: v for k, v in (contact or {}).items() if v},
                                            product=getattr(self.ss, "product", None),
-                                           transcript=self._transcript(extra_words))
+                                           transcript=self._transcript(extra_words), pii=self.ss.pii)
         db.set_handoff_reason(cid, trigger)
         self.ss.handoff_ticket, self.ss.handoff_urgency = ticket, urgency
         return ticket
 
     def _transcript(self, extra_words=()):
         """The whole discussion for staff, oldest first: [(who, text)] of customer and reply text only. No seed turn,
-        thinking, tool traffic or [sources] marker; customer text is stored redacted and replies are not unmasked, so
-        no real phone or plate beyond the form fields leaves. extra_words: stored text not in ss.messages (O3)."""
+        thinking, tool traffic or [sources] marker. Tokens are resolved to the real values from this chat (decided
+        2026-12-18: the agent gets the full conversation, as the Desk ticket already carries the contact details).
+        extra_words: stored text not in ss.messages (O3)."""
         from guardrails import redact_pii
         rows = []
         for m in self.ss.messages[2:]:
@@ -897,9 +955,9 @@ class ChatBot:
                 who, text = "Eva", strip_markers(filter_competitors(_text_of(content)))
             else:
                 continue
-            if text := redact_pii(text).strip():
+            if text := unmask(redact_pii(text), self.ss.pii).strip():
                 rows.append((who, text))
-        return rows + [("Customer", redact_pii(w)) for w in extra_words if w]
+        return rows + [("Customer", unmask(redact_pii(w), self.ss.pii)) for w in extra_words if w]
 
     def _session_contact(self):
         """The latest real phone, plate and name the customer typed in this session (identity from session state)."""
@@ -950,6 +1008,9 @@ class ChatBot:
             for block in repeated:  # S4: a call the guard stopped is still audited, never run
                 db.record_tool_call(self._conversation_id(self._title), str(block.name)[:100],
                                     _args_hash(block.input), status="loop_guard", model=model)
+            if final.stop_reason == "max_tokens" and any(b.type == "text" for b in final.content) \
+                    and not any(b.type == "tool_use" for b in final.content):
+                final = yield from self._continue_cut_reply(model, messages, final, deadline)
             if final.stop_reason == "tool_use" and not looped:
                 self.ss.messages.append({"role": "assistant", "content": final.content})
                 self.ss.messages.append({"role": "user", "content": self._run_tools(final.content)})
@@ -974,6 +1035,36 @@ class ChatBot:
             self.ss.messages.append({"role": "assistant", "content": content})
             self._partial = ""
             return
+
+    def _continue_cut_reply(self, model, messages, cut, deadline):
+        """Evaluation 2026-12-18 #5: the reply stopped at the output limit. Ask once for the rest (the extra user turn is
+        sent, never stored), stream it on, and return the whole reply as one message. If the rest is cut too, or its call
+        fails, the reply ends at its last complete sentence: the first part is good and is never thrown away."""
+        kept = [b for b in cut.content if b.type != "text"]  # the thinking blocks stay, bound to the same history
+        text = "".join(b.text for b in cut.content if b.type == "text")
+        asked = messages + [{"role": "assistant", "content": cut.content}, {"role": "user", "content": CONTINUE_PROMPT}]
+        started, ttft, stream, more, done = time.monotonic(), None, None, "", None
+        try:
+            with self._slot(deadline):
+                with self._stream(asked, model, deadline) as stream:
+                    for chunk in stream.text_stream:
+                        ttft = _ms(started) if ttft is None else ttft
+                        self._partial += chunk
+                        more += chunk
+                        yield chunk
+                    done = stream.get_final_message()
+        except BaseException as exc:  # O1: a failed attempt gets its row; a cancelled turn still stops
+            self._log_failure(model, exc, ttft, started, stream)
+            if not isinstance(exc, Exception):
+                raise
+        if done is not None:
+            self._log_usage(model, "reply", self._usage_of(done, asked), status="ok", ttft_ms=ttft, total_ms=_ms(started),
+                            provider_request_id=_request_id(stream), response_model=getattr(done, "model", None),
+                            stop_reason=done.stop_reason, tool_calls_count=0, **self._thinking_usage(done))
+        whole = text + more
+        if done is None or done.stop_reason == "max_tokens":
+            whole = _complete_sentences(whole)
+        return SimpleNamespace(content=kept + [_TextBlock(whole)], stop_reason="end_turn")
 
     def _repeated_calls(self, content):
         """O3 loop guard: tool_use blocks whose (tool, arguments hash) already ran LOOP_GUARD_REPEATS times this turn.
@@ -1008,7 +1099,7 @@ class ChatBot:
             timeout = max(5.0, deadline - self.clock())
             return self.client.beta.messages.stream(**self._params(messages, routing.max_tokens(model), model),
                                                     timeout=timeout)
-        return providers.stream(provider, model, identity(self.ss.lang), messages, routing.max_tokens(model))
+        return providers.stream(provider, model, identity(self.lang, getattr(self.ss, "product", None)), messages, routing.max_tokens(model))
 
     @staticmethod
     def _usage_of(final, messages):
@@ -1060,6 +1151,18 @@ class ChatBot:
         audit(status=status)
         return output
 
+    def _offer_switch(self, text):
+        """Evaluation 2026-12-18: once a product is picked, nothing else watched the customer's words, so a question about
+        another product was answered from this chat's knowledge. In code (the keyword match that already guesses before
+        the pick; no model call): when the message names exactly one product and it is not this chat's, offer the
+        "Continue with <product>" button. Two products named (a comparison) or none: the model decides. Never moves the chat."""
+        current = getattr(self.ss, "product", None)
+        if not products.enabled() or current not in products.ids():
+            return
+        found = products.match(text)
+        if len(found) == 1 and found[0] != current:
+            self.ss.switch_offer = found[0]
+
     def _suggest_switch(self, product):
         """The model saw a question about another product: remember it so app.py offers "Continue with <product>". The
         model cannot move the chat itself, and the id must be one staff listed."""
@@ -1089,6 +1192,9 @@ class ChatBot:
             return ("unknown_tool" if func_name not in tools.SCHEMAS else "invalid"), {"error": error}
         if func_name == "suggest_product_switch":
             return self._suggest_switch(func_params["product"].strip())
+        if func_name == "update_request":
+            return self._update_request(cid, func_params)
+        func_params = self._reuse_contact(cid, func_name, func_params)
         error = tools.validate_request(func_params)
         if error:
             return "invalid", {"error": error}
@@ -1109,14 +1215,16 @@ class ChatBot:
         summary_text = " ".join(_norm(func_params["summary"]).split())
         key = hashlib.sha256(f"{func_name}:{summary_text}".encode()).hexdigest()
         if existing := db.ticket_by_key(cid, key):
-            return "duplicate", {"request_number": db.request_number(existing), "message": TICKET_MESSAGE}
+            return "duplicate", {"request_number": db.request_number(existing), "message": self._ticket_message(func_params.get("request_type"))}
+        if open_ticket := self._open_ticket(cid, contact.get("plate")):  # one fault, one ticket
+            return "use_update", {"error": USE_UPDATE.format(number=db.request_number(open_ticket["id"]))}
         if len(db.list_tickets(cid)) >= config.MAX_TICKETS_PER_CONVERSATION:
             return self._capped(cid)
         if func_name == "create_support_request" and not (self._confirmed() or self._yes_to_readback(func_params)):
             self.ss.confirm_pending_turn = self._turn_start
             return "needs_confirmation", {"status": "needs_confirmation", "message": CONFIRM_FIRST}
         kind = "request" if func_name == "create_support_request" else "escalation"
-        params = func_params | {"language": self.ss.lang}  # from the session, not the model
+        params = func_params | {"language": self.lang}  # from the session, not the model
         params |= {f: tools.AI_MARK + params[f] for f in ("summary", "reason") if f in params}
         # shortcut: a code-triggered ticket earlier in the chat does not stop this one, so staff may see two
         # tickets on one conversation (the cap above bounds it).
@@ -1124,7 +1232,7 @@ class ChatBot:
             ticket = escalation.create_handoff(cid, kind, params, contact, idempotency_key=key,
                                                max_tickets=config.MAX_TICKETS_PER_CONVERSATION,
                                                product=getattr(self.ss, "product", None),
-                                               transcript=self._transcript())
+                                               transcript=self._transcript(), pii=self.ss.pii)
         except ValueError as exc:
             if str(exc) != db.TICKETS_FULL:
                 raise
@@ -1132,7 +1240,69 @@ class ChatBot:
         db.set_handoff_reason(cid, f"model_{kind}")
         self.ss.handoff_ticket, self.ss.handoff_urgency = ticket, params.get("urgency")
         self.ss.confirm_pending_turn = None
-        return "ok", {"request_number": db.request_number(ticket), "message": TICKET_MESSAGE}
+        return "ok", {"request_number": db.request_number(ticket), "message": self._ticket_message(func_params.get("request_type"))}
+
+    def _ticket_message(self, request_type=None):
+        """The tool result text for a filed request: a callback promise, plus the staff-set hours when there are any. A
+        privacy request gets the privacy rules instead (evaluation #11)."""
+        if request_type == "privacy_request":
+            return PRIVACY_MESSAGE
+        hours = business_hours_line(self.lang)
+        return TICKET_MESSAGE + (TICKET_HOURS.format(hours=hours) if hours else "")
+
+    def _reuse_contact(self, cid, func_name, params):
+        """Evaluation #8: a phone or name this chat already holds (an earlier ticket) is not asked for again. It enters as
+        a token of this session's own map, so the identity checks that follow run as for any other value."""
+        known = next((t for t in db.list_tickets(cid) if t.get("contact_phone")), None)
+        if known is None or func_name not in ("create_support_request", "escalate_to_human"):
+            return params
+        out = dict(params)
+        for field, kind in (("contact_phone", "PHONE"), ("contact_name", "NAME")):
+            if field in out and not out[field].strip() and known.get(field):
+                out[field] = next((t for t, v in self.ss.pii.items() if v == known[field]), None) or self._new_token(kind, known[field])
+        return out
+
+    def _new_token(self, kind, value):
+        n = 1 + sum(t.startswith(f"[{kind}_") for t in self.ss.pii)
+        while f"[{kind}_{n}]" in self.ss.pii:
+            n += 1
+        self.ss.pii[f"[{kind}_{n}]"] = value
+        return f"[{kind}_{n}]"
+
+    @staticmethod
+    def _same_plate(a, b):
+        return re.sub(r"[\W_]", "", a or "").upper() == re.sub(r"[\W_]", "", b or "").upper() != ""
+
+    def _open_ticket(self, cid, plate):
+        """The ticket in this chat that a request for `plate` belongs to, else None (a different plate = a new request).
+        Only tickets that already hold a phone count: a code-made ticket without one must not swallow the number the
+        customer gives now. shortcut: same chat only; matching a returning customer across chats is a separate decision."""
+        tickets = [t for t in db.list_tickets(cid) if t.get("contact_phone")]
+        if not plate:
+            return tickets[0] if tickets else None
+        return next((t for t in tickets if self._same_plate(t.get("plate"), plate)),
+                    next((t for t in tickets if not t.get("plate")), None))
+
+    def _update_request(self, cid, params):
+        """update_request: a dated note on this chat's open request (identity from the session, never a model-given id)."""
+        tickets = db.list_tickets(cid)
+        if not tickets:
+            return "invalid", {"error": NO_OPEN_REQUEST}
+        plate = params["plate"].strip()
+        if plate:
+            if UNRESOLVED.search(unmask(plate, self.ss.pii)):
+                return "invalid", {"error": FORGOTTEN_DETAIL}
+            if plate not in self.ss.pii and not re.search(rf"\b{re.escape(plate)}\b", self._customer_text()):
+                return "invalid", {"error": NOT_FROM_CUSTOMER.format(field="plate")}
+        real = unmask(plate, self.ss.pii)
+        target = self._open_ticket(cid, real) or (tickets[0] if not real else None)
+        if target is None:
+            return "invalid", {"error": DIFFERENT_VEHICLE}
+        urgency = None if params["urgency"] == "unchanged" else params["urgency"]
+        escalation.update_handoff(cid, target["id"], params["note"], plate=real or None, urgency=urgency,
+                                  pii=self.ss.pii, product=getattr(self.ss, "product", None))
+        return "ok", {"request_number": db.request_number(target["id"]),
+                      "message": "Added to the open request. Tell the customer a colleague will see it when they call back."}
 
     def _capped(self, cid):
         numbers = ", ".join(f"REQ-{t['ref']}" for t in sorted(db.list_tickets(cid), key=lambda t: t["id"]))

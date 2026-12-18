@@ -70,7 +70,7 @@ def test_a_second_yes_after_the_ticket_is_filed_files_nothing_more():
     _say(bot, "ναι")
     _say(bot, "ναι ευχαριστώ")  # the model wrongly calls the tool again, with a reworded summary
     assert len(db.list_tickets()) == 1
-    assert _statuses() == ["ok", "needs_confirmation"]
+    assert _statuses() == ["ok", "use_update"]  # refused earlier now: this chat already has the request
 
 
 def test_a_no_after_the_readback_files_nothing_and_a_later_yes_needs_a_new_readback():

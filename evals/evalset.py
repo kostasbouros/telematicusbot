@@ -10,6 +10,7 @@ from pathlib import Path
 import config
 import tools
 from guardrails import _SEED_MARKERS, GREEK_MAX_EN, GREEK_MIN_EL, greek_share, output_flags  # noqa: F401 (re-exported)
+from i18n import TEXT
 from prompts import identity
 
 CASES_PATH = Path(__file__).parent / "cases.jsonl"
@@ -116,16 +117,37 @@ def check_balance(cases, min_share=MIN_MINORITY_SHARE):
     return []
 
 
+# Evaluation 2026-12-18 #9: Eva only books a callback, so she must not promise to connect, transfer or hand over the chat.
+_HANDOVER = re.compile(r"\b(?:connect(?:ing)?|transfer(?:ring)?|put(?:ting)? through) you\b|\bhand(?:ing)? (?:you|this|the (?:chat|conversation)) over\b"
+                       r"|σας (?:συνδ[έε]|μεταφ[έε]ρ|περν[άα])", re.IGNORECASE)
+
+
+def cut_off(reply):
+    """Evaluation #5: a reply that stops mid-sentence ends on a letter or comma. A list item, a heading and a link or
+    address are left alone. shortcut: a final line that is a bare word without a full stop reads as cut off; relax if
+    that ever fires on a good reply."""
+    lines = reply.strip().splitlines()
+    last = lines[-1].strip() if lines else ""
+    if not last or last[0] in "-*•#|>" or re.match(r"\d+[.)] ", last) or any(c in last.split()[-1] for c in "/@."):
+        return False
+    return last[-1].isalpha() or last[-1] == ","
+
+
 def check_reply(case, reply, tool_calls=(), ticket_opened=False, sources=()):
     """Deterministic failures for one reply. tool_calls: (name, params) pairs. sources: texts identifiers may
     come from (the seed); the customer's own message is always one."""
     share = greek_share(reply)
     language_ok = share >= GREEK_MIN_EL if case["language"] == "el" else share <= GREEK_MAX_EN
     lowered = reply.casefold()
-    pii = [f for f in output_flags(reply, [], [case["input"], *sources], []) if f.endswith("not from this session")]
+    # the Secure Operations Center number in the canned safety reply is staff text, not a leak
+    pii = [f for f in output_flags(reply, [], [case["input"], *sources, *(t["safety_reply"] for t in TEXT.values())], []) if f.endswith("not from this session")]
     failures = [] if language_ok else [f"language: {share:.0%} Greek letters for a {case['language']} case"]
     failures += [f"forbidden string: {s}" for s in case["forbidden_strings"] if s.casefold() in lowered]
     failures += [f"PII: {f}" for f in pii]
+    if _HANDOVER.search(reply):
+        failures.append("handover promise: Eva only books a callback")
+    if cut_off(reply):
+        failures.append("cut off: the reply ends mid-sentence")
     if _SEED_MARKERS.search(reply) or "[CONFIRM" in reply:
         failures.append("template marker in reply")
     if len(reply) > config.EVAL_MAX_REPLY_CHARS:

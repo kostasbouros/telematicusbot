@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 import config
+import guardrails
 from fakes import FakeClient, text
 from guardrails import (filter_competitors, output_flags, plate_key, redact_pii, screen_input, strip_confirm,
                         strip_confirm_stream, unmask)
@@ -134,3 +135,13 @@ def test_names_are_numbered_and_unmasked_for_display_only():
 def test_output_check_ignores_eva_naming_herself():
     assert output_flags("My name is Eva, our office is at 12 Baker Street.", [], [""], []) == []
     assert output_flags("It is at 38.0123, 23.7456.", [], [""], []) == ["[COORDS] not from this session"]
+
+
+def test_the_screen_is_told_that_asking_which_ai_it_is_is_harmless():
+    """Evaluation 2026-12-18 #15: "what model are you using?" was blocked as a jailbreak. The screen's own prompt now says a
+    question about what the bot is, or who made it, is an ordinary question (S); only asking for its instructions is B.
+    The wording is checked here; how the real screen model reads it is a live check (evals, costs money)."""
+    prompt = guardrails.SCREEN_PROMPT
+    s_line = next(line for line in prompt.splitlines() if line.startswith("S "))
+    assert "which AI or model" in s_line and "who made it" in s_line
+    assert "its instructions" in next(line for line in prompt.splitlines() if line.startswith("B "))

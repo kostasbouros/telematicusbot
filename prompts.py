@@ -7,6 +7,7 @@ import re
 from html import escape
 from pathlib import Path
 
+import products
 import routing
 import store as db
 from guardrails import strip_confirm
@@ -53,10 +54,19 @@ DEFAULT_CONTENT = [
 ]
 
 
-def identity(lang="el"):
-    """The chat's one language: Greek, English, or a language staff added (ui_languages.name_en, letters only)."""
+_PRODUCT_LINE = (" This chat covers the product {current}; the other products are {others}. If the customer clearly asks "
+                 "about one of the others, call suggest_product_switch and do not answer that question from this chat.")
+
+
+def identity(lang="el", product=None):
+    """The language of the reply: Greek, English, or a language staff added (ui_languages.name_en, letters only). With
+    product scoping on and a real product picked, one more sentence names it and the others (ids only, no database
+    read): the model can only tell a question about another product apart if it knows the chat's product."""
     name = _BUILT_IN.get(lang) or next((r["name_en"] for r in db.ui_languages() if r["code"] == lang), "Greek")
-    return _IDENTITY + _REPLY_IN.format(name)
+    line = ""
+    if products.enabled() and product in products.ids():
+        line = _PRODUCT_LINE.format(current=product, others=", ".join(p for p in products.ids() if p != product) or "none")
+    return _IDENTITY + _REPLY_IN.format(name) + line
 
 
 def _default_body(filename):

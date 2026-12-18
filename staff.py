@@ -1,5 +1,7 @@
 """Sign-in gate shared by the staff pages (admin, usage & audit, feedback, weekly review, lessons)."""
 import base64
+import calendar
+import datetime
 import hashlib
 import hmac
 import json
@@ -19,7 +21,7 @@ import store as db
 import i18n
 import products
 import store
-from guardrails import safe_markdown, strip_language_note
+from guardrails import safe_markdown, strip_language_note, unmask
 
 
 # Staff pages only (never customer or model text): readable disabled buttons and a visible keyboard focus.
@@ -427,6 +429,27 @@ def sees_contact():
 def contact(value, redacted=False):
     """A customer's real detail for display: the value for editors, HIDDEN for anyone else, empty stays empty."""
     return HIDDEN if redacted or (value and not sees_contact()) else value or ""
+
+
+def ticket_text(ticket, field):
+    """A ticket's redacted text (summary, reason) with its tokens swapped for the customer's real values, for editors
+    only. Everyone else (and any ticket without a map) sees the stored text as is. The map is json: bad data = no swap."""
+    text = ticket.get(field) or ""
+    if not sees_contact() or not ticket.get("token_map"):
+        return text
+    try:
+        return unmask(text, json.loads(ticket["token_map"]))
+    except ValueError:
+        return text
+
+
+def privacy_due(received):
+    """The date one month after a privacy request was received ('YYYY-MM-DD HH:MM:SS' in, 'YYYY-MM-DD' out), the day
+    clamped to the month's length (31 Jan -> 28/29 Feb): the GDPR reply deadline staff track (evaluation #11)."""
+    day = datetime.date.fromisoformat(str(received)[:10])
+    year, month = divmod(day.year * 12 + day.month, 12)
+    month += 1
+    return day.replace(year=year, month=month, day=min(day.day, calendar.monthrange(year, month)[1])).isoformat()
 
 
 def browser(user_agent):

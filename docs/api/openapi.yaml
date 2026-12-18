@@ -1257,6 +1257,75 @@ paths:
           "$ref": "#/components/responses/P500"
         "413":
           "$ref": "#/components/responses/P413"
+  "/v1/conversations/{id}/tickets/{ticket_id}/updates":
+    post:
+      operationId: "post_conversations_id_tickets_ticket_id_updates"
+      tags:
+        - "conversations"
+      summary: "update_ticket"
+      description: "Adds a dated note to one of this chat's tickets: a plate fills an empty one only, urgency only goes up, token_map is merged. Idempotency-Key replays the same result. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "update_ticket"
+      x-min-role: "none (chat scope)"
+      security:
+        - bearerAuth:
+            - "chat"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - name: "ticket_id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - "$ref": "#/components/parameters/Proofs"
+        - "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                note:
+                  type: "string"
+                plate:
+                  type: "string"
+                urgency:
+                  type: "string"
+                token_map:
+                  type: "string"
+              required:
+                - "note"
+      responses:
+        "200":
+          description: "Result: {id}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{id}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "404":
+          "$ref": "#/components/responses/P404"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
+        "500":
+          "$ref": "#/components/responses/P500"
+        "413":
+          "$ref": "#/components/responses/P413"
   "/v1/tickets":
     get:
       operationId: "get_tickets"

@@ -27,17 +27,26 @@ _LABELS = (("kind", "Kind"), ("urgency", "Urgency"), ("request_type", "Request t
            ("plate", "Plate"))
 
 
-def enabled():
-    return bool(config.HANDOFF_NOTIFY_EMAILS and config.SMTP_HOST and config.SMTP_FROM)
+def recipients(details=None):
+    """A privacy request goes to the privacy contact when one is set, else to the staff addresses (never lost)."""
+    if (details or {}).get("request_type") == "privacy_request" and config.PRIVACY_NOTIFY_EMAILS:
+        return config.PRIVACY_NOTIFY_EMAILS
+    return config.HANDOFF_NOTIFY_EMAILS
+
+
+def enabled(details=None):
+    return bool(recipients(details) and config.SMTP_HOST and config.SMTP_FROM)
 
 
 def compose(request_number, conversation_id, details):
     """The email for one ticket. details: kind, urgency, reason, summary, contact fields, product, ..."""
     msg = EmailMessage()
     urgent = " [URGENT]" if details.get("urgency") in ("high", "urgent") else ""
-    msg["Subject"] = f"Eva: customer asks for a person{urgent} ({request_number or 'new request'})"
+    what = ("privacy request" if details.get("request_type") == "privacy_request"
+            else "update to a request" if details.get("update") else "customer asks for a person")
+    msg["Subject"] = f"Eva: {what}{urgent} ({request_number or 'new request'})"
     msg["From"] = config.SMTP_FROM
-    msg["To"] = ", ".join(config.HANDOFF_NOTIFY_EMAILS)
+    msg["To"] = ", ".join(recipients(details))
     lines = [f"Request: {request_number or '-'}", f"Conversation: #{conversation_id}"]
     lines += [f"{label}: {details[key]}" for key, label in _LABELS if details.get(key)]
     lines += ["", "Open the staff Inbox to see the conversation. This email holds personal data: do not forward it."]
@@ -75,7 +84,7 @@ def _spawn(target, *args):
 
 def notify(ticket_id, request_number, conversation_id, details):
     """Email staff about a new ticket, once per ticket. Returns True when a send was started."""
-    if not ticket_id or not enabled():
+    if not ticket_id or not enabled(details):
         return False
     with _SENT_LOCK:
         if ticket_id in _SENT:

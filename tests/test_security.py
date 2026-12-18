@@ -95,7 +95,7 @@ def test_idle_session_is_signed_out(sign_in, monkeypatch):
 def test_unsafe_allow_html_only_where_allowed():
     """Static check: raw HTML only for app.py's own CSS and i18n strings and staff.py's constant staff CSS, never
     customer or model text."""
-    allowed = {"app.py": 6, "staff.py": 1}
+    allowed = {"app.py": 7, "staff.py": 1}  # 7: the privacy notice banner (i18n text, escaped)
     found = {}
     for path in ROOT.rglob("*.py"):
         if {".venv", "tests"} & set(path.relative_to(ROOT).parts):
@@ -359,9 +359,10 @@ def test_replayed_call_creates_one_ticket(auto_confirm):
 def test_ticket_cap_refuses_with_a_human_route(auto_confirm, monkeypatch):
     monkeypatch.setattr(config, "MAX_TICKETS_PER_CONVERSATION", 2)
     ss, bot = _bot()
+    ss.pii.update({"[PLATE_2]": "ZZZ-9999", "[PLATE_3]": "AAA-1111"})  # one ticket per vehicle: a new plate is a new request
     for n in (1, 2):
-        assert bot.handle_tool_use("create_support_request", REQUEST | {"summary": f"issue {n}"})["request_number"]
-    refused = bot.handle_tool_use("create_support_request", REQUEST | {"summary": "issue 3"})
+        assert bot.handle_tool_use("create_support_request", REQUEST | {"summary": f"issue {n}", "plate": f"[PLATE_{n}]"})["request_number"]
+    refused = bot.handle_tool_use("create_support_request", REQUEST | {"summary": "issue 3", "plate": "[PLATE_3]"})
     assert "Talk to a person" in refused["error"] and "REQ-1, REQ-2" in refused["error"]
     assert len(db.list_tickets()) == 2 and _statuses()[-1] == "capped"
 
@@ -370,11 +371,12 @@ def test_ticket_cap_lost_race_gives_the_same_refusal(auto_confirm, monkeypatch):
     """O1: a parallel turn filled the chat between the pre-check and the insert; create_ticket's locked re-check wins."""
     monkeypatch.setattr(config, "MAX_TICKETS_PER_CONVERSATION", 1)
     ss, bot = _bot()
+    ss.pii["[PLATE_2]"] = "ZZZ-9999"  # one ticket per vehicle: only a new plate reaches the cap
     bot.handle_tool_use("create_support_request", REQUEST | {"summary": "issue 1"})
     real_list, stale = db.list_tickets, [True]
     # the pre-check reads the chat as it was before the other turn's ticket; later reads are real
     monkeypatch.setattr(db, "list_tickets", lambda *a, **k: [] if stale and stale.pop() else real_list(*a, **k))
-    refused = bot.handle_tool_use("create_support_request", REQUEST | {"summary": "issue 2"})
+    refused = bot.handle_tool_use("create_support_request", REQUEST | {"summary": "issue 2", "plate": "[PLATE_2]"})
     assert "REQ-1" in refused["error"] and len(real_list()) == 1 and _statuses()[-1] == "capped"
 
 
@@ -406,7 +408,7 @@ def test_each_tool_call_writes_one_audit_row_with_a_hash_not_the_arguments(auto_
     rows = db.list_tool_calls(ss.conversation_id)
     assert [(r["tool"], r["status"], r["model"]) for r in rows] == [
         ("create_support_request", "ok", "claude-haiku-5-5"), ("lookup_customer", "unknown_tool", "claude-haiku-5-5"),
-        ("escalate_to_human", "ok", "claude-haiku-5-5")]
+        ("escalate_to_human", "use_update", "claude-haiku-5-5")]  # the chat already has its request
     assert all(len(r["args_hash"]) == 64 for r in rows) and "Nikos" not in json.dumps(rows)
 
 

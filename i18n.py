@@ -26,6 +26,11 @@ TEXT = {
                        "δημιουργούνται αυτόματα και μπορεί να περιέχουν λάθη. Μπορείτε να ζητήσετε συνάδελφο "
                        "οποιαδήποτε στιγμή."),
         "disclosure_label": "Ενημέρωση: συνομιλία με τεχνητή νοημοσύνη",
+        # [COUNSEL] placeholder wording (docs/OPEN_ITEMS.md): shown before any phone number is asked for.
+        "privacy_notice": ("Το τηλέφωνο, το όνομα και η πινακίδα σας χρησιμοποιούνται μόνο για να σας καλέσει συνάδελφος "
+                           "σχετικά με το αίτημά σας. Μπορείτε να ζητήσετε πρόσβαση στα δεδομένα σας ή διαγραφή τους "
+                           "οποιαδήποτε στιγμή· πρώτα επαληθεύουμε την ταυτότητά σας."),
+        "privacy_label": "Ενημέρωση: πώς χρησιμοποιούνται τα στοιχεία επικοινωνίας",
         # Support form + feedback form. [CONFIRM] Greek wording, docs/OPEN_ITEMS.md
         "form_title": "Αίτημα επικοινωνίας με συνάδελφο",
         "form_name": "Ονοματεπώνυμο (προαιρετικό)",
@@ -122,7 +127,8 @@ TEXT = {
         # C1 canned replies (no model call). [CONFIRM] numbers 112, 100 and the crisis line; [COUNSEL] wording.
         # Markers stay in this comment, never in the text: the text is stored and replayed to the model.
         "safety_reply": ("Αν κινδυνεύετε ή υπάρχει τραυματίας, καλέστε αμέσως το 112. Για κλοπή ή απειλή, "
-                         "επικοινωνήστε πρώτα με την Αστυνομία στο 100. Έχουμε διαβιβάσει το μήνυμά σας ως επείγον "
+                         "επικοινωνήστε πρώτα με την Αστυνομία στο 100. Το Κέντρο Ασφαλείας (Secure Operations Center) "
+                         "είναι διαθέσιμο 24/7 στο +30 210 2896380. Έχουμε διαβιβάσει το μήνυμά σας ως επείγον "
                          "σε συνάδελφο. Δεν μπορούμε να υποσχεθούμε εντοπισμό ή ανάκτηση του οχήματος. Μη γράφετε "
                          "την τοποθεσία σας σε αυτή τη συνομιλία."),
         "self_harm_reply": ("Λυπάμαι πολύ που νιώθετε έτσι. Αν κινδυνεύετε άμεσα, καλέστε το 112. Μπορείτε επίσης "
@@ -140,6 +146,11 @@ TEXT = {
         "disclosure": ("You are chatting with Eva, an artificial intelligence system, not a person. Replies are "
                        "generated automatically and may contain mistakes. You can ask for a colleague at any time."),
         "disclosure_label": "Notice: you are chatting with an AI",
+        # [COUNSEL] placeholder wording (docs/OPEN_ITEMS.md): shown before any phone number is asked for.
+        "privacy_notice": ("Your phone number, name and plate are used only so a colleague can call you back about your "
+                           "request. You can ask for access to your data, or for it to be deleted, at any time; we "
+                           "check who you are first."),
+        "privacy_label": "Notice: how your contact details are used",
         # Support form + feedback form. [CONFIRM] wording, docs/OPEN_ITEMS.md
         "form_title": "Request a call from a colleague",
         "form_name": "Full name (optional)",
@@ -229,7 +240,8 @@ TEXT = {
                         "account holder can see where it is, in the platform. If you think a crime is involved, "
                         "contact the police on 100."),
         "safety_reply": ("If you are in danger or someone is hurt, call 112 now. For a theft or a threat, contact the "
-                         "police first on 100. We have passed your message to a colleague as urgent. We cannot "
+                         "police first on 100. Our Secure Operations Center is open 24/7 on +30 210 2896380. We have passed "
+                         "your message to a colleague as urgent. We cannot "
                          "promise to locate or recover the vehicle. Please do not share your location in this chat."),
         "self_harm_reply": ("I'm very sorry you feel this way. If you are in immediate danger, call 112. You can also "
                             "talk anonymously to the suicide prevention line on 1018. A colleague has been told."),

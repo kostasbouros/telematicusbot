@@ -100,7 +100,7 @@ def test_no_date_or_dynamic_id_before_breakpoint_1():
 
 def test_tool_order_is_fixed():
     # Changing tools invalidates every cached prefix: reorder only on purpose, with a renderer bump.
-    assert [t["name"] for t in config.TOOLS] == ["create_support_request", "escalate_to_human"]
+    assert [t["name"] for t in config.TOOLS] == ["create_support_request", "escalate_to_human", "update_request"]
 
 
 def test_anthropic_request_places_cache_control_and_holds_settings_constant():

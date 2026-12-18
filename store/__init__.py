@@ -22,7 +22,7 @@ ROUTED = {name: getattr(settings, name) for name in ("settings_version", "settin
                                                       "set_setting")} | {
     name: getattr(conversations, name) for name in (
         "create_conversation", "get_conversation", "set_conversation_language", "set_handoff_reason", "end_conversation",
-        "delete_conversation", "load_messages", "append_messages", "create_ticket", "ticket_by_key",
+        "delete_conversation", "load_messages", "append_messages", "create_ticket", "update_ticket", "ticket_by_key",
         "request_number")} | {
     name: getattr(chatdata, name) for name in (
         "list_conversations", "resumable_conversation", "device_conversations", "remember_device", "forget_device",

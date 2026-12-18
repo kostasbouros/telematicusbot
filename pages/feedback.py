@@ -12,7 +12,7 @@ import lesson_policy
 import products
 from guardrails import ECHOED, safe_markdown
 import staff_grid
-from staff import (can, contact, friendly_error, notify, reply_details, require_staff, run_signed_in, sees_contact, show_notices,
+from staff import (can, contact, privacy_due, ticket_text, friendly_error, notify, reply_details, require_staff, run_signed_in, sees_contact, show_notices,
                    staff_email, staff_nav)
 
 st.title("Feedback review")
@@ -129,11 +129,13 @@ if can("lessons:read"):
 
 if can("inbox:read"):
     st.subheader("Support requests")
-    st.caption("Phone, plate and name are the customer's real details; every other field is redacted."
+    st.caption("Phone, plate, name and the tokens in summary and reason are the customer's real details; the handoff payload stays redacted."
                if sees_contact() else "Phone, plate and name are hidden: only editors see a customer's real details.")
     tickets = db.list_tickets(limit=TICKET_LIMIT)
     if tickets and (total := db.count_tickets()) > len(tickets):
         st.caption(f"Showing the latest {len(tickets)} of {total} support requests.")
+    privacy = [t for t in tickets if t["request_type"] == "privacy_request"]
+    tickets = [t for t in tickets if t["request_type"] != "privacy_request"]  # their own queue below
     if tickets:
         staff_grid.grid("feedback.1", [{"request": f"REQ-{t['ref']}", "created": t["created_at"], "kind": t["kind"], "type": t["request_type"],
               "urgency": t["urgency"], "plate": contact(t["plate"], redacted=not sees_contact()),
@@ -141,11 +143,21 @@ if can("inbox:read"):
               "name": contact(t["contact_name"], redacted=not sees_contact()),
               "email": contact(t["contact_email"], redacted=not sees_contact()),
               "call": contact(t["preferred_contact_time"], redacted=not sees_contact()),
-              "language": t["language"], "summary": t["summary"],
-              "reason": t["reason"], "conversation": t["conversation_id"],
+              "language": t["language"], "summary": ticket_text(t, "summary"),
+              "reason": ticket_text(t, "reason"), "conversation": t["conversation_id"],
               "handoff payload": contact(t["payload"], redacted=not sees_contact())} for t in tickets])
-    else:
+    elif not privacy:
         st.caption("No support requests yet.")
+    if privacy:
+        st.subheader("Privacy requests")
+        st.caption("Access and deletion requests: the privacy contact verifies identity, then answers within one month "
+                   "of the received time. Eva never confirms whether data exists.")
+        staff_grid.grid("feedback.privacy", [{"request": f"REQ-{t['ref']}", "type": t["request_type"], "received": t["created_at"],
+              "due": privacy_due(t["created_at"]), "language": t["language"],
+              "phone": contact(t["contact_phone"], redacted=not sees_contact()),
+              "name": contact(t["contact_name"], redacted=not sees_contact()),
+              "email": contact(t["contact_email"], redacted=not sees_contact()),
+              "summary": ticket_text(t, "summary"), "conversation": t["conversation_id"]} for t in privacy])
 
 st.subheader("Conversation ratings")
 for rating in db.list_ratings():

@@ -5,8 +5,14 @@
   2026-12-05; Authlib 2026-12-06; pillow 2026-12-07 (C08 image checks); Pre-translate = Google Cloud Translation v2 over
   stdlib urllib, replaced libretranslate 2026-12-08; psycopg[binary,pool] 2026-12-11; streamlit-aggrid 2026-12-17, staff table layouts). No new deps without asking. Tests mock every model client; conftest pins config.MODELS.
 - Prompt architecture (from Anthropic's customer support guide): system prompt = short IDENTITY only
-  (prompts.identity(lang): the chat's one language, picked by the customer's toggle: Greek, English, or a language
-  staff enabled on pages/translations.py, whose ui_languages.name_en goes into the prompt; el/en never read the DB).
+  (prompts.identity(lang): the language of the reply: Greek, English, or a language staff enabled on pages/translations.py,
+  whose ui_languages.name_en goes into the prompt; el/en never read the DB). Decided 2026-12-18 (evaluation #4): the
+  reply language is resolved per message in code (language.py, ChatBot.resolve_language; no model call), in this order:
+  1) an explicit choice sticks (toggle, host page ?lang=, or "answer in Greek please"); 2) else the message's language
+  when clear (Greek script and Greeklish = Greek, typo-ridden English = English, the sentence's main language wins over
+  embedded terms); 3) else the previous language (short replies, numbers, plates, ids, urls, gibberish). ss.lang is only
+  the explicit choice and the page's language; ChatBot.lang is the language of replies, canned texts, the screen refusal,
+  tickets and the conversation row. Only Greek and English are detected; other languages come from the toggle.
   All knowledge, examples and guardrails are staff-managed content in SQLite (content_categories / content_items /
   append-only content_revisions), edited in pages/admin.py. prompts.seed_messages(content, lessons) renders it as the
   FIRST USER TURN followed by an assistant "Understood". knowledge/*.md are only the first-run defaults
@@ -31,6 +37,10 @@
   the way out. Never store provider-specific shapes.
 - Every model API attempt (failed ones too) is one usage_log row (db.record_usage) with turn_id, attempt_no, status
   and its cost frozen at call time (routing.cost, config.PRICE_VERSION). Append-only. No text in it, not even str(exc).
+  A reply that stops at the output limit (stop_reason max_tokens, text only) is continued once (decided 2026-12-18,
+  ChatBot._continue_cut_reply): the continuation prompt is sent to the model only and never stored, the two parts are stored
+  as one reply, and the continuation is its own usage_log row. If it is cut too or its call fails, the reply ends at its last
+  complete sentence (_complete_sentences). The caps themselves (MAX_TOKENS_TIER1/2) stay a staff setting.
 - A customer's delete is a soft delete (conversations.deleted_at); only purge_older_than hard-deletes.
 - conversations.client_ip / user_agent (set in app.py from st.context) are for staff audit only: never send them
   to a model. Real customer details on staff pages (ticket phone/plate/name, visitor IP, full User-Agent) are shown
@@ -90,7 +100,7 @@
   portal-managed again (decided 2026-12-15, reverses D10): .env or Admin > Settings, the portal wins, plain text in the
   DB; app_settings.RUNTIME_SECRETS reach the chat token raw (other secrets never). Never read, print, log or commit
   secrets; history and UI show only app_settings.display.
-- Product scoping (decided 2026-12-14/15; docs/api/DESIGN.md 15): config.PRODUCTS (empty = off) lists the products; a chat freezes db.product_snapshot / product_lessons at start (renderer unchanged), conversations.product and continued_from are staff data, starter questions are items of categories with purpose 'starters' (never in a seed). A product is never switched silently: keyword guess (products.match) and the model's suggest_product_switch (tools.active(), only while PRODUCTS is set) both end in a customer button, and a switch is a NEW linked chat.
+- Product scoping (decided 2026-12-14/15; docs/api/DESIGN.md 15): config.PRODUCTS (empty = off) lists the products; a chat freezes db.product_snapshot / product_lessons at start (renderer unchanged), conversations.product and continued_from are staff data, starter questions are items of categories with purpose 'starters' (never in a seed). A product is never switched silently: keyword guess (products.match) and the model's suggest_product_switch (tools.active(), only while PRODUCTS is set) both end in a customer button, and a switch is a NEW linked chat. Decided 2026-12-18: after the pick, ChatBot._offer_switch also runs products.match on every message (code only, no model call): exactly one product named and it is not the chat's = the button; two named (a comparison) or none = the model decides; no product picked (UNSURE) = nothing. prompts.identity(lang, product) names the chat's product and the others to the model, and the tool's product has an enum of the configured ids (config.PRODUCT_SWITCH_TOOL itself is unchanged).
 - Staff sessions (2026-12-17, STAFF_AUTH=password only): a browser refresh must not sign staff out. staff._remember puts a
   random token in the eva_staff_session cookie (set by a zero-height script, SameSite=Strict, Secure on https) and stores
   only its SHA-256 + email in staff_sessions (migration 36, db.create/resume/end_staff_session, routes under
@@ -120,6 +130,39 @@
   in all), ignores the store/httpx loggers and its own thread's logs, and is dropped (never raised) if it fails. The
   chat app writes over HTTP (store.record_error, chat scope); the API through store.direct(). Rows go with
   purge_older_than (RETENTION_DAYS). The page is staff_errors.py (every staff role reads, editors acknowledge).
+- Callback wording (2026-12-18): Eva never says she is connecting, transferring or handing over the chat; a ticket is a callback
+  request. The tool result (ChatBot._ticket_message) tells the model to say a colleague will call back, promise no time, and adds the
+  staff-managed Business hours line (prompts.business_hours_line, per language, hidden while [CONFIRM]) when there is one. No new setting.
+  Live Business hours and handoff examples are staff content: edit them in Admin > Content (knowledge/example_handoff.md is only the
+  first-run default). Visitor IP behind a proxy needs TRUSTED_PROXY_HOPS (docs/api/RUNBOOK.md, incidents).
+- One fault, one ticket (2026-12-18, evaluation #6 #12 #14): tool update_request adds a dated note to this chat's open request
+  (db.update_ticket, POST /v1/conversations/{id}/tickets/{ticket_id}/updates, store.update_ticket; the ticket comes from the session,
+  never a model-given id; a plate fills an empty one only; urgency only goes up; token_map merged; one staff email per note,
+  escalation.update_handoff). In code (ChatBot._open_ticket): a create_support_request / escalate_to_human in a chat that already
+  has a ticket holding a phone is refused with 'use update_request' unless it names a different plate. Same chat only: matching a
+  returning customer across chats is a separate privacy decision. The Zoho Desk ticket is NOT updated (no comment call is
+  known). An insult alone no longer raises urgency (_SAFETY_URGENCY abuse = medium; escalate_to_human no longer lists anger).
+- Contact once, privacy notice (2026-12-18, evaluation #8 #11): a phone or name this chat already holds (an earlier ticket) is
+  reused when the model leaves it empty on a new create_support_request / escalate_to_human (ChatBot._reuse_contact: it enters as
+  a token of the session's own map, so the identity checks still run). The read-back stays code-enforced for create_support_request
+  only; escalate_to_human keeps NO confirmation step on purpose (docs/REPLY_FLOW_REVIEW.md, tests/test_security.py). The privacy
+  notice (i18n privacy_notice / privacy_label, [COUNSEL] placeholder wording) renders under the AI notice, so it is on screen
+  before the form or Eva asks for a phone number; translators edit it like any i18n line.
+- Privacy route (2026-12-18, evaluation #11): request_type privacy_request (access, correction, deletion). Mail goes to
+  PRIVACY_NOTIFY_EMAILS (Admin > Settings only, never committed; empty = HANDOFF_NOTIFY_EMAILS, so it is never lost), is not mirrored
+  to Zoho Desk, and shows in its own 'Privacy requests' table on the Feedback page with a due date one month after created_at
+  (staff.privacy_due). The tool result (PRIVACY_MESSAGE) tells Eva: identity is verified first, answer within one month, never say
+  whether data exists, never promise access or deletion. Eva does not detect privacy intent in code: the model picks the type.
+  The deletion itself is still staff work (Audit > erase); nothing is deleted automatically.
+- Theft reply (2026-12-18, evaluation 1b): the fixed C1 safety_reply (theft, danger, followed, accident; no model call) now carries the 24/7 Secure Operations Center number after 112 and the police 100, in English and Greek (i18n default text, editable on Translations). The urgent ticket stays (decided 2026-12-18). The live text is the newest approved ui_translations row, so a row approved earlier keeps the old wording until a translator edits it.
+- Polish (2026-12-18, evaluation #15): the Haiku screen prompt (guardrails.SCREEN_PROMPT) now files 'which AI or model are you /
+  who made you' under S (ordinary); only asking for instructions or rules is B. The default knowledge no longer says 'connect them
+  with a colleague' (a callback is offered). [sources] markers were already stripped from everything the customer sees
+  (guardrails.strip_markers, streaming included); 'Why this model' lines exist on staff pages only.
+- Evaluation regression (2026-12-18, docs/decisions/0002): evals/evalset.check_reply also fails a reply that promises to connect,
+  transfer or hand over the chat (_HANDOVER) or ends mid-sentence (cut_off); both run in mocked tests on every commit and in live
+  runs. Cases E1-E6 (typo English, the made-up X9000 Pro, English and Greek deletion requests, 'what model are you', Greeklish)
+  join evals/cases.jsonl; the live run (--yes, ~$0.70 uncached for 80 cases) is run only on approval.
 - Handoff email (handoff_mail.py, 2026-12-15): escalation.create_handoff emails HANDOFF_NOTIFY_EMAILS once per new
   ticket (full details, background thread, TLS unless localhost, log = exception class only). The address is set in
   Admin > Settings only: never commit it (the repository is public); never show it to the customer or a model.
@@ -130,7 +173,12 @@
   never committed, logged or shown; httpx loggers are held at WARNING because they print URLs. Needs HANDOFF_MCP_DEPARTMENT_ID
   and HANDOFF_MCP_CONTACT_ID (shared bot contact); HANDOFF_MCP_ORG_ID optional. Tests fake the transport. The Desk
   description is HTML (Details / Summary / Customer / Conversation, every value escaped) and carries the customer's whole
-  chat (customer and Eva text only, redacted as stored; newest part when over 30000 characters), decided 2026-12-16.
+  chat (customer and Eva text only), decided 2026-12-16. Changed 2026-12-18: the Desk record and the staff email show real
+  values in the conversation and in summary/reason (tokens resolved from ss.pii in escalation.create_handoff); over 30000
+  characters the newest messages stay in full and older ones become a one-line digest, only those that fit neither are
+  left out and counted; a failed send is retried 3 times (about 2/4/8 s with jitter; network, 429 and 5xx only).
+  The stored ticket text stays redacted; handoff_tickets.token_map (migration 38) holds the tokens its text uses mapped
+  to real values, shown to editors only (REDACTED_FIELDS, staff.ticket_text; viewers and the chat get null).
 - Support form (app.py, 2026-12-16): phone required; email optional (handoff_tickets.contact_email, migration 33, real
   detail like the phone: staff editors only, HIDDEN for viewers); the form no longer asks for a contact date/time
   (removed 2026-12-17; preferred_contact_time stays in the schema, empty from the form, still filled by the model tool).

@@ -136,8 +136,10 @@ punctuation and treats Greek and Latin lookalike letters as equal. Other redacti
 (`[NAME_n]`, `[DEVICE_ID_n]`).
 
 ## Customer chat
-- Language toggle: Greek and English, plus any language staff switched on (Translations page); one language at a
-  time. `?lang=<code>` picks it on the first visit; `?widget=1` is the
+- Language: Eva answers in the language of the customer's latest message (Greek, Greeklish and English are told apart in
+  code; a short "ok", a number or a plate keeps the previous language). A choice the customer makes wins and sticks: the
+  toggle (Greek, English, plus any language staff switched on on the Translations page), or asking in words, for example
+  "answer in Greek please". `?lang=<code>` is such a choice on the first visit; `?widget=1` is the
   embedded-widget layout. A notice tells the customer they are talking to an AI (S1).
 - Accessibility (C05, WCAG 2.1 AA; audit in `docs/accessibility-audit.md`): `<html lang>` follows the toggle,
   screen readers hear "Eva replied" when a reply arrives (fixed i18n text in a `role="status"` region, never the
@@ -415,6 +417,19 @@ and purged with the chat.
 customer:
 - Inside those hours, the request banner says a colleague can join, and the chat checks for staff replies every 5 seconds (`st.fragment`).
 - Outside them, only the callback is offered.
+- Privacy requests: when a customer asks to see or delete their data, Eva files a `privacy_request` and says only that identity is
+  checked first and the answer comes within a month; she never says whether data exists. Set `PRIVACY_NOTIFY_EMAILS` (Admin >
+  Settings > Notifications) to the privacy mailbox; staff see these on Feedback > Privacy requests with a due date. They are not
+  sent to Zoho Desk.
+- Contact details once: if Eva already has the customer's phone (and name) from a request in this chat, a second request for
+  another vehicle reuses them instead of asking again. A short privacy notice sits under the AI notice, so the customer reads how
+  the phone number is used before any form or question asks for it (Admin > Translations can edit it per language).
+- One fault, one request: when the customer adds a question or a plate to a request Eva already filed in this chat, she adds it to
+  that request (`update_request`) and staff get an "update to a request" email. A different plate is a new request. The Support
+  requests table shows the notes at the end of the summary, each with its time.
+- Either way Eva only promises a callback: after a request is filed she says a colleague will call back, with no time and no
+  "I'm connecting you". If staff approved a `Business hours` line in Admin > Content (`EN:` / `EL:` lines), she adds it,
+  for example `EN: Monday–Friday 09:00–17:00`. Without that line she gives no hours.
 
 Editors can always pick up a chat. There are no notifications: staff watch the Inbox.
 
@@ -686,7 +701,7 @@ Defaults come from `config.py`. Most app settings can be initialized in `.env` a
 | Budgets | `DAILY_BUDGET_USD`, `MONTHLY_BUDGET_USD` (off), `BUDGET_ALERT_RATIO` (0.8), `CONVERSATION_SOFT_CAP_USD` (0.25), `CONVERSATION_HARD_CAP_USD` (1.00), `SCORING_MONTHLY_BUDGET_USD` (20, judge scoring; 0 = off) |
 | Rate limits | `RATE_SESSION_BURST/PER_MIN` (10/10), `RATE_IP_BURST/PER_MIN` (30/30), `TRUSTED_PROXY_HOPS` (0) |
 | Reliability | `TURN_DEADLINE_S` (25), `MAX_ATTEMPTS_PER_MODEL` (3), `BACKOFF_BASE_S/CAP_S` (0.5/4), `BREAKER_FAILURES/WINDOW_S/COOLDOWN_S` (5/60/45), `PROVIDER_DISABLE_S` (3600), `SPEND_CAP_CODES` (empty), `MAX_CONCURRENT_MODEL_CALLS` (6) 🔒 |
-| Products | `PRODUCTS` (product-a,product-b; empty = no picker, all content for every chat), `PRODUCT_KEYWORDS` (empty; "id: word, word; id2: word", for the "Is this about X?" confirmation) |
+| Products | `PRODUCTS` (product-a,product-b; empty = no picker, all content for every chat), `PRODUCT_KEYWORDS` (empty; "id: word, word; id2: word", for the "Is this about X?" confirmation, and, once a product is picked, for the "Continue with X" button when a question names exactly one other product; include Greek and Greeklish spellings, e.g. `product-b: dashcam, κάμερα, kamera`) |
 | Content | `CONTENT_EXPIRY_WARN_DAYS` (14), `CONTENT_REVIEW_DAYS` (180), `KNOWLEDGE_WARN_TOKENS` (60000), `CONTENT_TWO_PERSON` (false) 🔒 |
 | Lessons | `LESSON_MAX_ACTIVE` (5), `LESSON_MAX_TOKENS` (400), `LESSON_REVIEW_DAYS` (90), `LESSON_MAX_CHARS` (500), `LESSON_VERBATIM_WORDS` (8) |
 | Review/KPI | `REVIEW_RANDOM_SAMPLE` (12), `KPI_MIN_N` (10), `ABANDON_AFTER_HOURS` (24), `REPEAT_CONTACT_DAYS` (7), `REPEAT_CONTACT_USE_IP` (false) 🔒 |

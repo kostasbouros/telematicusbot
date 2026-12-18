@@ -11,8 +11,10 @@ created in Zoho Desk through the evabotticketing MCP server (Zoho MCP, streamabl
 import html
 import json
 import logging
+import random
 import ssl
 import threading
+import time
 
 import httpx
 
@@ -36,6 +38,8 @@ _SECTIONS = (("Details", (("kind", "Kind"), ("urgency", "Urgency"), ("request_ty
                            ("plate", "Plate"),
                            ("preferred_contact_time", "Preferred time"), ("language", "Language"))))
 MAX_DESCRIPTION = 30000  # Desk accepts 32000 characters in a description; leave room for the rest of the ticket
+DIGEST_BUDGET, SHORT = 6000, 100  # a too-long chat: room for the shortened older messages, and their length each
+RETRIES, RETRY_WAIT_S = 3, 2  # after the first try: waits of about 2, 4, 8 seconds, each with jitter
 _FOOTER = "Created by the Eva chat bot. Open the staff Inbox to see the conversation."
 
 
@@ -52,20 +56,36 @@ def _section(title, rows):
     return f"<p><b>{title}</b><br>" + "<br>".join(rows) + "</p>" if rows else ""
 
 
-def _conversation(rows, budget):
-    """The Conversation section: the newest messages that fit in `budget` characters, oldest first. A chat too long
-    for a Desk description loses its oldest messages, and the section says how many."""
-    lines = [f"<b>{html.escape(who)}:</b> {_html(text)}" for who, text in rows if _html(text)]
+def _newest_that_fit(lines, budget):
+    """The newest of `lines` that fit in `budget` characters, oldest first."""
     kept, size = [], 0
     for line in reversed(lines):
         if size + len(line) + 4 > budget:
             break
         kept.append(line)
         size += len(line) + 4
-    kept.reverse()
-    if len(kept) < len(lines):
-        kept.insert(0, f"<i>({len(lines) - len(kept)} earlier messages left out: too long for a ticket)</i>")
-    return _section("Conversation", kept)
+    return kept[::-1]
+
+
+def _conversation(rows, budget):
+    """The Conversation section: every message when it fits in `budget` characters. A chat too long for a Desk
+    description keeps its newest messages in full and the older ones as a one-line digest each (SHORT characters of
+    text); only messages that do not fit even in the digest are left out, and the section says how many."""
+    rows = [(who, text) for who, text in rows if _html(text)]
+    full = [f"<b>{html.escape(who)}:</b> {_html(text)}" for who, text in rows]
+    kept = _newest_that_fit(full, budget)
+    if len(kept) == len(full):
+        return _section("Conversation", kept)
+    kept = _newest_that_fit(full, budget - DIGEST_BUDGET)
+    older = rows[:len(rows) - len(kept)]
+    short = [f"<b>{html.escape(who)}:</b> {_html(text[:SHORT])}{'…' if len(text) > SHORT else ''}" for who, text in older]
+    digest = _newest_that_fit(short, DIGEST_BUDGET)
+    notes = []
+    if len(digest) < len(older):
+        notes.append(f"<i>({len(older) - len(digest)} earlier messages left out: too long for a ticket)</i>")
+    if digest:
+        notes.append("<i>Earlier part of the conversation, shortened:</i>")
+    return _section("Conversation", notes + digest + (["<i>Latest messages in full:</i>"] if digest else []) + kept)
 
 
 def _description(request_number, conversation_id, details):
@@ -133,14 +153,31 @@ def _send(arguments):
         raise RuntimeError("ticket tool refused the call")
 
 
+def _sleep(seconds):
+    time.sleep(seconds)
+
+
+def _transient(exc):
+    """A failure that may pass: the network, a timeout, 429 or a 5xx. Anything else (401, a refused call, bad URL) is permanent."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code == 429 or exc.response.status_code >= 500
+    return isinstance(exc, httpx.TransportError)
+
+
 def _deliver(ticket_id, arguments):
-    try:
-        _send(arguments)
-    except Exception as exc:  # never raise into the chat; log the class name only
-        with _SENT_LOCK:
-            _SENT.discard(ticket_id)
-        log.error("handoff ticket mirror failed: %s", type(exc).__name__,
-                  extra={"error_code": "handoff_mcp_failed", "source": "tool"})
+    for attempt in range(RETRIES + 1):
+        try:
+            _send(arguments)
+            return
+        except Exception as exc:  # never raise into the chat; log the class name only
+            if attempt < RETRIES and _transient(exc):
+                _sleep(RETRY_WAIT_S * 2 ** attempt * random.uniform(0.8, 1.2))
+                continue
+            with _SENT_LOCK:
+                _SENT.discard(ticket_id)
+            log.error("handoff ticket mirror failed: %s", type(exc).__name__,
+                      extra={"error_code": "handoff_mcp_failed", "source": "tool"})
+            return
 
 
 def _spawn(target, *args):

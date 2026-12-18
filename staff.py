@@ -80,8 +80,9 @@ def require_staff(allow=("editor", "viewer"), read=None):
     actor = staff_email()
     if read:
         permissions = _permissions(actor)
-        if read not in permissions:
-            st.error("This account may not open this page.")
+        if not any(p in permissions for p in ((read,) if isinstance(read, str) else read)):  # a tuple = any of them
+            st.error("This account can open only the Translations page." if role == "translator"
+                     else "This account may not open this page.")
             st.stop()
         st.session_state.staff_permissions = permissions
     elif role not in allow:

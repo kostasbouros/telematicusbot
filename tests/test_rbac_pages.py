@@ -239,3 +239,45 @@ def test_audit_refuses_a_person_without_audit_read(sign_in):
     _person("desk@example.com", "editor", ["inbox:read", "inbox:write", "audit:write"])
     at = _open(AUDIT, "desk@example.com", sign_in)
     assert [e.value for e in at.error] == ["This account may not open this page."]
+
+
+ADMIN = str(Path(__file__).parent.parent / "pages" / "admin.py")
+
+
+def _sections(at):
+    return list(at.segmented_control(key="admin_section").options)
+
+
+def test_admin_offers_only_the_sections_the_permissions_allow(sign_in):
+    _person("errors@example.com", "translator", ["errors:read"])
+    at = _open(ADMIN, "errors@example.com", sign_in)
+    assert not at.error and _sections(at) == [":material/error: Errors"]
+    _person("some@example.com", "viewer", ["content:read", "audit:read", "settings:read"])  # audit alone is not enough
+    assert _sections(_open(ADMIN, "some@example.com", sign_in)) == [
+        ":material/library_books: Content", ":material/tune: Settings"]
+    _person("all@example.com", "viewer", ["content:read", "audit:read", "review:read", "errors:read", "settings:read"])
+    assert len(_sections(_open(ADMIN, "all@example.com", sign_in))) == 4
+
+
+def test_admin_content_is_read_only_without_content_write_and_editable_with_it(sign_in):
+    _person("reader@example.com", "viewer", ["content:read"])
+    at = _open(ADMIN, "reader@example.com", sign_in)
+    assert "Read-only access" in at.info[0].value
+    assert not [t for t in at.text_input if t.key == "publish_reason"]
+    _person("writer@example.com", "viewer", ["content:read", "content:write"])  # a viewer tier, yet it may publish
+    at = _open(ADMIN, "writer@example.com", sign_in)
+    assert [t for t in at.text_input if t.key == "publish_reason"]
+
+
+def test_admin_settings_and_errors_sections_open_without_exceptions(sign_in):
+    _person("ops@example.com", "viewer", ["settings:read", "errors:read"])
+    at = _open(ADMIN, "ops@example.com", sign_in)
+    for section in ("Errors", "Settings"):
+        at.segmented_control(key="admin_section").set_value(section).run(timeout=30)
+        assert not at.exception, section
+
+
+def test_admin_refuses_a_person_with_none_of_its_permissions(sign_in):
+    _person("desk@example.com", "editor", ["inbox:read", "inbox:write"])
+    at = _open(ADMIN, "desk@example.com", sign_in)
+    assert [e.value for e in at.error] == ["This account may not open this page."]

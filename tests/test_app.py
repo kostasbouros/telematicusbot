@@ -122,8 +122,8 @@ def test_first_screen_discloses_ai_before_any_model_call(monkeypatch, lang, othe
     at = AppTest.from_file(APP)
     at.query_params["lang"] = lang
     at.run(timeout=30)
-    notice = _markdown_index(at, '<div class="eva-disclosure"')
-    assert notice is not None and notice < _markdown_index(at, '<div class="eva-hero"')  # first item of the chat
+    notice = _markdown_index(at, '<div class="eva-footnote"')
+    assert notice == len(at.markdown) - 1  # a footnote: the last item on the page
     value = at.markdown[notice].value
     assert escape(TEXT[lang]["disclosure"]) in value and escape(TEXT[other]["disclosure"]) not in value
     assert 'role="note"' in value and f'aria-label="{escape(TEXT[lang]["disclosure_label"])}"' in value
@@ -355,6 +355,8 @@ def test_end_chat_with_a_ticket_open_is_escalated_without_the_question(monkeypat
 
 
 def _fill(at, **values):
+    if not at.expander:  # the form shows only after "Talk to a person"
+        at.button(key="talk_to_person").click().run(timeout=30)
     for key, value in values.items():
         (at.text_area if key == "message" else at.text_input)(key=f"form_{key}").set_value(value)
 
@@ -368,6 +370,8 @@ def test_support_form_opens_one_ticket_with_the_typed_contact_details(monkeypatc
     at = AppTest.from_file(APP)
     at.query_params["lang"] = "en"
     at.run(timeout=30)
+    assert len(at.expander) == 0  # one entry point: the form shows only after "Talk to a person"
+    at.button(key="talk_to_person").click().run(timeout=30)
     assert at.expander[0].label == TEXT["en"]["form_title"]
     _fill(at, name="Maria K", phone="+30 691 234 5678", email="maria.k@example.com", plate="IKX-1234",
           message="Tracker stopped. Call me on 6912345678")
@@ -598,3 +602,7 @@ def test_privacy_notice_shows_before_any_contact_is_asked_for(monkeypatch, lang,
     assert escape(TEXT[lang]["privacy_notice"]) in value and escape(TEXT[other]["privacy_notice"]) not in value
     assert 'role="note"' in value and f'aria-label="{escape(TEXT[lang]["privacy_label"])}"' in value
     assert client.calls == []
+    at.button(key="privacy_close").click().run(timeout=30)  # the customer may close it, and it stays closed
+    assert _markdown_index(at, '<div class="eva-disclosure eva-privacy"') is None
+    at.run(timeout=30)
+    assert _markdown_index(at, '<div class="eva-disclosure eva-privacy"') is None

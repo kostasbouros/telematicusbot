@@ -310,6 +310,9 @@ seeded as approved). A key added to `i18n.TEXT["en"]` registers itself on the ne
   month are free). Without a key the button is hidden. A translation admin can machine-translate the missing or
   outdated lines in the current filter. The results are saved as *under review*, never approved, and lines that lost a
   placeholder, an emoji or the names Eva / Telematix are left for a person. Only the English screen texts are sent.
+- **Guided setup:** `bash scripts/setup_translations.sh` walks through the Google Cloud key (saved to `.env.app`), the translator and
+  translation-admin lists (saved to `.env.app` and `.env.api`), the restart and the first new language. Create both env files first;
+  re-running keeps the values already saved. It never prints the key.
 
 ## Admin page: Analytics, Errors and Settings
 The admin page (`/admin`) has four sections: **Content** (below), **Analytics**, **Errors** and **Settings**.

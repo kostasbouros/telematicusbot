@@ -184,7 +184,8 @@ def test_set_a_users_roles_replaces_them_and_resolves_through_the_resolver():
     db.rbac_set_role_templates(BOSS, reader, [template])
     db.rbac_set_user_roles(BOSS, "ana@example.com", [reader, editor])
     assert db.rbac_users()[0]["role_ids"] == sorted([reader, editor])
-    assert db.resolve_access("ana@example.com") == ("editor", frozenset({"inbox:read"}))
+    # Editor has no template, so it grants the editor defaults (decided 2026-12-18); Reader's inbox:read is inside them.
+    assert db.resolve_access("ana@example.com") == ("editor", db.RBAC_TIER_PERMISSIONS["editor"])
     db.rbac_set_user_roles(BOSS, "ana@example.com", [reader])
     assert db.resolve_access("ana@example.com")[0] == "viewer"
     assert {r["id"]: r["template_ids"] for r in db.rbac_roles()} == {reader: [template], editor: []}

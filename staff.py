@@ -502,9 +502,10 @@ def product_label(product):
     return "not sure (shared content only)" if product == products.UNSURE else product
 
 
-def transcript(conversation):
+def transcript(conversation, continuations=True):
     """A stored conversation for staff (audit and weekly review). Display only: stored text is never changed.
-    None = the chat is gone (removed while a page was open or refreshing, e.g. by the retention purge)."""
+    None = the chat is gone (removed while a page was open or refreshing, e.g. by the retention purge).
+    `continuations=False` skips the "continued in chat" links (a route of the inbox permission)."""
     if conversation is None:
         st.info("This chat is no longer available: it may have been deleted or purged. Click Refresh.")
         return
@@ -512,7 +513,7 @@ def transcript(conversation):
     if scope:  # product-scoped chat: which knowledge it had (not personal data; every staff role sees it)
         st.caption(f"Product: {scope}")
     links = [f"Continued from chat #{conversation['continued_from']}"] if conversation.get("continued_from") else []
-    later = db.conversation_continuations(conversation["id"])
+    later = db.conversation_continuations(conversation["id"]) if continuations else []
     links += [f"Continued in chat #{c['id']} ({product_label(c['product']) or 'all content'})" for c in later]
     if links:  # a "Continue with <product>" switch starts a new chat; staff can follow the customer in both directions
         st.caption(" · ".join(links))

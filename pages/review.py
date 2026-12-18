@@ -13,10 +13,12 @@ import lesson_policy
 import store as db
 import kpi
 import staff_grid
-from staff import friendly_error, require_staff, staff_email, staff_nav, transcript
+from staff import can, friendly_error, require_staff, staff_email, staff_nav, transcript
 
 st.title("Weekly review")
-EDITOR = require_staff() == "editor"  # findings are attributed to a person: editors only
+require_staff(read="review:read")
+EDITOR = can("review:write")  # findings are attributed to a person
+AUDIT = can("audit:read")  # the week's sample and KPIs read conversation facts
 staff_nav()
 
 _LABEL = {t: t.replace("_", " ") for t in config.REVIEW_TAGS + config.DISPOSITIONS + config.SAMPLE_REASONS}
@@ -87,7 +89,7 @@ def _links(cid, key):
     when it started) and the golden-set cases. Returns (case id, lesson id, revision id), each None when not picked."""
     chat = db.get_conversation(cid) or {}
     used = set(chat.get("lesson_ids") or [])
-    lessons = {x["id"]: x for x in db.list_lessons() if x["id"] in used}
+    lessons = {x["id"]: x for x in db.list_lessons() if x["id"] in used} if can("lessons:read") else {}
     revisions = {x["revision_id"]: x for x in db.content_by_revision_ids(chat.get("content_revision_ids") or [])}
     cases = lesson_policy.case_labels()
     st.caption("Links are optional. Leave a link empty unless this finding led to a fix. Pick, never type: the lists "
@@ -174,7 +176,7 @@ def _sample(week):
     chosen = st.selectbox("Open a conversation", list(by_id), index=None, placeholder="Choose a conversation",
                           key="review_conversation", format_func=lambda c: f"#{c} · {', '.join(by_id[c]['reasons'])}")
     if chosen:
-        transcript(db.get_conversation(chosen))
+        transcript(db.get_conversation(chosen), continuations=can("inbox:read"))
         _findings(chosen, week, by_id[chosen]["reasons"][0])
 
 
@@ -240,11 +242,15 @@ def _scores():
                    "at (UTC)": s["created_at"]} for s in reversed(scores)])
 
 
-WEEK = _week_picker()
-sample_tab, kpi_tab, score_tab = st.tabs(["Weekly sample", "KPIs", "Judge scores"])
-with sample_tab:
-    _sample(WEEK)
-with kpi_tab:
-    _dashboard(WEEK)
+if AUDIT:
+    WEEK = _week_picker()
+    sample_tab, kpi_tab, score_tab = st.tabs(["Weekly sample", "KPIs", "Judge scores"])
+    with sample_tab:
+        _sample(WEEK)
+    with kpi_tab:
+        _dashboard(WEEK)
+else:  # the sample and the KPIs read conversation facts (audit:read); the judge scores need only review:read
+    st.caption("The weekly sample and the KPIs need the audit permission.")
+    (score_tab,) = st.tabs(["Judge scores"])
 with score_tab:
     _scores()

@@ -59,3 +59,42 @@ def test_lessons_refuse_a_person_without_the_read_permission(sign_in):
     at = _open(LESSONS, "desk@example.com", sign_in)
     assert [e.value for e in at.error] == ["This account may not open this page."]
     assert not at.markdown or not any("L1" in m.value for m in at.markdown)
+
+
+REVIEW = str(Path(__file__).parent.parent / "pages" / "review.py")
+
+
+def test_review_with_only_review_read_shows_the_judge_scores_and_nothing_that_needs_audit(sign_in):
+    _person("judge@example.com", "translator", ["review:read"])  # no audit:read: no week, sample or KPIs
+    at = _open(REVIEW, "judge@example.com", sign_in)
+    assert not at.error and [t.label for t in at.tabs] == ["Judge scores"]
+
+
+def test_review_reads_a_conversation_without_inbox_or_lessons_permissions(sign_in):
+    from tests.test_reviews import _conv  # the same sample the review tests build
+    cid = _conv("en", 2, outcome="not_solved", rating=-1)
+    _person("reader@example.com", "viewer", ["review:read", "audit:read"])
+    at = _open(REVIEW, "reader@example.com", sign_in)
+    at.selectbox(key="review_conversation").set_value(cid).run(timeout=30)
+    assert not at.exception
+    assert not any(b.key == f"save_{cid}_new" for b in at.button)
+    assert "Only editors can record findings." in [c.value for c in at.caption]
+
+
+def test_review_findings_follow_the_write_permission_not_the_tier(sign_in):
+    from tests.test_reviews import _conv
+    cid = _conv("en", 2, outcome="not_solved", rating=-1)
+    _person("writer@example.com", "viewer", ["review:read", "review:write", "audit:read"])
+    at = _open(REVIEW, "writer@example.com", sign_in)
+    at.selectbox(key="review_conversation").set_value(cid).run(timeout=30)
+    at.selectbox(key=f"tag_{cid}_new").set_value("good").run(timeout=30)
+    at.button(key=f"save_{cid}_new").click().run(timeout=30)
+    assert not at.exception
+    [row] = db.current_reviews([cid])
+    assert (row["tag"], row["reviewer"]) == ("good", "writer@example.com")
+
+
+def test_review_refuses_a_person_without_review_read(sign_in):
+    _person("desk@example.com", "editor", ["inbox:read", "audit:read"])
+    at = _open(REVIEW, "desk@example.com", sign_in)
+    assert [e.value for e in at.error] == ["This account may not open this page."]

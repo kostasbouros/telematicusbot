@@ -120,6 +120,7 @@
     "ref": "W3",
     "request_type": null,
     "summary": "Wants a person",
+    "token_map": null,
     "urgency": "high"
    },
    {
@@ -139,6 +140,7 @@
     "ref": "W2",
     "request_type": null,
     "summary": "Login",
+    "token_map": null,
     "urgency": "medium"
    }
   ],

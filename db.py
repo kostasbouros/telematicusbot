@@ -857,13 +857,21 @@ MIGRATIONS = [
     PRAGMA user_version = 37;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- A ticket's summary/reason/payload stay redacted; this JSON maps the tokens they use to the customer's real values
+    -- (only those tokens), so editors can read the text. Real customer detail like contact_phone: editors only.
+    ALTER TABLE handoff_tickets ADD COLUMN token_map TEXT;
+    PRAGMA user_version = 38;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
                    "renderer_version", "price_version", "case_count", "passed", "failed", "unknown", "cached",
                    "blocked", "cost_usd")
 TICKET_FIELDS = ("reason", "summary", "urgency", "request_type", "plate", "contact_name", "contact_phone",
-                 "contact_email", "preferred_contact_time", "language", "payload")
+                 "contact_email", "preferred_contact_time", "language", "payload", "token_map")
 
 
 def connect(write=False):
@@ -1324,10 +1332,10 @@ def create_ticket(conversation_id, kind, fields, idempotency_key=None, max_ticke
                     return conn.insert_returning_id(
                         "INSERT INTO handoff_tickets (conversation_id, kind, reason, summary, urgency, request_type, "
                         "plate, contact_name, contact_phone, contact_email, preferred_contact_time, language, "
-                        "payload, idempotency_key, ref) VALUES (:conversation_id, :kind, :reason, :summary, "
+                        "payload, token_map, idempotency_key, ref) VALUES (:conversation_id, :kind, :reason, :summary, "
                         ":urgency, :request_type, :plate, :contact_name, :contact_phone, :contact_email, "
                         ":preferred_contact_time, :language, "
-                        ":payload, :idempotency_key, :ref)",
+                        ":payload, :token_map, :idempotency_key, :ref)",
                         values | {"conversation_id": conversation_id, "kind": kind,
                                   "idempotency_key": idempotency_key, "ref": _new_ref()},
                     )

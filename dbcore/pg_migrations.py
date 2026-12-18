@@ -665,6 +665,13 @@ CONTACT_EMAIL = """
 ALTER TABLE handoff_tickets ADD COLUMN contact_email text;
 """
 
+TOKEN_MAP = """
+-- Same as SQLite migration 38: the redaction tokens a ticket's text uses, mapped to the customer's real values (JSON).
+-- eva_app already holds table-wide SELECT, INSERT on handoff_tickets; eva_ro reads only the columns granted in the
+-- baseline, so the new column stays hidden from it.
+ALTER TABLE handoff_tickets ADD COLUMN token_map text;
+"""
+
 REPLY_TEMPLATES = """
 -- Same as SQLite migration 34: the Inbox's reply-template library. Archived, never deleted or edited; eva_ro has no access.
 CREATE TABLE reply_templates (
@@ -807,6 +814,7 @@ PG_MIGRATIONS = [
     (35, "saved grid layouts", GRID_LAYOUTS),
     (36, "staff sessions that survive a refresh", STAFF_SESSIONS),
     (37, "RBAC: staff users, roles, ACL templates, groups", RBAC),
+    (38, "ticket token map (handoff_tickets.token_map)", TOKEN_MAP),
 ]
 NEWER = "database is newer than this code: deploy the newer code or restore"
 

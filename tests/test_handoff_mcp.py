@@ -177,6 +177,16 @@ def test_model_escalation_is_mirrored_with_priority_and_product(mcp_on):
     assert body["priority"] == "High" and "<b>Product:</b> product-a" in body["description"]
 
 
+def test_desk_summary_and_reason_hold_the_real_values_not_tokens(mcp_on):
+    ss, bot = _bot()
+    bot.handle_tool_use("escalate_to_human", {
+        "reason": "[NAME_1] is angry", "summary": "Customer [NAME_1] reports no GPS on [PLATE_1], call [PHONE_1]",
+        "urgency": "high", "contact_phone": "[PHONE_1]"})
+    text = mcp_on[0][1]["body"]["description"]
+    assert "Customer Maria Test reports no GPS on ΙΚΧ-1234, call 6912345678" in text and "Maria Test is angry" in text
+    assert "_1]" not in text
+
+
 def test_staff_only_data_never_goes_out(mcp_on):
     ss, bot = _bot()
     bot.request_human("customer_button")

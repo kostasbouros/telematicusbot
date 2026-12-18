@@ -53,6 +53,18 @@ def test_viewer_redaction_is_applied_by_the_api(api, monkeypatch):
     assert audit["client_ip"] is None and audit["user_agent"] is None
 
 
+def test_token_map_reaches_editors_only(api, monkeypatch):
+    viewer, editor = "viewer@example.com", "editor@example.com"
+    monkeypatch.setattr(config, "STAFF_VIEWERS", {viewer})
+    monkeypatch.setattr(config, "STAFF_EDITORS", {editor})
+    cid = db.create_conversation("Synthetic token map")
+    db.create_ticket(cid, "request", {"summary": "call [PHONE_1]", "token_map": '{"[PHONE_1]": "+30 6900 000012"}'})
+    as_viewer = api.http.get("/v1/tickets", headers=headers(viewer, "viewer")).json()["items"][0]
+    as_editor = api.http.get("/v1/tickets", headers=headers(editor, "editor")).json()["items"][0]
+    assert as_viewer["token_map"] is None and as_viewer["summary"] == "call [PHONE_1]"
+    assert json.loads(as_editor["token_map"]) == {"[PHONE_1]": "+30 6900 000012"}
+
+
 def test_takeover_race_has_one_winner_and_one_conflict(api, monkeypatch):
     first, second = "editor-one@example.com", "editor-two@example.com"
     monkeypatch.setattr(config, "STAFF_EDITORS", {first, second})

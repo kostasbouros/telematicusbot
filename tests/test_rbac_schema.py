@@ -10,8 +10,8 @@ def _role(conn, name="Support", tier="viewer"):
     conn.execute("INSERT INTO rbac_roles (name, tier, created_by) VALUES (?, ?, ?)", (name, tier, "ana@example.com"))
 
 
-def test_schema_is_at_37():
-    assert db.schema_version() == 37
+def test_schema_is_at_38():
+    assert db.schema_version() == 38
 
 
 def test_a_role_has_one_of_the_four_tiers():

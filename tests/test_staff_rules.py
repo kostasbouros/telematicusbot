@@ -118,6 +118,20 @@ def _shown(at):
     return " ".join(texts)
 
 
+def _ticket_with_tokens():
+    cid = db.create_conversation("c")
+    db.create_ticket(cid, "request", {"summary": "Customer [NAME_1] on [PLATE_1]", "reason": "[NAME_1] angry",
+                                      "token_map": '{"[NAME_1]": "Maria Test", "[PLATE_1]": "ZZZ9876"}'})
+
+
+def test_editors_read_ticket_text_with_real_values_and_viewers_keep_the_tokens(sign_in):
+    _ticket_with_tokens()
+    editor = _shown(_open("feedback", sign_in, role="editor"))
+    assert "Customer Maria Test on ZZZ9876" in editor and "Maria Test angry" in editor and "[NAME_1]" not in editor
+    viewer = _shown(_open("feedback", sign_in, role="viewer", email="vera@example.com"))
+    assert "Customer [NAME_1] on [PLATE_1]" in viewer and "Maria Test" not in viewer and "ZZZ9876" not in viewer
+
+
 def test_viewers_see_no_customer_contact_details_or_ip(sign_in):
     _customer_with_ticket()
     for page in ("feedback", "audit"):

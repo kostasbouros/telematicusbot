@@ -79,6 +79,19 @@ def test_button_ticket_emails_staff_once_with_full_details(mail_on):
     assert len(mail_on) == 1
 
 
+def test_email_summary_and_reason_hold_the_real_values_not_tokens(mail_on):
+    """Evaluation 2026-12-18 #1: staff read the email, so [NAME_1] / [PLATE_1] in the text must be resolved there. The
+    stored ticket text stays redacted."""
+    ss, bot = _bot()
+    ss.pii.update({"[PLATE_1]": "ΙΚΧ-1234"})
+    bot.handle_tool_use("escalate_to_human", {
+        "reason": "[NAME_1] is angry", "summary": "Customer [NAME_1] reports no GPS on [PLATE_1], call [PHONE_1]",
+        "urgency": "high", "contact_phone": "[PHONE_1]"})
+    body = mail_on[0][1].get_content()
+    assert "Customer Maria Test reports no GPS on ΙΚΧ-1234, call 6912345678" in body
+    assert "Maria Test is angry" in body and "_1]" not in body
+
+
 def test_model_escalation_emails_with_product_and_urgency(mail_on):
     ss, bot = _bot()
     ss.product = "product-a"

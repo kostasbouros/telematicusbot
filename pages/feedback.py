@@ -12,7 +12,7 @@ import lesson_policy
 import products
 from guardrails import ECHOED, safe_markdown
 import staff_grid
-from staff import (can, contact, friendly_error, notify, reply_details, require_staff, run_signed_in, sees_contact, show_notices,
+from staff import (can, contact, ticket_text, friendly_error, notify, reply_details, require_staff, run_signed_in, sees_contact, show_notices,
                    staff_email, staff_nav)
 
 st.title("Feedback review")
@@ -129,7 +129,7 @@ if can("lessons:read"):
 
 if can("inbox:read"):
     st.subheader("Support requests")
-    st.caption("Phone, plate and name are the customer's real details; every other field is redacted."
+    st.caption("Phone, plate, name and the tokens in summary and reason are the customer's real details; the handoff payload stays redacted."
                if sees_contact() else "Phone, plate and name are hidden: only editors see a customer's real details.")
     tickets = db.list_tickets(limit=TICKET_LIMIT)
     if tickets and (total := db.count_tickets()) > len(tickets):
@@ -141,8 +141,8 @@ if can("inbox:read"):
               "name": contact(t["contact_name"], redacted=not sees_contact()),
               "email": contact(t["contact_email"], redacted=not sees_contact()),
               "call": contact(t["preferred_contact_time"], redacted=not sees_contact()),
-              "language": t["language"], "summary": t["summary"],
-              "reason": t["reason"], "conversation": t["conversation_id"],
+              "language": t["language"], "summary": ticket_text(t, "summary"),
+              "reason": ticket_text(t, "reason"), "conversation": t["conversation_id"],
               "handoff payload": contact(t["payload"], redacted=not sees_contact())} for t in tickets])
     else:
         st.caption("No support requests yet.")

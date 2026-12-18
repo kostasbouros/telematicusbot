@@ -876,7 +876,7 @@ class ChatBot:
         ticket = escalation.create_handoff(cid, "escalation", fields,
                                            self._session_contact() | {k: v for k, v in (contact or {}).items() if v},
                                            product=getattr(self.ss, "product", None),
-                                           transcript=self._transcript(extra_words))
+                                           transcript=self._transcript(extra_words), pii=self.ss.pii)
         db.set_handoff_reason(cid, trigger)
         self.ss.handoff_ticket, self.ss.handoff_urgency = ticket, urgency
         return ticket
@@ -1124,7 +1124,7 @@ class ChatBot:
             ticket = escalation.create_handoff(cid, kind, params, contact, idempotency_key=key,
                                                max_tickets=config.MAX_TICKETS_PER_CONVERSATION,
                                                product=getattr(self.ss, "product", None),
-                                               transcript=self._transcript())
+                                               transcript=self._transcript(), pii=self.ss.pii)
         except ValueError as exc:
             if str(exc) != db.TICKETS_FULL:
                 raise

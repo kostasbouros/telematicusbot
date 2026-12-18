@@ -93,6 +93,7 @@
       "ref": "W1",
       "request_type": null,
       "summary": "Battery check",
+      "token_map": null,
       "urgency": "low"
      }
     ]
@@ -161,6 +162,7 @@
       "ref": "W3",
       "request_type": null,
       "summary": "Wants a person",
+      "token_map": null,
       "urgency": "high"
      }
     ]

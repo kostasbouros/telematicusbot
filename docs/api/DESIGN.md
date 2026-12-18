@@ -1,8 +1,8 @@
 # Eva data API: design (API prompt 1)
 
 Status: **implementation in progress** (prompts 2-6 are wired; cutover is not complete). Companion files: `docs/api/INVENTORY.md` (facts),
-`docs/api/openapi.yaml` (the design contract, 112 operations: 110 `/v1` entries including one deferred route, plus
-`/healthz` and `/readyz`; the live `openapi.json` has 111 implemented operations: 109 `/v1` plus the two probes).
+`docs/api/openapi.yaml` (the design contract; the live `openapi.json` has 146 operations: 144 `/v1` plus the two probes,
+20 of them the admin-only `/v1/rbac/*` routes added with ADR 0001).
 Every section gives the choice, the reason and the rejected alternative.
 
 ## 0. Decisions in force

@@ -97,6 +97,14 @@
   /v1/staff-login-sessions; resume is unattributed because nobody is signed in yet). staff._password_gate resumes from the
   cookie (st.context.cookies is read at connect time only, so the active hash is kept in session_state), idle = STAFF_IDLE_MINUTES
   server-side plus a 30-day cap, Sign out deletes the row and the cookie. OIDC keeps Streamlit's own cookie.
+- Access / RBAC (2026-12-18, docs/decisions/0001-db-driven-rbac.md): staff users, roles (tier + ACL templates), groups and
+  templates live in the database (migration 37, 10 tables, append-only rbac_events; nothing hard-deleted: disable/archive) and are
+  managed on pages/access.py and /v1/rbac/* (admin only). db.resolve_access(email) -> (tier, permissions) is the ONE place that
+  turns an email into a role: staff._role, eva_api.auth.derived_role and i18n.can_translate delegate to it (never add a fourth
+  copy). STAFF_ADMINS (env, locked) is a permanent break-glass: always admin, never editable in the UI. While staff_users is
+  empty the other STAFF_* lists decide (db.rbac_seed_from_env imports them). Nobody edits their own roles or group membership;
+  the last active admin cannot be removed; refusals are ValueError (the API turns only ValueError into a message). Tiers stay the
+  gate on the 17 existing pages/routes; granular can(user, permission) there is a follow-up. Resolve failure = deny.
 - Staff tables (2026-12-17): every staff table is staff_grid.grid(grid_id, rows) (streamlit-aggrid, Community only), never
   st.dataframe. Each person's column widths, order, hidden columns and sort per grid_id are saved (db.grid_layouts via
   store.grid_layout / save_grid_layout / reset_grid_layout; identity from the session; ids and numbers only, no cell text;

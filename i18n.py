@@ -26,6 +26,11 @@ TEXT = {
                        "δημιουργούνται αυτόματα και μπορεί να περιέχουν λάθη. Μπορείτε να ζητήσετε συνάδελφο "
                        "οποιαδήποτε στιγμή."),
         "disclosure_label": "Ενημέρωση: συνομιλία με τεχνητή νοημοσύνη",
+        # [COUNSEL] placeholder wording (docs/OPEN_ITEMS.md): shown before any phone number is asked for.
+        "privacy_notice": ("Το τηλέφωνο, το όνομα και η πινακίδα σας χρησιμοποιούνται μόνο για να σας καλέσει συνάδελφος "
+                           "σχετικά με το αίτημά σας. Μπορείτε να ζητήσετε πρόσβαση στα δεδομένα σας ή διαγραφή τους "
+                           "οποιαδήποτε στιγμή· πρώτα επαληθεύουμε την ταυτότητά σας."),
+        "privacy_label": "Ενημέρωση: πώς χρησιμοποιούνται τα στοιχεία επικοινωνίας",
         # Support form + feedback form. [CONFIRM] Greek wording, docs/OPEN_ITEMS.md
         "form_title": "Αίτημα επικοινωνίας με συνάδελφο",
         "form_name": "Ονοματεπώνυμο (προαιρετικό)",
@@ -140,6 +145,11 @@ TEXT = {
         "disclosure": ("You are chatting with Eva, an artificial intelligence system, not a person. Replies are "
                        "generated automatically and may contain mistakes. You can ask for a colleague at any time."),
         "disclosure_label": "Notice: you are chatting with an AI",
+        # [COUNSEL] placeholder wording (docs/OPEN_ITEMS.md): shown before any phone number is asked for.
+        "privacy_notice": ("Your phone number, name and plate are used only so a colleague can call you back about your "
+                           "request. You can ask for access to your data, or for it to be deleted, at any time; we "
+                           "check who you are first."),
+        "privacy_label": "Notice: how your contact details are used",
         # Support form + feedback form. [CONFIRM] wording, docs/OPEN_ITEMS.md
         "form_title": "Request a call from a colleague",
         "form_name": "Full name (optional)",

@@ -583,3 +583,18 @@ def test_the_app_never_purges_the_data_api_does(monkeypatch):
     assert not at.exception and calls == []
     source = (Path(APP).read_text(encoding="utf-8"))
     assert "purge_older_than" not in source and "db.init_db(" not in source
+
+
+@pytest.mark.parametrize("lang, other", [("el", "en"), ("en", "el")])
+def test_privacy_notice_shows_before_any_contact_is_asked_for(monkeypatch, lang, other):
+    """Evaluation 2026-12-18 #11: the customer reads how a phone number is used before Eva or the form asks for one."""
+    client = _fake(monkeypatch)
+    at = AppTest.from_file(APP)
+    at.query_params["lang"] = lang
+    at.run(timeout=30)
+    notice = _markdown_index(at, '<div class="eva-disclosure eva-privacy"')
+    assert notice is not None and notice < _markdown_index(at, '<div class="eva-hero"')
+    value = at.markdown[notice].value
+    assert escape(TEXT[lang]["privacy_notice"]) in value and escape(TEXT[other]["privacy_notice"]) not in value
+    assert 'role="note"' in value and f'aria-label="{escape(TEXT[lang]["privacy_label"])}"' in value
+    assert client.calls == []

@@ -401,6 +401,9 @@ new_col.button(t["talk_to_person"], icon=":material/person:", key="talk_to_perso
 # S1: the AI notice is the first item of every chat, from i18n.texts only (approved, escaped); display-only, never in stored history.
 st.markdown(f'<div class="eva-disclosure" role="note" aria-label="{escape(t["disclosure_label"])}">'
             f'{escape(t["disclosure"])}</div>', unsafe_allow_html=True)
+# Evaluation #11: the privacy notice comes before any phone number is asked for (the form below, or Eva in the chat).
+st.markdown(f'<div class="eva-disclosure eva-privacy" role="note" aria-label="{escape(t["privacy_label"])}">'
+            f'{escape(t["privacy_notice"])}</div>', unsafe_allow_html=True)
 if not ss.handoff_ticket:  # one ticket per chat: once it exists the banner below replaces the form
     with st.expander(t["form_title"], icon=":material/call:", key="support_form_open", on_change="rerun"):  # keyed state, so code can reopen it after the user closed it
         with st.form("support_form"):

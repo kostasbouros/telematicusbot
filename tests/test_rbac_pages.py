@@ -98,3 +98,57 @@ def test_review_refuses_a_person_without_review_read(sign_in):
     _person("desk@example.com", "editor", ["inbox:read", "audit:read"])
     at = _open(REVIEW, "desk@example.com", sign_in)
     assert [e.value for e in at.error] == ["This account may not open this page."]
+
+
+FEEDBACK = str(Path(__file__).parent.parent / "pages" / "feedback.py")
+
+
+def _rated_reply():
+    """One thumbs-down on a reply; returns the feedback row id."""
+    cid = db.create_conversation(language="en")
+    message_id = db.append_messages(cid, [{"role": "assistant", "content": "hi"}], model="claude-haiku-5-5")
+    db.save_feedback(message_id, cid, "q", "hi", "claude-haiku-5-5", -1, "wrong")
+    return db.list_feedback("new")[0]["id"]
+
+
+def _subheaders(at):
+    return [s.value for s in at.subheader]
+
+
+def test_feedback_with_only_feedback_read_shows_just_its_own_sections(sign_in):
+    item = _rated_reply()
+    _person("rater@example.com", "translator", ["feedback:read"])
+    at = _open(FEEDBACK, "rater@example.com", sign_in)
+    assert not at.error and _subheaders(at) == ["To review", "Conversation ratings"]
+    assert not [b for b in at.button if b.key in (f"dismiss_{item}", f"approve_{item}")]
+
+
+def test_dismissing_follows_feedback_write_and_proposing_follows_lessons_write(sign_in):
+    item = _rated_reply()
+    _person("dismisser@example.com", "viewer", ["feedback:read", "feedback:write"])
+    at = _open(FEEDBACK, "dismisser@example.com", sign_in)
+    keys = [b.key for b in at.button]
+    assert f"dismiss_{item}" in keys and f"approve_{item}" not in keys  # a viewer tier, yet it may dismiss
+    at.button(key=f"dismiss_{item}").click().run(timeout=30)
+    assert not at.exception and db.list_feedback("new") == []
+
+
+def test_proposing_a_lesson_needs_lessons_write(sign_in):
+    item = _rated_reply()
+    _person("teacher@example.com", "viewer", ["feedback:read", "lessons:write"])
+    keys = [b.key for b in _open(FEEDBACK, "teacher@example.com", sign_in).button]
+    assert f"approve_{item}" in keys and f"dismiss_{item}" not in keys
+
+
+def test_feedback_shows_the_other_sections_with_their_own_permissions(sign_in):
+    _person("lead@example.com", "viewer", ["feedback:read", "review:read", "lessons:read", "inbox:read"])
+    at = _open(FEEDBACK, "lead@example.com", sign_in)
+    assert not at.exception and _subheaders(at) == [
+        "Accuracy (share of replies rated helpful)", "To review", "Unsupported figures", "Lessons", "Support requests",
+        "Conversation ratings"]
+
+
+def test_feedback_refuses_a_person_without_feedback_read(sign_in):
+    _person("desk@example.com", "editor", ["inbox:read", "review:read"])
+    at = _open(FEEDBACK, "desk@example.com", sign_in)
+    assert [e.value for e in at.error] == ["This account may not open this page."]

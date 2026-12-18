@@ -261,6 +261,25 @@ STAFF_PASSWORD_HASHES=ana@example.com=scrypt$<salt>$<hash>,bob@example.com=scryp
 After 5 wrong attempts a username waits 15 minutes. A wrong username and a wrong password get the same message. The
 idle timeout and the allowlist check apply as with OIDC; **Sign out** is at the top of every staff page.
 
+**Access (users, roles, groups, ACL templates).** Administrators manage who may sign in on **Access** (admin-only link in
+the staff menu), with no restart. A *role* has a tier (admin, editor, viewer or translator: the staff role every page
+checks) and ACL templates (named sets of `resource:action` permissions, e.g. `content:write`). A *group* hands roles to
+its members. Nothing is deleted: users are disabled, roles, groups and templates archived, and the Audit tab lists every
+change. Until the first staff user exists, the `STAFF_*` lists decide as before. To switch over, open **Access > Users >
+Import users from the environment lists** (the same as `POST /v1/rbac/seed`); from then on the database decides.
+`STAFF_ADMINS` always stay administrators and are managed in the environment only, so a bad edit cannot lock everyone
+out. You cannot change your own roles or group membership, and the last administrator cannot be removed.
+
+```
+# Add a viewer through the staff API (admin token; the person is then given a role on the Access page)
+curl -X POST "$EVA_API_URL/v1/rbac/users" -H "Authorization: Bearer $EVA_API_ADMIN_TOKEN" \
+     -H "X-Eva-Actor: ana@example.com" -H "Idempotency-Key: add-bob-0001" \
+     -H "Content-Type: application/json" -d '{"email": "bob@example.com", "display_name": "Bob"}'
+```
+
+In password mode a database user still needs a hash in `STAFF_PASSWORD_HASHES`. Permissions are enforced on the Access page
+and its routes today; the other pages still check the tier.
+
 A browser refresh keeps you signed in (decided 2026-12-17): signing in puts a random token in a browser cookie
 (`eva_staff_session`, `SameSite=Strict`, `Secure` on https) and the database keeps only its SHA-256 and your email
 (`staff_sessions`, never the token). A refresh or a new tab resumes from the cookie and lands on the same page, as long
@@ -626,6 +645,7 @@ More docs: `USER_GUIDE.md` (staff and operator walkthrough), `docs/BEST_PRACTICE
 | `handoff_mail.py` | Handoff email to staff when a ticket is created (stdlib `smtplib`, background thread, TLS unless localhost); called only by `escalation.create_handoff`. |
 | `static/eva-widget.js` | Website chat widget: launcher button, greeting bubble, chat panel (Eva in an iframe, `?widget=1`; `data-product` starts it on one product). One `<script>` line embeds it; `static/demo.html` shows it. Needs `server.enableStaticServing` (in `.streamlit/config.toml`). |
 | `i18n.py` | Customer-screen text: `texts(lang)` (approved translations, else English per line), the enabled languages, and the translation actions with their rights checks. `TEXT` is only the first-run defaults. |
+| `pages/access.py` | Access page (administrators): staff users, roles, groups, ACL templates and their audit trail. |
 | `pages/translations.py`, `machine_translate.py` | Translations page (statuses, filters, languages) and the Google Cloud Translation client for Pre-translate. |
 | `staff.py` | Staff sign-in (OIDC, or username + per-person hashed password; allowlist roles, idle timeout, sign-out), staff-page CSS and the links between the staff pages. |
 | `db.py` | The only module with SQL. Schema changes: append to `db.MIGRATIONS`. |

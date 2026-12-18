@@ -81,9 +81,27 @@ def add_edge_cases():
     db.add_reply_template(synth.EDITOR, "general", "both", "Ευχαριστώ " + GREEK, "Reply text " + GREEK)  # reply_templates
     db.save_grid_layout(synth.EDITOR, "translations.lines", [{"colId": "key", "width": 180, "sort": "asc", "sortIndex": 0}])  # grid_layouts
     db.create_staff_session(synth.EDITOR, "e" * 64)  # staff_sessions
+    add_rbac_rows()
     db.health_write()
     ids.update(add_extreme_ids())
     return ids
+
+
+def add_rbac_rows():
+    """One row in each RBAC table (migration 37): users, roles, ACL templates, groups, their links and the audit trail."""
+    with raw.connect() as conn:
+        conn.execute("INSERT INTO staff_users (email, display_name, created_by) VALUES (?, ?, ?)",
+                     ("agent@example.com", "Πράκτορας " + GREEK, synth.EDITOR))
+        conn.execute("INSERT INTO rbac_roles (name, tier, created_by) VALUES (?, ?, ?)", ("Support " + GREEK, "viewer", synth.EDITOR))
+        conn.execute("INSERT INTO rbac_templates (name, created_by) VALUES (?, ?)", ("Read tickets", synth.EDITOR))
+        conn.execute("INSERT INTO rbac_groups (name, created_by) VALUES (?, ?)", ("Night shift", synth.EDITOR))
+        conn.execute("INSERT INTO rbac_template_perms (template_id, permission) VALUES (1, ?)", ("tickets:read",))
+        conn.execute("INSERT INTO rbac_role_templates (role_id, template_id) VALUES (1, 1)")
+        conn.execute("INSERT INTO rbac_user_roles (email, role_id) VALUES (?, 1)", ("agent@example.com",))
+        conn.execute("INSERT INTO rbac_group_roles (group_id, role_id) VALUES (1, 1)")
+        conn.execute("INSERT INTO rbac_group_members (group_id, email) VALUES (1, ?)", ("agent@example.com",))
+        conn.execute("INSERT INTO rbac_events (actor, action, target_type, target_id) VALUES (?, ?, ?, ?)",
+                     (synth.EDITOR, "create", "role", "1"))
 
 
 def add_extreme_ids():

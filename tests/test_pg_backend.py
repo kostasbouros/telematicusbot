@@ -208,7 +208,7 @@ def test_checkpoint_is_a_no_op(pg_app):
 @pytest.mark.no_eva_db
 def test_schema_version(pg_app):
     db.init_db()  # no migrator URL: only the version check, which passes on the migrated clone
-    assert db.schema_version() == 36
+    assert db.schema_version() == 37
 
 
 def test_sqlite_conn_has_the_same_members(monkeypatch):

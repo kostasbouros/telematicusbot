@@ -641,3 +641,212 @@ def reset_bucket(body: RateBucketReset, request: Request, principal: Principal =
     request.state.audit_action = "rate_bucket_reset"
     request.state.audit_count = 1
     return Response(status_code=204)
+
+
+# --- RBAC (docs/decisions/0001-db-driven-rbac.md): administrators only; thin wrappers over db.rbac_* ---------------------
+
+ADMIN_READ = access(("admin:read",), role="admin")
+ADMIN_WRITE = access(("admin:write",), role="admin")
+UNATTRIBUTED_READ = access(("admin:read",), role=None)  # sign-in asks who a person is before they have a role
+Name = Annotated[str, Field(max_length=db.RBAC_NAME_MAX)]  # the db judges the rest, with a message the page shows
+Email = Annotated[str, Path(max_length=250)]
+
+
+class NewUser(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(max_length=250)
+    display_name: Name = ""
+
+
+class UserPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    display_name: Name | None = None
+    status: str | None = Field(default=None, max_length=20)
+
+
+class NewRole(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Name
+    tier: str = Field(max_length=20)
+
+
+class RolePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Name | None = None
+    tier: str | None = Field(default=None, max_length=20)
+    archived: bool | None = None
+
+
+class NewTemplate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Name
+    permissions: list[str] = Field(max_length=200)
+
+
+class NamePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Name | None = None
+    archived: bool | None = None
+
+
+class Permissions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    permissions: list[str] = Field(max_length=200)
+
+
+class Ids(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[int] = Field(max_length=200)
+
+
+class Emails(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    emails: list[str] = Field(max_length=1000)
+
+
+class NewGroup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Name
+
+
+def _rbac(method, path, function, operation_id, summary, **options):
+    return _route(method, path, [function], operation_id, summary, role="admin",
+                  scope="admin:read" if method == "get" else "admin:write", **options)
+
+
+def _items(function, *args):
+    return JSONResponse({"items": dbcall.call(function, *args)})
+
+
+def _done(function, *args):
+    dbcall.call(function, *args)
+    return Response(status_code=204)
+
+
+def _created(request, principal, path, payload, function, *args, field):
+    return chat.keyed(request, principal, path, {"actor": principal.actor, **payload},
+                      lambda: {field: dbcall.call(function, principal.actor, *args)}, status=201)
+
+
+@_rbac("get", "/v1/rbac/users", "rbac_users", "get_rbac_users", "Staff users with their role ids")
+def rbac_users(_=Depends(ADMIN_READ)):
+    return _items(db.rbac_users)
+
+
+@_rbac("post", "/v1/rbac/users", "rbac_create_user", "post_rbac_users", "Add a staff user", status_code=201)
+def rbac_create_user(body: NewUser, request: Request, principal: Principal = Depends(ADMIN_WRITE)):
+    return _created(request, principal, "/v1/rbac/users", body.model_dump(), db.rbac_create_user, body.email,
+                    body.display_name, field="email")
+
+
+@_rbac("patch", "/v1/rbac/users/{email}", "rbac_update_user", "patch_rbac_users_email",
+       "Rename, disable or re-enable a user (users are never deleted)", status_code=204)
+def rbac_update_user(email: Email, body: UserPatch, principal: Principal = Depends(ADMIN_WRITE)):
+    return _done(db.rbac_update_user, principal.actor, email, body.display_name, body.status)
+
+
+@_rbac("put", "/v1/rbac/users/{email}/roles", "rbac_set_user_roles", "put_rbac_users_email_roles",
+       "Replace a user's roles", status_code=204)
+def rbac_set_user_roles(email: Email, body: Ids, principal: Principal = Depends(ADMIN_WRITE)):
+    return _done(db.rbac_set_user_roles, principal.actor, email, body.ids)
+
+
+@_rbac("get", "/v1/rbac/roles", "rbac_roles", "get_rbac_roles", "Roles with their template ids")
+def rbac_roles(include_archived: bool = True, _=Depends(ADMIN_READ)):
+    return _items(db.rbac_roles, include_archived)
+
+
+@_rbac("post", "/v1/rbac/roles", "rbac_create_role", "post_rbac_roles", "Add a role", status_code=201)
+def rbac_create_role(body: NewRole, request: Request, principal: Principal = Depends(ADMIN_WRITE)):
+    return _created(request, principal, "/v1/rbac/roles", body.model_dump(), db.rbac_create_role, body.name, body.tier,
+                    field="id")
+
+
+@_rbac("patch", "/v1/rbac/roles/{id}", "rbac_update_role", "patch_rbac_roles_id",
+       "Rename, change the tier of, archive or restore a role", status_code=204)
+def rbac_update_role(role_id: Annotated[int, Path(alias="id")], body: RolePatch,
+                     principal: Principal = Depends(ADMIN_WRITE)):
+    return _done(db.rbac_update_role, principal.actor, role_id, body.name, body.tier, body.archived)
+
+
+@_rbac("put", "/v1/rbac/roles/{id}/templates", "rbac_set_role_templates", "put_rbac_roles_id_templates",
+       "Replace the ACL templates a role grants", status_code=204)
+def rbac_set_role_templates(role_id: Annotated[int, Path(alias="id")], body: Ids,
+                            principal: Principal = Depends(ADMIN_WRITE)):
+    return _done(db.rbac_set_role_templates, principal.actor, role_id, body.ids)
+
+
+@_rbac("get", "/v1/rbac/templates", "rbac_templates", "get_rbac_templates", "ACL templates with their permissions")
+def rbac_templates(include_archived: bool = True, _=Depends(ADMIN_READ)):
+    return _items(db.rbac_templates, include_archived)
+
+
+@_rbac("post", "/v1/rbac/templates", "rbac_create_template", "post_rbac_templates", "Add an ACL template",
+       status_code=201)
+def rbac_create_template(body: NewTemplate, request: Request, principal: Principal = Depends(ADMIN_WRITE)):
+    return _created(request, principal, "/v1/rbac/templates", body.model_dump(), db.rbac_create_template, body.name,
+                    body.permissions, field="id")
+
+
+@_rbac("patch", "/v1/rbac/templates/{id}", "rbac_update_template", "patch_rbac_templates_id",
+       "Rename, archive or restore a template", status_code=204)
+def rbac_update_template(template_id: Annotated[int, Path(alias="id")], body: NamePatch,
+                         principal: Principal = Depends(ADMIN_WRITE)):
+    return _done(db.rbac_update_template, principal.actor, template_id, body.name, body.archived)
+
+
+@_rbac("put", "/v1/rbac/templates/{id}/permissions", "rbac_set_template_permissions",
+       "put_rbac_templates_id_permissions", "Replace a template's permissions", status_code=204)
+def rbac_set_template_permissions(template_id: Annotated[int, Path(alias="id")], body: Permissions,
+                                  principal: Principal = Depends(ADMIN_WRITE)):
+    return _done(db.rbac_set_template_permissions, principal.actor, template_id, body.permissions)
+
+
+@_rbac("get", "/v1/rbac/groups", "rbac_groups", "get_rbac_groups", "Groups with their members and role ids")
+def rbac_groups(include_archived: bool = True, _=Depends(ADMIN_READ)):
+    return _items(db.rbac_groups, include_archived)
+
+
+@_rbac("post", "/v1/rbac/groups", "rbac_create_group", "post_rbac_groups", "Add a group", status_code=201)
+def rbac_create_group(body: NewGroup, request: Request, principal: Principal = Depends(ADMIN_WRITE)):
+    return _created(request, principal, "/v1/rbac/groups", body.model_dump(), db.rbac_create_group, body.name, field="id")
+
+
+@_rbac("patch", "/v1/rbac/groups/{id}", "rbac_update_group", "patch_rbac_groups_id",
+       "Rename, archive or restore a group", status_code=204)
+def rbac_update_group(group_id: Annotated[int, Path(alias="id")], body: NamePatch,
+                      principal: Principal = Depends(ADMIN_WRITE)):
+    return _done(db.rbac_update_group, principal.actor, group_id, body.name, body.archived)
+
+
+@_rbac("put", "/v1/rbac/groups/{id}/members", "rbac_set_group_members", "put_rbac_groups_id_members",
+       "Replace a group's members", status_code=204)
+def rbac_set_group_members(group_id: Annotated[int, Path(alias="id")], body: Emails,
+                           principal: Principal = Depends(ADMIN_WRITE)):
+    return _done(db.rbac_set_group_members, principal.actor, group_id, body.emails)
+
+
+@_rbac("put", "/v1/rbac/groups/{id}/roles", "rbac_set_group_roles", "put_rbac_groups_id_roles",
+       "Replace the roles a group grants its members", status_code=204)
+def rbac_set_group_roles(group_id: Annotated[int, Path(alias="id")], body: Ids,
+                         principal: Principal = Depends(ADMIN_WRITE)):
+    return _done(db.rbac_set_group_roles, principal.actor, group_id, body.ids)
+
+
+@_rbac("get", "/v1/rbac/events", "rbac_events", "get_rbac_events", "The RBAC audit trail, newest first")
+def rbac_events(limit: Annotated[int, Query(ge=1, le=1000)] = 200, _=Depends(ADMIN_READ)):
+    return _items(db.rbac_events, limit)
+
+
+@_rbac("post", "/v1/rbac/seed", "rbac_seed_from_env", "post_rbac_seed",
+       "One-time import of the STAFF_* allowlists into staff users and built-in roles")
+def rbac_seed_from_env(principal: Principal = Depends(ADMIN_WRITE)):
+    return JSONResponse(dbcall.call(db.rbac_seed_from_env, principal.actor))
+
+
+@_route("get", "/v1/rbac/access", ["resolve_access"], "get_rbac_access",
+        "The tier and permissions of one staff email (sign-in asks this before the person has a role)", role="staff",
+        scope="admin:read")
+def rbac_access(email: Annotated[str, Query(max_length=250)], _=Depends(UNATTRIBUTED_READ)):
+    tier, permissions = dbcall.call(db.resolve_access, email)
+    return JSONResponse({"tier": tier, "permissions": sorted(permissions)})

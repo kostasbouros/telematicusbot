@@ -113,7 +113,8 @@ def test_contract_through_api(name, over_http, world, tmp_path):  # noqa: F811
 
 
 def test_every_routed_function_has_a_contract_case():
-    assert set(store.ROUTED) <= set(CASES)
+    # NOT_CHARACTERISED = new functions with nothing legacy to freeze (their own tests: tests/test_rbac_*.py, test_api_rbac.py)
+    assert set(store.ROUTED) - set(contract.NOT_CHARACTERISED) <= set(CASES)
 
 
 @pytest.mark.parametrize("name", ROUTED_CASES)

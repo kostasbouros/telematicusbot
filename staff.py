@@ -34,12 +34,25 @@ STAFF_CSS = """
 """
 
 
+def _tier(email):
+    """The tier the data API gives this email (the allowlists, or the RBAC tables once staff users exist); None for
+    nobody. Any failure denies: nobody gets in because the check could not run."""
+    try:
+        return store.resolve_access(email)[0]
+    except Exception as exc:
+        logging.warning("staff access lookup failed: %s", type(exc).__name__)
+        return None
+
+
 def _role(email):
-    if email in config.STAFF_EDITORS | config.STAFF_ADMINS:
-        return "editor"
-    if email in config.STAFF_VIEWERS:
-        return "viewer"
-    return "translator" if email in config.STAFF_TRANSLATORS | config.STAFF_TRANSLATION_ADMINS else None
+    """The page role: administrators count as editors on the pages."""
+    tier = _tier(email)
+    return "editor" if tier == "admin" else tier
+
+
+def _api_role(email, role):
+    """The role the staff API is told: 'admin' for an administrator, otherwise the page role."""
+    return "admin" if role == "editor" and _tier(email) == "admin" else role
 
 
 def require_staff(allow=("editor", "viewer")):
@@ -52,8 +65,7 @@ def require_staff(allow=("editor", "viewer")):
         st.error("This account can open only the Translations page.")
         st.stop()
     actor = staff_email()
-    api_role = "admin" if actor in config.STAFF_ADMINS else role
-    store.client.bind_staff(actor, api_role)
+    store.client.bind_staff(actor, _api_role(actor, role))
     return role
 
 
@@ -80,7 +92,7 @@ def _signed_in_role():
         st.error("This account is not allowed to open the staff pages.")
         st.button("Sign out", on_click=st.logout)
         st.stop()
-    api_staff_token = store.client.bind_staff(email, "admin" if email in config.STAFF_ADMINS else role)
+    api_staff_token = store.client.bind_staff(email, _api_role(email, role))
     try:
         active = db.staff_seen(email, config.STAFF_IDLE_MINUTES)
     finally:
@@ -111,7 +123,7 @@ def session_active(role="editor"):
     email = staff_email()
     if not email or _role(email) != role:
         return False
-    api_role = "admin" if email in config.STAFF_ADMINS else role
+    api_role = _api_role(email, role)
     if config.STAFF_AUTH == "password":
         seen = st.session_state.get("staff_seen")
         if seen and time.time() - seen > config.STAFF_IDLE_MINUTES * 60:
@@ -136,7 +148,7 @@ def run_signed_in(call, *args, role="editor"):
     if not session_active(role):
         return None
     email = staff_email()
-    token = store.client.bind_staff(email, "admin" if email in config.STAFF_ADMINS else role)
+    token = store.client.bind_staff(email, _api_role(email, role))
     try:
         return call(*args)
     finally:
@@ -155,6 +167,12 @@ def staff_email():
 def is_admin():
     """May change settings (STAFF_ADMINS)."""
     return (staff_email() or "") in config.STAFF_ADMINS
+
+
+def is_rbac_admin():
+    """May manage staff users, roles, groups and ACL templates (pages/access.py): the administrator tier, from the
+    environment break-glass list or the RBAC tables."""
+    return _tier(staff_email() or "") == "admin"
 
 
 def is_translation_admin():
@@ -263,7 +281,7 @@ def _remember(email, role):
     """Store this sign-in's token hash and queue the cookie for the browser. Never blocks the sign-in."""
     token = secrets.token_urlsafe(32)
     digest = _token_hash(token)
-    bound = store.client.bind_staff(email, "admin" if email in config.STAFF_ADMINS else role)
+    bound = store.client.bind_staff(email, _api_role(email, role))
     try:
         db.create_staff_session(email, digest)
     except Exception as exc:
@@ -291,7 +309,7 @@ def _sign_out():
     if config.STAFF_AUTH == "password":
         user, digest = st.session_state.get("staff_user"), st.session_state.get("staff_token_hash")
         if user and digest:  # a callback runs before require_staff binds anyone: bind this one call
-            bound = store.client.bind_staff(user, "admin" if user in config.STAFF_ADMINS else (_role(user) or "viewer"))
+            bound = store.client.bind_staff(user, _api_role(user, _role(user) or "viewer"))
             try:
                 db.end_staff_session(user, digest)
             except Exception as exc:
@@ -354,7 +372,7 @@ def _password_gate():
         st.stop()
     role = _role(email)
     if check_password(email, password) and role:
-        api_staff_token = store.client.bind_staff(email, "admin" if email in config.STAFF_ADMINS else role)
+        api_staff_token = store.client.bind_staff(email, _api_role(email, role))
         try:
             db.reset_bucket(f"login:{email}")  # only failures count against the limit; a success clears them
         finally:
@@ -431,6 +449,8 @@ def staff_nav():
         ("pages/lessons.py", "Lessons", ":material/school:"),
         ("pages/translations.py", "Translations", ":material/translate:"),
     ]
+    if is_rbac_admin():
+        links.append(("pages/access.py", "Access", ":material/key:"))
     if role == "translator":  # the only page a translator may open
         links = links[-1:]
     for col, (page, label, icon) in zip(st.columns(len(links)), links):

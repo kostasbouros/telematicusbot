@@ -550,7 +550,7 @@ Open questions: accept or change risk 1 and decide whether to split the portal p
 - **Boot guard** (`boot_guard.py`): the Streamlit process stops (exit 78, `os._exit`, because Streamlit catches
   `SystemExit`) when its environment or top-level Streamlit secrets hold any non-empty `DATABASE_*URL`, or `DB_PATH`
   naming a non-empty file. It prints names only. It runs as `python -m boot_guard` before Streamlit (image CMD,
-  checked in Cloud Build) and again at the top of `app.py` and in `staff._signed_in_role` (a staff page opened first).
+  covered by tests/test_boot_guard.py) and again at the top of `app.py` and in `staff._signed_in_role` (a staff page opened first).
   Empty values and a missing/empty file are allowed, so an image default `DB_PATH` cannot trip it.
 - **`EVA_ENV_FILE`** picks the dotenv file (`config.load_dotenv`), so the app and the API run from one folder with
   `.env.app` / `.env.api`.

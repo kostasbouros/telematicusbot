@@ -47,18 +47,22 @@ browser ──https──> Cloud Run service "eva" ┌ app  :8501 (Streamlit) �
 gcloud config set project PROJECT_ID
 gcloud config set run/region europe-west1
 gcloud services enable run.googleapis.com sqladmin.googleapis.com artifactregistry.googleapis.com \
-  cloudbuild.googleapis.com secretmanager.googleapis.com servicenetworking.googleapis.com dns.googleapis.com
+  secretmanager.googleapis.com servicenetworking.googleapis.com dns.googleapis.com
 ```
 
 ### A2. Build the image
-Create the registry once, then let Cloud Build build and push. `cloudbuild.yaml` also proves the app refuses
-database settings before the image is pushed.
+Create the registry once, then build the image from the `Dockerfile` on your machine (or the VM) and push it. The repo
+has no Cloud Build config.
 ```bash
 gcloud artifacts repositories create eva --repository-format=docker --location=europe-west1
-gcloud builds submit --config cloudbuild.yaml --substitutions=COMMIT_SHA=$(git rev-parse --short HEAD) .
+gcloud auth configure-docker europe-west1-docker.pkg.dev
+IMAGE=europe-west1-docker.pkg.dev/PROJECT_ID/eva/eva:$(git rev-parse --short HEAD)
+docker build -t "$IMAGE" .
+# the app role must refuse database settings: this must print 78
+docker run --rm -e DATABASE_URL=postgresql://synthetic.invalid/eva "$IMAGE" python -m boot_guard; echo $?
+docker push "$IMAGE"
 ```
-The image is `europe-west1-docker.pkg.dev/PROJECT_ID/eva/eva:<sha>`. For automatic builds, connect the GitHub repo to a
-Cloud Build trigger with configuration `cloudbuild.yaml`.
+The image is `europe-west1-docker.pkg.dev/PROJECT_ID/eva/eva:<sha>`.
 
 ### A3. Private network for the database
 Cloud SQL with a private IP needs *private services access* on your VPC (done once per project). This guide uses the
@@ -282,16 +286,16 @@ repository github.com/mktaop/googlecloudrun (Dockerfile, requirements.txt, app.p
 `gcp_instructions.pdf`. Checked on 2026-12-14 against the repository files, the PDF and the current Google Cloud
 documentation. The video itself could not be played by the checking tools.
 
-The video's pattern is sound and Eva follows it: build a Docker image with Cloud Build, store it in Artifact Registry,
+The video's pattern is sound and Eva follows it: build a Docker image, store it in Artifact Registry,
 deploy it to Cloud Run. Each step of the PDF, checked:
 
 | step in the PDF | verdict | note |
 |---|---|---|
-| `git clone`, then `python3 -m venv gemini_mtgcalc`, `source gemini-trial/bin/activate`, `pip install -r requirements.txt` | **error, and not needed** | The venv is created as `gemini_mtgcalc` but activated as `gemini-trial`, so the activate line fails. A local venv is not used for the deploy anyway: Cloud Build installs the packages inside the image. The `git clone` line has no URL. |
+| `git clone`, then `python3 -m venv gemini_mtgcalc`, `source gemini-trial/bin/activate`, `pip install -r requirements.txt` | **error, and not needed** | The venv is created as `gemini_mtgcalc` but activated as `gemini-trial`, so the activate line fails. A local venv is not used for the deploy anyway: the Dockerfile installs the packages inside the image. The `git clone` line has no URL. |
 | `export AR_REPO='gemini_mtgcalc_repo'`, `export SERVICE_NAME='gemini_mtgcalc_streamlit_app'` | **likely to fail** | Use lowercase letters, digits and hyphens (`eva`, `eva-app`). The Google pages checked do not list the allowed characters, but Cloud Run service names are DNS-style names and refuse underscores. Service names must be 49 characters or fewer (documented). |
 | `gcloud artifacts repositories create ... --repository-format=Docker` | correct | The docs write `docker` in lowercase. Eva's guide does the same (A2). |
-| `gcloud auth configure-docker REGION-docker.pkg.dev` | not needed here | Only needed to push from your own machine with `docker push`. `gcloud builds submit` pushes from Cloud Build. Harmless. |
-| `gcloud builds submit --tag REGION-docker.pkg.dev/...` | correct | The PDF breaks this line after `$GCP_REGION-`. Copied as shown, the line break splits the command: keep it on one line. With no tag, the image is `:latest`; Eva tags each build with the commit (`cloudbuild.yaml`) so a rollback can name the previous one. |
+| `gcloud auth configure-docker REGION-docker.pkg.dev` | not needed here | Needed here: A2 pushes from your own machine with `docker push`. |
+| `gcloud builds submit --tag REGION-docker.pkg.dev/...` | correct | The PDF breaks this line after `$GCP_REGION-`. Copied as shown, the line break splits the command: keep it on one line. With no tag, the image is `:latest`; Eva tags each build with the commit (A2) so a rollback can name the previous one. |
 | `gcloud run deploy --port=8080 ...` with the Dockerfile running `streamlit run app.py --server.port=8080 --server.address=0.0.0.0` | correct | The ports match, and Cloud Run requires listening on `0.0.0.0` (documented). Eva listens on 8501, so it uses `containerPort: 8501`. |
 | `--allow-unauthenticated` | correct for a public chat | Eva grants the same (`allUsers` as invoker, A7). Staff pages are protected by Eva's own sign-in. |
 | `--platform=managed` | harmless | The only Cloud Run platform today. |

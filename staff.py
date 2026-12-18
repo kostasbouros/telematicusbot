@@ -169,6 +169,12 @@ def is_admin():
     return (staff_email() or "") in config.STAFF_ADMINS
 
 
+def is_rbac_admin():
+    """May manage staff users, roles, groups and ACL templates (pages/access.py): the administrator tier, from the
+    environment break-glass list or the RBAC tables."""
+    return _tier(staff_email() or "") == "admin"
+
+
 def is_translation_admin():
     """May approve translations, edit English and manage languages (STAFF_TRANSLATION_ADMINS or STAFF_ADMINS)."""
     return i18n.can_review(staff_email())
@@ -443,6 +449,8 @@ def staff_nav():
         ("pages/lessons.py", "Lessons", ":material/school:"),
         ("pages/translations.py", "Translations", ":material/translate:"),
     ]
+    if is_rbac_admin():
+        links.append(("pages/access.py", "Access", ":material/key:"))
     if role == "translator":  # the only page a translator may open
         links = links[-1:]
     for col, (page, label, icon) in zip(st.columns(len(links)), links):

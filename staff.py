@@ -1,5 +1,7 @@
 """Sign-in gate shared by the staff pages (admin, usage & audit, feedback, weekly review, lessons)."""
 import base64
+import calendar
+import datetime
 import hashlib
 import hmac
 import json
@@ -439,6 +441,15 @@ def ticket_text(ticket, field):
         return unmask(text, json.loads(ticket["token_map"]))
     except ValueError:
         return text
+
+
+def privacy_due(received):
+    """The date one month after a privacy request was received ('YYYY-MM-DD HH:MM:SS' in, 'YYYY-MM-DD' out), the day
+    clamped to the month's length (31 Jan -> 28/29 Feb): the GDPR reply deadline staff track (evaluation #11)."""
+    day = datetime.date.fromisoformat(str(received)[:10])
+    year, month = divmod(day.year * 12 + day.month, 12)
+    month += 1
+    return day.replace(year=year, month=month, day=min(day.day, calendar.monthrange(year, month)[1])).isoformat()
 
 
 def browser(user_agent):

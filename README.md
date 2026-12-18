@@ -417,6 +417,10 @@ and purged with the chat.
 customer:
 - Inside those hours, the request banner says a colleague can join, and the chat checks for staff replies every 5 seconds (`st.fragment`).
 - Outside them, only the callback is offered.
+- Privacy requests: when a customer asks to see or delete their data, Eva files a `privacy_request` and says only that identity is
+  checked first and the answer comes within a month; she never says whether data exists. Set `PRIVACY_NOTIFY_EMAILS` (Admin >
+  Settings > Notifications) to the privacy mailbox; staff see these on Feedback > Privacy requests with a due date. They are not
+  sent to Zoho Desk.
 - Contact details once: if Eva already has the customer's phone (and name) from a request in this chat, a second request for
   another vehicle reuses them instead of asking again. A short privacy notice sits under the AI notice, so the customer reads how
   the phone number is used before any form or question asks for it (Admin > Translations can edit it per language).

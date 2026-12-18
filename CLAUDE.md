@@ -148,6 +148,12 @@
   only; escalate_to_human keeps NO confirmation step on purpose (docs/REPLY_FLOW_REVIEW.md, tests/test_security.py). The privacy
   notice (i18n privacy_notice / privacy_label, [COUNSEL] placeholder wording) renders under the AI notice, so it is on screen
   before the form or Eva asks for a phone number; translators edit it like any i18n line.
+- Privacy route (2026-12-18, evaluation #11): request_type privacy_request (access, correction, deletion). Mail goes to
+  PRIVACY_NOTIFY_EMAILS (Admin > Settings only, never committed; empty = HANDOFF_NOTIFY_EMAILS, so it is never lost), is not mirrored
+  to Zoho Desk, and shows in its own 'Privacy requests' table on the Feedback page with a due date one month after created_at
+  (staff.privacy_due). The tool result (PRIVACY_MESSAGE) tells Eva: identity is verified first, answer within one month, never say
+  whether data exists, never promise access or deletion. Eva does not detect privacy intent in code: the model picks the type.
+  The deletion itself is still staff work (Audit > erase); nothing is deleted automatically.
 - Handoff email (handoff_mail.py, 2026-12-15): escalation.create_handoff emails HANDOFF_NOTIFY_EMAILS once per new
   ticket (full details, background thread, TLS unless localhost, log = exception class only). The address is set in
   Admin > Settings only: never commit it (the repository is public); never show it to the customer or a model.

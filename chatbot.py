@@ -66,6 +66,9 @@ NOT_FROM_CUSTOMER = ("The {field} must be exactly what the customer typed in thi
                      "[PHONE_1]). Ask the customer for it.")
 TICKET_MESSAGE = ("Give the customer this request number and say a colleague will call them back. Do not say "
                   "you are connecting, transferring or handing over the chat, and do not promise a time.")
+PRIVACY_MESSAGE = ("Give the customer this request number. Tell them the privacy team verifies their identity before it "
+                   "acts and answers within one month. Do not say or hint whether any data about them exists, and do not "
+                   "promise access or deletion. Do not say a colleague will call back at a time.")
 TICKET_HOURS = " Colleagues call back during these hours: {hours}."
 USE_UPDATE = ("This chat already has an open request for this vehicle ({number}). Do not open another: call "
               "update_request with what the customer added. If it is a different vehicle, ask for its plate first.")
@@ -1212,7 +1215,7 @@ class ChatBot:
         summary_text = " ".join(_norm(func_params["summary"]).split())
         key = hashlib.sha256(f"{func_name}:{summary_text}".encode()).hexdigest()
         if existing := db.ticket_by_key(cid, key):
-            return "duplicate", {"request_number": db.request_number(existing), "message": self._ticket_message()}
+            return "duplicate", {"request_number": db.request_number(existing), "message": self._ticket_message(func_params.get("request_type"))}
         if open_ticket := self._open_ticket(cid, contact.get("plate")):  # one fault, one ticket
             return "use_update", {"error": USE_UPDATE.format(number=db.request_number(open_ticket["id"]))}
         if len(db.list_tickets(cid)) >= config.MAX_TICKETS_PER_CONVERSATION:
@@ -1237,10 +1240,13 @@ class ChatBot:
         db.set_handoff_reason(cid, f"model_{kind}")
         self.ss.handoff_ticket, self.ss.handoff_urgency = ticket, params.get("urgency")
         self.ss.confirm_pending_turn = None
-        return "ok", {"request_number": db.request_number(ticket), "message": self._ticket_message()}
+        return "ok", {"request_number": db.request_number(ticket), "message": self._ticket_message(func_params.get("request_type"))}
 
-    def _ticket_message(self):
-        """The tool result text for a filed request: a callback promise, plus the staff-set hours when there are any."""
+    def _ticket_message(self, request_type=None):
+        """The tool result text for a filed request: a callback promise, plus the staff-set hours when there are any. A
+        privacy request gets the privacy rules instead (evaluation #11)."""
+        if request_type == "privacy_request":
+            return PRIVACY_MESSAGE
         hours = business_hours_line(self.lang)
         return TICKET_MESSAGE + (TICKET_HOURS.format(hours=hours) if hours else "")
 

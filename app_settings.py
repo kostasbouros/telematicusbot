@@ -211,6 +211,11 @@ SETTINGS = {s.name: s for s in [
        "Staff addresses emailed when a customer asks for a person (a callback request or a handoff), separated by "
        "commas. Never shown to customers. Empty = no email. The email holds the customer's name, phone, email and plate.",
        warn="The email carries personal data: send it only to company mailboxes."),
+    _s("PRIVACY_NOTIFY_EMAILS", "Notifications", "list", "",
+       "Address(es) of the privacy contact (DPO) emailed when a customer asks to see or delete their data, separated by "
+       "commas. Never shown to customers. Empty = those requests go to the staff addresses above. They are not sent to "
+       "Zoho Desk.",
+       warn="The email carries personal data: send it only to the company's privacy mailbox."),
     _s("SMTP_HOST", "Notifications", "text", "", "Mail server for the handoff email, e.g. smtp.office365.com. "
        "Empty = no email."),
     _s("SMTP_PORT", "Notifications", "int", "587", "Mail server port: 587 for STARTTLS, 465 for SSL.", 1, 65535),
@@ -357,7 +362,7 @@ def validate(name, raw):
     """(normalised value, None) or (None, a message saying what is wrong and how to fix it)."""
     s = SETTINGS[name]
     text = "" if raw is None else str(raw).strip()
-    if name == "HANDOFF_NOTIFY_EMAILS" or name == "SMTP_FROM":
+    if name in ("HANDOFF_NOTIFY_EMAILS", "PRIVACY_NOTIFY_EMAILS") or name == "SMTP_FROM":
         addresses = [p.strip() for p in text.split(",") if p.strip()]
         bad = next((a for a in addresses if not _EMAIL.fullmatch(a)), None)
         if bad or (name == "SMTP_FROM" and len(addresses) > 1):

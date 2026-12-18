@@ -114,6 +114,9 @@ STAFF_IDLE_MINUTES = float(_env("STAFF_IDLE_MINUTES", "30"))  # accepted default
 # Handoff email (handoff_mail.py, decided 2026-12-15): staff are emailed when a ticket is created. Empty recipients or
 # host = no email. The addresses are set in Admin > Settings only (never committed: the repository is public).
 HANDOFF_NOTIFY_EMAILS = [e.strip() for e in os.environ.get("HANDOFF_NOTIFY_EMAILS", "").split(",") if e.strip()]
+# Privacy requests (access, deletion; evaluation 2026-12-18 #11) go to their own mailbox, set in Admin > Settings only. Empty = they
+# use HANDOFF_NOTIFY_EMAILS, so a request is never lost.
+PRIVACY_NOTIFY_EMAILS = [e.strip() for e in os.environ.get("PRIVACY_NOTIFY_EMAILS", "").split(",") if e.strip()]
 SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
 SMTP_PORT = int(_env("SMTP_PORT", "587"))
 SMTP_TLS = _env("SMTP_TLS", "starttls")
@@ -323,7 +326,7 @@ def _tool(name, description, properties, required=None):
 REQUEST_TYPES = [
     "login_help", "account_change", "driver_id", "false_alert", "battery", "no_communication", "device_fault",
     "install", "deinstall", "cancellation_or_transfer", "billing", "new_service", "report", "how_to",
-    "platform_error", "other",
+    "platform_error", "privacy_request", "other",
 ]
 # Requests about one vehicle: a plate (as a token like [PLATE_1]) is required; an install may give a VIN instead.
 PLATE_REQUIRED = {"driver_id", "false_alert", "battery", "no_communication", "device_fault", "install",
@@ -339,7 +342,7 @@ TOOLS = [
     _tool(
         "create_support_request",
         "Open a support request for a person to follow up. Ask for any field that is missing, then read back the details "
-        "and call this only after the customer has said yes. One vehicle per request; if this chat already has an open request for the vehicle, use update_request instead. Customer details may appear as tokens like [PLATE_1], [PHONE_1] or "
+        "and call this only after the customer has said yes. For a request to see, correct or delete the customer's personal data use request_type privacy_request: never say whether any data exists and never promise deletion. One vehicle per request; if this chat already has an open request for the vehicle, use update_request instead. Customer details may appear as tokens like [PLATE_1], [PHONE_1] or "
         "[VIN]: pass them through unchanged, they count as provided. Returns the request number.",
         {
             "request_type": {"type": "string", "enum": REQUEST_TYPES},

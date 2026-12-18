@@ -23,10 +23,10 @@ def create_handoff(conversation_id, kind, fields, contact=None, idempotency_key=
         clean["token_map"] = json.dumps(token_map, ensure_ascii=False)
     ticket = db.create_ticket(conversation_id, kind, clean | (contact or {}), idempotency_key, max_tickets)
     outgoing = {k: unmask(v, pii or {}) if k in ("summary", "reason") else v for k, v in clean.items() if k != "payload"}
-    if handoff_mail.enabled():  # staff email (handoff_mail.py); never shown to the customer or sent to a model
-        handoff_mail.notify(ticket, db.request_number(ticket), conversation_id,
-                            outgoing | (contact or {}) | {"kind": kind, "product": product})
-    if handoff_mcp.enabled():  # mirror to Zoho Desk (handoff_mcp.py); same details as the email, same once-per-ticket rule
+    details = outgoing | (contact or {}) | {"kind": kind, "product": product}
+    if handoff_mail.enabled(details):  # staff email (handoff_mail.py); never shown to the customer or sent to a model
+        handoff_mail.notify(ticket, db.request_number(ticket), conversation_id, details)
+    if handoff_mcp.enabled() and details.get("request_type") != "privacy_request":  # its own queue, not Desk's  # mirror to Zoho Desk (handoff_mcp.py); same details as the email, same once-per-ticket rule
         handoff_mcp.notify(ticket, db.request_number(ticket), conversation_id,
                            outgoing | (contact or {})
                            | {"kind": kind, "product": product, "transcript": transcript or []})

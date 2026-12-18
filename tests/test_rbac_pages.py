@@ -152,3 +152,13 @@ def test_feedback_refuses_a_person_without_feedback_read(sign_in):
     _person("desk@example.com", "editor", ["inbox:read", "review:read"])
     at = _open(FEEDBACK, "desk@example.com", sign_in)
     assert [e.value for e in at.error] == ["This account may not open this page."]
+
+
+def test_marking_a_figure_reviewed_works_with_review_write_on_a_viewer_tier(sign_in):
+    cid = db.create_conversation("t")
+    db.append_messages(cid, [{"role": "assistant", "content": [{"type": "text", "text": "It costs €89."}]}],
+                       grounding_flags=["€89"])
+    _person("checker@example.com", "viewer", ["feedback:read", "review:read", "review:write"])
+    at = _open(FEEDBACK, "checker@example.com", sign_in)
+    next(b for b in at.button if b.label == "Reviewed").click().run(timeout=30)
+    assert not at.exception and db.list_grounding_flags() == []  # the callback ran, it did not silently do nothing

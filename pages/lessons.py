@@ -12,10 +12,11 @@ import config
 import store as db
 import lesson_policy
 from guardrails import safe_markdown
-from staff import friendly_error, notify, require_staff, show_notices, staff_email, staff_nav
+from staff import can, friendly_error, notify, require_staff, show_notices, staff_email, staff_nav
 
 st.title("Lessons")
-EDITOR = require_staff() == "editor"
+require_staff(read="lessons:read")
+EDITOR = can("lessons:write")
 staff_nav()
 show_notices()
 ME = staff_email()
@@ -102,7 +103,7 @@ def _active(lesson, now, categories):
 
 
 now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")  # same format as lessons.expires_at
-categories = db.list_categories(include_archived=False)
+categories = db.list_categories(include_archived=False) if can("content:write") else []  # promoting writes content
 by_status = {s: [x for x in db.list_lessons() if x["status"] == s] for s in ("proposed", "approved", "active",
                                                                               "retired")}
 for status, title in (("proposed", "Proposed"), ("approved", "Approved, not active"), ("active", "Active")):

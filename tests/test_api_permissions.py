@@ -74,3 +74,12 @@ def test_a_converted_gate_lets_in_exactly_the_tiers_its_old_role_did():
         for tier in db.RBAC_TIER_ORDER:
             assert (tier in auth.ACCEPTS[legacy_role]) == (permission in db.RBAC_TIER_PERMISSIONS[tier]), \
                 f"{permission} (was role={legacy_role}) changes access for the {tier} tier"
+
+
+def test_the_lesson_list_follows_the_lessons_read_permission_not_the_tier(api):
+    _person("tr@example.com", "translator", ["lessons:read"])  # a translator tier WITH it
+    _person("desk@example.com", "editor", ["inbox:read"])  # an editor tier WITHOUT it
+    allowed = api.http.get("/v1/lessons", params={"status": "all"}, headers=_headers("tr@example.com", "translator"))
+    assert allowed.status_code == 200
+    denied = api.http.get("/v1/lessons", params={"status": "all"}, headers=_headers("desk@example.com"))
+    assert (denied.status_code, denied.json()["code"]) == (403, "forbidden_role")

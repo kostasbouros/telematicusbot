@@ -67,7 +67,7 @@ def lessons(request: Request, status: str = "active", now: Now = None, product: 
             raise ProblemError("forbidden_scope")
         rows = dbcall.call(db.product_lessons if product else db.active_lessons, *([product, now] if product else [now]))
     else:
-        if not principal.actor or principal.role not in ("viewer", "editor", "admin"):
+        if not principal.actor or "lessons:read" not in principal.permissions:
             raise ProblemError("forbidden_role")
         if status == "active":
             rows = dbcall.call(db.product_lessons if product else db.active_lessons,

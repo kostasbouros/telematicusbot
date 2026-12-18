@@ -2485,7 +2485,8 @@ _RBAC_SETTINGS_ONLY = frozenset({"settings:write", "rbac:read", "rbac:write"})
 RBAC_TIER_PERMISSIONS = {
     "admin": RBAC_PERMISSIONS,
     "editor": RBAC_PERMISSIONS - _RBAC_SETTINGS_ONLY,
-    "viewer": frozenset(p for p in RBAC_PERMISSIONS if p.endswith(":read")) - _RBAC_SETTINGS_ONLY,
+    # No translations:read: the translation routes have always refused viewers (translator < viewer in ACCEPTS), kept as is.
+    "viewer": frozenset(p for p in RBAC_PERMISSIONS if p.endswith(":read")) - _RBAC_SETTINGS_ONLY - {"translations:read"},
     "translator": frozenset({"translations:read", "translations:write"}),
 }
 
@@ -2524,7 +2525,15 @@ def resolve_access(email):
                 "JOIN rbac_role_templates rt ON rt.template_id = t.id "
                 f"WHERE rt.role_id IN ({marks})", [r["id"] for r in roles]).fetchall()  # marks are '?' only
             tier = min((r["tier"] for r in roles), key=RBAC_TIER_ORDER.index)
-            return tier, frozenset(p[0] for p in permissions)
+            # A role with no template at all grants its tier's defaults (what the tier gave before permissions existed);
+            # once any template is attached, even an archived one, it grants exactly the templates' permissions.
+            templated = {row[0] for row in conn.execute("SELECT DISTINCT role_id FROM rbac_role_templates "
+                                                        f"WHERE role_id IN ({marks})", [r["id"] for r in roles]).fetchall()}
+            granted = {p[0] for p in permissions}
+            for r in roles:
+                if r["id"] not in templated:
+                    granted |= RBAC_TIER_PERMISSIONS[r["tier"]]
+            return tier, frozenset(granted)
     tier = _env_tier(email)
     return (tier, RBAC_TIER_PERMISSIONS[tier]) if tier else (None, frozenset())
 

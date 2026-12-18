@@ -125,3 +125,14 @@ def test_the_highest_tier_wins_and_translator_is_the_lowest():
     assert db.resolve_access("ana@example.com")[0] == "viewer"  # known limit: viewer + translator is a viewer (ADR 0001)
     _grant("ana@example.com", _role("E", "editor"))
     assert db.resolve_access("ana@example.com")[0] == "editor"
+
+
+def test_a_role_with_no_template_grants_its_tier_defaults_and_one_with_templates_grants_only_those():
+    _user("ana@example.com")
+    _grant("ana@example.com", _role("Plain viewer", "viewer"))
+    assert db.resolve_access("ana@example.com") == ("viewer", db.RBAC_TIER_PERMISSIONS["viewer"])
+    _user("bo@example.com")
+    _grant("bo@example.com", _role("Narrow", "editor", {"Just lessons": ["lessons:read"]}))
+    assert db.resolve_access("bo@example.com") == ("editor", frozenset({"lessons:read"}))
+    _archive("rbac_templates", "Just lessons")  # archiving the only template must not widen the role to its tier
+    assert db.resolve_access("bo@example.com") == ("editor", frozenset())

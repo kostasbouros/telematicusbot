@@ -10,8 +10,8 @@ from eva_api.auth import access
 from eva_api.openapi import problems_for
 
 router = APIRouter()
-VIEWER = access(("admin:read",), role="viewer")
-EDITOR = access(("admin:write",), role="editor")
+VIEWER = access(("admin:read",), role="viewer", permission="content:read")
+EDITOR = access(("admin:write",), role="editor", permission="content:write")
 ERRORS = problems_for(401, 403, 404, 409, 422, 429, 503, 500)
 
 

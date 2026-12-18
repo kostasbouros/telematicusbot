@@ -13,8 +13,8 @@ from eva_api.openapi import problems_for
 from eva_api.problems import ProblemError
 
 router = APIRouter()
-VIEWER = access(("admin:read",), role="viewer")
-ADMIN = access(("admin:write",), role="admin")
+VIEWER = access(("admin:read",), role="viewer", permission="settings:read")
+ADMIN = access(("admin:write",), role="admin", permission="settings:write")
 
 
 @router.get("/v1/settings/version", operation_id="get_settings_version", tags=["settings"],

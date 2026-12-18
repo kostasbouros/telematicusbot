@@ -12,8 +12,8 @@ from eva_api.openapi import problems_for
 from eva_api.problems import ProblemError
 
 router = APIRouter()
-TRANSLATOR_READ = access(("admin:read",), role="translator")
-TRANSLATOR_WRITE = access(("admin:write",), role="translator")
+TRANSLATOR_READ = access(("admin:read",), role="translator", permission="translations:read")
+TRANSLATOR_WRITE = access(("admin:write",), role="translator", permission="translations:write")
 ERRORS = problems_for(401, 403, 404, 409, 422, 429, 503, 500)
 _FIXED_LANGUAGES = {"el", "en"}
 

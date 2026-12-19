@@ -3,7 +3,7 @@
   or `EVA_TEST_BACKEND=postgres` + `DATABASE_URL_TEST`) | Eval estimate: `python evals/run_evals.py` (free) | Live evals: `--yes` (costs money; ask first)
 - Python 3.14+ (decided 2026-12-16: the Dockerfile and the dev machine already use it; CI tests only 3.14). Deps pinned with minimums in requirements.txt (google-genai, ollama, pypdf, python-docx approved
   2026-12-05; Authlib 2026-12-06; pillow 2026-12-07 (C08 image checks); Pre-translate = Google Cloud Translation v2 over
-  stdlib urllib, replaced libretranslate 2026-12-08; psycopg[binary,pool] 2026-12-11; streamlit-aggrid 2026-12-17, staff table layouts). No new deps without asking. Tests mock every model client; conftest pins config.MODELS.
+  stdlib urllib, replaced libretranslate 2026-12-08; psycopg[binary,pool] 2026-12-11; streamlit-aggrid 2026-12-17, staff table layouts; openpyxl 2026-12-19, Excel export). No new deps without asking. Tests mock every model client; conftest pins config.MODELS.
 - Prompt architecture (from Anthropic's customer support guide): system prompt = short IDENTITY only
   (prompts.identity(lang): the language of the reply: Greek, English, or a language staff enabled on pages/translations.py,
   whose ui_languages.name_en goes into the prompt; el/en never read the DB). Decided 2026-12-18 (evaluation #4): the
@@ -115,6 +115,12 @@
   empty the other STAFF_* lists decide (db.rbac_seed_from_env imports them). Nobody edits their own roles or group membership;
   the last active admin cannot be removed; refusals are ValueError (the API turns only ValueError into a message). Tiers stay the
   gate on the 17 existing pages/routes; granular can(user, permission) there is a follow-up. Resolve failure = deny.
+- Data export (2026-12-19, docs/decisions/0003-data-export.md): pages/export.py (editors, permission audit:write) -> store.export_datasets ->
+  POST /v1/export-datasets -> db.export_datasets (fixed column lists per table in db._EXPORT_SQL, never SELECT * on customer tables;
+  no hashes, args_hash or raw message JSON). exporter.py is pure (CSV, zip, xlsx, formula-injection guard, Athens window -> UTC); it is
+  the only module that imports openpyxl. The window is [from, to) in UTC 'YYYY-MM-DD HH:MM:SS'; a table over EXPORT_ROW_CAP (100,000)
+  refuses the export (409). One append-only export_events row per export (migration 39 on both backends): who, datasets, window, row
+  counts, never rows. Ticket text is unmasked for editors by exporter.finish (the token_map is then dropped from the file).
 - Staff tables (2026-12-17): every staff table is staff_grid.grid(grid_id, rows) (streamlit-aggrid, Community only), never
   st.dataframe. Each person's column widths, order, hidden columns and sort per grid_id are saved (db.grid_layouts via
   store.grid_layout / save_grid_layout / reset_grid_layout; identity from the session; ids and numbers only, no cell text;

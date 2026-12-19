@@ -49,6 +49,8 @@ SEED = [
     ("INSERT INTO rbac_groups (name, created_by) VALUES (?, ?)", ("probe", "a@example.com")),
     ("INSERT INTO rbac_events (actor, action, target_type, target_id) VALUES (?, ?, ?, ?)",
      ("a@example.com", "create", "role", "1")),
+    ("INSERT INTO export_events (actor, datasets, format, window_start, window_end, row_counts) "
+     "VALUES (?, ?, ?, ?, ?, ?)", ("a@example.com", "statistics", "csv", "2026-12-01 00:00:00", "2026-12-02 00:00:00", "{}")),
     ("INSERT INTO ui_strings (key) VALUES (?)", ("used",)),
     ("INSERT INTO ui_strings (key) VALUES (?)", ("unused",)),
     ("INSERT INTO ui_translations (key, lang, text, actor, status) VALUES (?, ?, ?, ?, ?)",
@@ -77,6 +79,8 @@ PROBES = {
     "rbac_groups_no_delete": "DELETE FROM rbac_groups",
     "rbac_events_no_update": "UPDATE rbac_events SET action = 'changed'",
     "rbac_events_no_delete": "DELETE FROM rbac_events",
+    "export_events_no_update": "UPDATE export_events SET actor = 'changed'",  # migration 39
+    "export_events_no_delete": "DELETE FROM export_events",
     "error_events_no_update": "UPDATE error_events SET code = 'changed'",
     "lessons_case_locked": "UPDATE lessons SET linked_case_id = 'case-1' WHERE text = 'approved lesson'",
     "lessons_no_delete": "DELETE FROM lessons WHERE text = 'proposed lesson'",
@@ -105,8 +109,9 @@ def expected(sqlite_ref):
 
 @pytest.mark.no_eva_db
 def test_every_trigger_has_a_probe(expected):
-    assert len(expected) == 36  # 25 + lessons_product_locked (migration 31) + the two error-log triggers (migration 32)
+    assert len(expected) == 38  # 25 + lessons_product_locked (migration 31) + the two error-log triggers (migration 32)
     #                             + the two reply_templates triggers (migration 34) + the six RBAC triggers (migration 37)
+    #                             + the two export_events triggers (migration 39)
     assert sorted(PROBES) == sorted(expected)
 
 

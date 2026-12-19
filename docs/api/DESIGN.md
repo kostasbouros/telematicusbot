@@ -49,6 +49,7 @@ transaction per call and fixed row shapes do not need it.
 | 11 | `POST /v1/conversation-searches` | admin:write | editor | `find_conversations` | 200 |  | A POST because contact (phone, plate, name) is PII and must not be in a URL. |
 | 12 | `POST /v1/verified-customer-lookups` | admin:write | editor | `verified_customer_ids` | 200 |  | db returns a set; client rebuilds it. |
 | 13 | `POST /v1/exports` | admin:write | editor | `export_conversations` | 200 |  | Reads, but is a POST: ids can be many and the result holds real contact data. Audited; max 50 ids. Not stored, not idempotency-keyed. |
+| 13b | `POST /v1/export-datasets` | admin:write | editor | `export_datasets` | 200 |  | Admin > Export (2026-12-19). A POST because the result holds real contact data. Editors only; audited in `export_events` (who, datasets, UTC window, row counts per table, never rows); over 100,000 rows in a table = 409, narrow the dates. Not stored, not idempotency-keyed. |
 | 14 | `POST /v1/erasures` | admin:write | editor | `erase_conversations` | 201 | required | Irreversible. Actor from header recorded in erasure_log. Replay returns the first counts. |
 | 15 | `GET /v1/conversation-outcomes` | admin:read | viewer | `outcome_stats` | 200 |  |  |
 | 16 | `GET /v1/conversations/{id}/messages` | chat, admin:read | viewer | `load_messages` | 200 |  | Never carries staff_actor (db returns the boolean staff). Unbounded by design: the whole history rebuilds the seed. [proof] |

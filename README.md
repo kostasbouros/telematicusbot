@@ -473,6 +473,25 @@ visitor's **IP address** (from proxy-set headers only, see `TRUSTED_PROXY_HOPS`)
 Feedback review queue and the audit transcript. IP and browser are for staff only, are never sent to a model,
 and are deleted with the conversation after `RETENTION_DAYS`. Mention them in your privacy notice.
 
+## Export page (data to CSV or Excel)
+
+Open **Export** in the staff navigation (editors only: the files hold real phone, plate, name, visitor IP and chat text).
+
+1. Tick the data: **Content** (every revision saved in the window, plus what is published now), **Statistics (usage and cost)**
+   (one row per model call), **Feedback and ratings** (reply ratings, chat ratings, privacy requests), **Conversations and
+   tickets** (chats, messages, support tickets, tool calls, errors).
+2. Set the window, From and To, each a date and a time in Athens time. From is included, To is not.
+3. Pick **Excel (.xlsx)** (one workbook, one sheet per table) or **CSV** (one file, or one zip of CSV files when several
+   tables are ticked), press **Prepare export**, then **Download**.
+
+Example: Statistics for 1 Dec 00:00 to 8 Dec 00:00 as CSV downloads `eva-export-2026-12-01_2026-12-08.csv`.
+
+- Times inside the files are UTC, as stored (Athens is UTC+2 in winter, UTC+3 in summer).
+- A table over 100,000 rows in the window refuses the export: narrow the dates.
+- A cell that starts with `=`, `+`, `-` or `@` gets a leading `'` so a spreadsheet never runs it as a formula.
+- Every export writes one append-only `export_events` row (who, datasets, window, row counts, never the rows).
+- API: `POST /v1/export-datasets` (editor scope; the person is the signed-in caller). Decision: `docs/decisions/0003-data-export.md`.
+
 ## Operations: backups, restore test, health check (O5)
 `ops.py` uses the standard library only and makes no model calls. Each command prints JSON and exits 1 on failure,
 so cron or a monitor can alert on it.
@@ -656,6 +675,7 @@ More docs: `USER_GUIDE.md` (staff and operator walkthrough), `docs/BEST_PRACTICE
 | `pages/admin.py` | Admin: Content, Analytics (`staff_analytics.py`, `analytics.py`), Errors (`staff_errors.py`, `errorlog.py`) and Settings (`staff_settings.py`, `app_settings.py`) sections. Content: file upload (.md/.txt/.pdf/.docx), categories (Manuals, FAQ, Products, ...), items, version history. |
 | `pages/inbox.py` | Live inbox (C02/A05): open handoffs, pick up, reply inside the customer's chat, hand back. |
 | `pages/audit.py` | Usage & audit: tokens and cost per model and day, CSV export, conversations with timestamped transcripts. |
+| `pages/export.py`, `exporter.py` | Export page (editors): CSV or Excel of content, statistics, feedback or conversations for a from/to date and time (Athens). `exporter.py` builds the files; no SQL. |
 | `uploads.py` | Text extraction for uploaded files. |
 | `limits.py` | O3 budgets and abuse limits: global spend caps, per-conversation caps, rate buckets and the degraded-mode check. No SQL (db.py). |
 | `logs.py` | Stdlib JSON logging. Only ids, enums and numbers go in the log lines; never customer or model text. |

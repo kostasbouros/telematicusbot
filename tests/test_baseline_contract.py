@@ -39,6 +39,8 @@ NOT_CHARACTERISED = {
     "restore_check": "PostgreSQL only (pg_restore into a throw-away database); tests/test_ops_pg.py",
     "health_report": "PostgreSQL only (connections, replicas, log flags); tests/test_ops_pg.py",
     "resolve_access": "new in RBAC (ADR 0001), nothing legacy to freeze; tests/test_rbac_resolver.py",
+    "export_datasets": "new in the admin data export (2026-12-19), nothing legacy to freeze; tests/test_export_db.py, tests/test_api_export.py",
+    "list_export_events": "new in the admin data export (2026-12-19), nothing legacy to freeze; tests/test_export_db.py",
     "rbac_events": "new in RBAC (ADR 0001), nothing legacy to freeze; tests/test_rbac_crud.py",
     "rbac_users": "new in RBAC (ADR 0001), nothing legacy to freeze; tests/test_rbac_crud.py",
     "rbac_create_user": "new in RBAC (ADR 0001), nothing legacy to freeze; tests/test_rbac_crud.py",

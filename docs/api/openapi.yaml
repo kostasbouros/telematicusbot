@@ -717,6 +717,58 @@ paths:
           "$ref": "#/components/responses/P500"
         "413":
           "$ref": "#/components/responses/P413"
+  "/v1/export-datasets":
+    post:
+      operationId: "post_export_datasets"
+      tags:
+        - "exports"
+      summary: "export_datasets"
+      description: "Admin > Export. Reads whole datasets (content, statistics, feedback, conversations and tickets) for a UTC window; a POST because the result holds real contact data. Editors only, audited in export_events (who, datasets, window, row counts; never rows). The actor is the signed-in caller, never a body field. A table over the row cap refuses the export (409, narrow the dates). Not stored, not idempotency-keyed. Scope/role and projection rules: DESIGN.md sections 3 and 4."
+      x-db-functions:
+        - "export_datasets"
+      x-min-role: "editor"
+      security:
+        - bearerAuth:
+            - "admin:write"
+      parameters:
+        - "$ref": "#/components/parameters/Actor"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                datasets:
+                  type: "array"
+                start:
+                  type: "string"
+                end:
+                  type: "string"
+                format:
+                  type: "string"
+      responses:
+        "200":
+          description: "Result: {tables:{name:[row]}}"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: true
+                description: "{tables:{name:[row]}}"
+        "401":
+          "$ref": "#/components/responses/P401"
+        "403":
+          "$ref": "#/components/responses/P403"
+        "422":
+          "$ref": "#/components/responses/P422"
+        "409":
+          "$ref": "#/components/responses/P409"
+        "429":
+          "$ref": "#/components/responses/P429"
+        "503":
+          "$ref": "#/components/responses/P503"
   "/v1/erasures":
     get:
       operationId: "get_erasures"

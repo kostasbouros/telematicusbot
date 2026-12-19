@@ -271,11 +271,12 @@ def test_sqlite_model_matches_inventory(sqlite_ref):
     (reply_templates, two triggers, idx_reply_templates_topic): 32 tables, 30 triggers, 21 named indexes, 12 automatic; plus migration 35
     (grid_layouts, no trigger, one automatic index for its primary key): 33 tables, 30 triggers, 21 named indexes, 13 automatic; plus migration 36
     (staff_sessions, no trigger, one automatic index for its primary key): 34 tables, 30 triggers, 21 named indexes, 14 automatic; plus migration 37
-    (RBAC: 10 tables, 6 triggers, no named index, 9 automatic: the staff_users key, three unique names and five composite keys): 44 tables, 36 triggers, 21 named indexes, 23 automatic."""
+    (RBAC: 10 tables, 6 triggers, no named index, 9 automatic: the staff_users key, three unique names and five composite keys): 44 tables, 36 triggers, 21 named indexes, 23 automatic; plus migration 39
+    (export_events, two append-only triggers, no index): 45 tables, 38 triggers, 21 named indexes, 23 automatic."""
     model = sqlite_model(sqlite_ref)
     tables = {t for t in model["tables"] if not t.startswith("sqlite_")}
-    assert len(tables) == 44
-    assert len(model["triggers"]) == 36
+    assert len(tables) == 45
+    assert len(model["triggers"]) == 38
     assert sum(len(t["indexes"]) for t in model["tables"].values()) == 21
     conn = sqlite3.connect(sqlite_ref)
     try:

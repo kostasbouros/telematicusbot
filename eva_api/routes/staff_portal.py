@@ -153,6 +153,16 @@ class AckBody(BaseModel):
     note: str = Field(default="", max_length=500)
 
 
+class ExportBody(BaseModel):
+    """Admin > Export. The window is UTC, 'YYYY-MM-DD HH:MM:SS' (the page converts from Athens time). The actor is
+    never a body field: it is the signed-in caller."""
+    model_config = ConfigDict(extra="forbid")
+    datasets: list[str] = Field(min_length=1, max_length=len(db.EXPORT_DATASETS))
+    start: str = Field(pattern=r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
+    end: str = Field(pattern=r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
+    format: Literal["csv", "xlsx"]
+
+
 class IdsBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ids: list[int] = Field(min_length=1, max_length=50)
@@ -586,6 +596,20 @@ def export_conversations(body: IdsBody, request: Request, _=Depends(AUDIT_WRITE_
     data = dbcall.call(db.export_conversations, body.ids)
     request.state.audit_count = len(data)
     return JSONResponse({"items": data})
+
+
+@_route("post", "/v1/export-datasets", ["export_datasets"], "post_export_datasets",
+        "Export whole datasets for a UTC window (editors only; real contact data; audited)", role="editor",
+        destructive=True, status_code=200)
+def export_datasets(body: ExportBody, request: Request, principal: Principal = Depends(AUDIT_WRITE_D)):
+    if any(name not in db.EXPORT_DATASETS for name in body.datasets):
+        _problem("datasets", "unknown dataset")
+    if not body.start < body.end:
+        _problem("start", "must be before end")
+    request.state.audit_action = "data_export"
+    tables = dbcall.call(db.export_datasets, body.datasets, body.start, body.end, principal.actor, body.format)
+    request.state.audit_count = sum(len(rows) for rows in tables.values())
+    return JSONResponse({"tables": tables})
 
 
 @_route("post", "/v1/erasures", ["erase_conversations"], "post_erasures",

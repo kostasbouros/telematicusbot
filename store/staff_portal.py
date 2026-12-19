@@ -299,6 +299,16 @@ def export_conversations(ids):
     return codec.field(body, "items", list)
 
 
+def export_datasets(datasets, start, end, actor, fmt, limit=None):
+    """The API takes the person from the signed-in session and owns the row cap: neither is sent from here."""
+    if limit is not None:
+        raise ValueError("The row cap is set by the API.")
+    client.require_staff_actor(actor)
+    body = _request("POST", "/v1/export-datasets",
+                    body={"datasets": list(datasets), "start": start, "end": end, "format": fmt}, long=True)
+    return codec.field(body, "tables", dict)
+
+
 def erase_conversations(ids, actor=None):
     identity = client.staff_identity()
     actor = actor or (identity[0] if identity else None)

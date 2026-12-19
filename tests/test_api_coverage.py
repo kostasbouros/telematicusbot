@@ -39,6 +39,7 @@ INTERNAL = {
     "idempotency_finish": 'same: the API\'s own bookkeeping',
     "idempotency_release": 'same: the API\'s own bookkeeping',
     "idempotency_purge": 'run by the API\'s daily job; no HTTP route',
+    "list_export_events": 'read by tests and operators on the DB host; the Export page does not list past exports yet',
     "message_in_conversation": 'the API\'s own check that a feedback message belongs to the chat it names',
     "ticket_conversation_id": 'the API\'s own ticket-to-conversation lookup that authorises request_number',
     "conversation_access": 'the API\'s own proof check for chat routes (DESIGN 3.3); the proofs travel in a header',

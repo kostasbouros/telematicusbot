@@ -492,6 +492,7 @@ def staff_nav():
         ("pages/inbox.py", "Inbox", ":material/support_agent:"),
         ("pages/admin.py", "Admin", ":material/admin_panel_settings:"),
         ("pages/audit.py", "Usage & audit", ":material/query_stats:"),
+        ("pages/export.py", "Export", ":material/download:"),
         ("pages/feedback.py", "Feedback", ":material/thumbs_up_down:"),
         ("pages/review.py", "Weekly review", ":material/fact_check:"),
         ("pages/lessons.py", "Lessons", ":material/school:"),

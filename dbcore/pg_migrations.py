@@ -805,6 +805,26 @@ GRANT SELECT, INSERT, DELETE ON rbac_template_perms, rbac_role_templates, rbac_u
 GRANT SELECT, INSERT ON rbac_events TO eva_app;
 """
 
+EXPORT_EVENTS = """
+-- Same as SQLite migration 39: one row per admin data export (who, datasets, window, row counts; never the rows).
+-- Append-only, and the retention purge leaves it alone.
+CREATE TABLE export_events (
+    id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    created_at   timestamptz(0) NOT NULL DEFAULT eva_now_s(),
+    actor        text NOT NULL,
+    datasets     text NOT NULL,
+    format       text NOT NULL,
+    window_start text NOT NULL,
+    window_end   text NOT NULL,
+    row_counts   text NOT NULL
+);
+CREATE TRIGGER export_events_no_update BEFORE UPDATE ON export_events
+    FOR EACH ROW EXECUTE FUNCTION eva_refuse('export events are append-only');
+CREATE TRIGGER export_events_no_delete BEFORE DELETE ON export_events
+    FOR EACH ROW EXECUTE FUNCTION eva_refuse('export events are append-only');
+GRANT SELECT, INSERT ON export_events TO eva_app;
+"""
+
 PG_MIGRATIONS = [
     (28, "baseline = SQLite migrations 1-28", BASELINE),
     (29, "perf indexes (prompt 9)", PERF_INDEXES),
@@ -817,6 +837,7 @@ PG_MIGRATIONS = [
     (36, "staff sessions that survive a refresh", STAFF_SESSIONS),
     (37, "RBAC: staff users, roles, ACL templates, groups", RBAC),
     (38, "ticket token map (handoff_tickets.token_map)", TOKEN_MAP),
+    (39, "admin data export audit (export_events)", EXPORT_EVENTS),
 ]
 NEWER = "database is newer than this code: deploy the newer code or restore"
 

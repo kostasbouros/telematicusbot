@@ -102,6 +102,10 @@ def add_rbac_rows():
         conn.execute("INSERT INTO rbac_group_members (group_id, email) VALUES (1, ?)", ("agent@example.com",))
         conn.execute("INSERT INTO rbac_events (actor, action, target_type, target_id) VALUES (?, ?, ?, ?)",
                      (synth.EDITOR, "create", "role", "1"))
+        conn.execute("INSERT INTO export_events (actor, datasets, format, window_start, window_end, row_counts) "
+                     "VALUES (?, ?, ?, ?, ?, ?)",
+                     (synth.EDITOR, "statistics,feedback", "xlsx", "2026-12-01 00:00:00", "2026-12-02 00:00:00",
+                      '{"Usage": 3}'))
 
 
 def add_extreme_ids():

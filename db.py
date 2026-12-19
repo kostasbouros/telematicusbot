@@ -865,6 +865,27 @@ MIGRATIONS = [
     PRAGMA user_version = 38;
     COMMIT;
     """,
+    """
+    BEGIN;
+    -- Admin > Export: one row per data export (who, which datasets, which window, how many rows per table).
+    -- Never the rows themselves. Append-only: only a restore changes it.
+    CREATE TABLE IF NOT EXISTS export_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now')),
+        actor TEXT NOT NULL,
+        datasets TEXT NOT NULL,
+        format TEXT NOT NULL,
+        window_start TEXT NOT NULL,
+        window_end TEXT NOT NULL,
+        row_counts TEXT NOT NULL
+    );
+    CREATE TRIGGER IF NOT EXISTS export_events_no_update BEFORE UPDATE ON export_events
+        BEGIN SELECT RAISE(ABORT, 'export events are append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS export_events_no_delete BEFORE DELETE ON export_events
+        BEGIN SELECT RAISE(ABORT, 'export events are append-only'); END;
+    PRAGMA user_version = 39;
+    COMMIT;
+    """,
 ]
 # lesson_ids (V3) is optional: record_eval_run stores NULL when a caller leaves it out.
 EVAL_RUN_FIELDS = ("prompt_hash", "code_hash", "answer_models", "judge_model", "judge_hash", "lesson_count",
@@ -2133,6 +2154,107 @@ def usage_rows(start, end):
         rows = conn.execute("SELECT * FROM usage_log WHERE created_at >= ? AND created_at < ? "
                             "ORDER BY id", (start, _next_day(end))).fetchall()
     return [dict(r) for r in rows]
+
+
+# --- admin data export (Admin > Export) ----------------------------------------------------
+
+EXPORT_ROW_CAP = 100_000
+EXPORT_FORMATS = ("csv", "xlsx")
+EXPORT_DATASETS = {
+    "content": ("Revisions", "Published now"),
+    "statistics": ("Usage",),
+    "feedback": ("Reply feedback", "Chat ratings", "Privacy requests"),
+    "conversations": ("Conversations", "Messages", "Tickets", "Tool calls", "Errors"),
+}
+# One fixed statement per table, filtered on its own created_at: from inclusive, to exclusive (UTC 'YYYY-MM-DD HH:MM:SS').
+# Columns are listed on purpose: resume/device hashes, verified_customer_id, args_hash and the raw message JSON never leave.
+_TICKET_COLUMNS = ("SELECT id, conversation_id, kind, request_type, urgency, reason, summary, plate, contact_name, "
+                   "contact_phone, contact_email, preferred_contact_time, language, ref, created_at, token_map "
+                   "FROM handoff_tickets WHERE created_at >= ? AND created_at < ? ")
+_EXPORT_SQL = {
+    "Revisions": (
+        "SELECT r.id, r.item_id, c.name AS category, i.title, r.status, r.actor, r.created_at, r.verified_by, "
+        "r.verified_at, r.confidence, r.review_due, r.expires_at, r.source_ref, r.flags, r.body, "
+        "CASE WHEN r.id IN (SELECT revision_id FROM content_publication_items WHERE publication_id = "
+        "(SELECT MAX(id) FROM content_publications)) THEN 1 ELSE 0 END AS published "
+        "FROM content_revisions r JOIN content_items i ON i.id = r.item_id "
+        "JOIN content_categories c ON c.id = i.category_id "
+        "WHERE r.created_at >= ? AND r.created_at < ? ORDER BY r.id LIMIT ?"),
+    "Usage": "SELECT * FROM usage_log WHERE created_at >= ? AND created_at < ? ORDER BY id LIMIT ?",
+    "Reply feedback": (
+        "SELECT id, message_id, conversation_id, question, reply, model, value, comment, status, created_at "
+        "FROM feedback WHERE created_at >= ? AND created_at < ? ORDER BY id LIMIT ?"),
+    "Chat ratings": (
+        "SELECT conversation_id, value, comment, created_at FROM ratings "
+        "WHERE created_at >= ? AND created_at < ? ORDER BY conversation_id LIMIT ?"),
+    "Privacy requests": _TICKET_COLUMNS + "AND request_type = 'privacy_request' ORDER BY id LIMIT ?",
+    "Conversations": (
+        "SELECT id, title, language, created_at, ended_at, outcome, deleted_at, client_ip, user_agent, "
+        "disclosure_shown_at, handoff_reason, publication_id, seed_renderer_version, knowledge_tokens, product, "
+        "continued_from FROM conversations WHERE created_at >= ? AND created_at < ? ORDER BY id LIMIT ?"),
+    "Messages": (
+        "SELECT id, conversation_id, role, content_json, hidden, created_at, model, status, safety_category, "
+        "output_flags, source_ids, staff_actor FROM messages WHERE created_at >= ? AND created_at < ? "
+        "ORDER BY id LIMIT ?"),
+    "Tickets": _TICKET_COLUMNS + "AND (request_type IS NULL OR request_type <> 'privacy_request') ORDER BY id LIMIT ?",
+    "Tool calls": (
+        "SELECT id, created_at, conversation_id, tool, status, model FROM tool_audit "
+        "WHERE created_at >= ? AND created_at < ? ORDER BY id LIMIT ?"),
+    "Errors": (
+        "SELECT id, created_at, severity, source, code, error_class, conversation_id, request_id FROM error_events "
+        "WHERE created_at >= ? AND created_at < ? ORDER BY id LIMIT ?"),
+}
+
+
+def export_datasets(datasets, start, end, actor, fmt, limit=None):
+    """The rows of the chosen datasets created in [start, end) (UTC 'YYYY-MM-DD HH:MM:SS'), as {table: [row]}.
+    A table with more than `limit` rows refuses the whole export (ValueError: narrow the dates), so nothing is audited.
+    Editors only: ticket details are real values (the caller decides who may ask). One export_events row records
+    who, what, when and how many rows per table, never the rows."""
+    limit = EXPORT_ROW_CAP if limit is None else limit  # read at call time, not bound at import
+    names = list(dict.fromkeys(datasets or ()))
+    if not names or any(n not in EXPORT_DATASETS for n in names):
+        raise ValueError("Choose at least one dataset.")
+    if fmt not in EXPORT_FORMATS:
+        raise ValueError("The format must be csv or xlsx.")
+    if not actor:
+        raise ValueError("An export needs a signed-in person.")
+    if not start < end:
+        raise ValueError("The start must be before the end.")
+    out = {}
+    with connect() as conn:
+        for dataset in names:
+            for table in EXPORT_DATASETS[dataset]:
+                if table == "Published now":
+                    out[table] = published_snapshot()[1]
+                    continue
+                params = (start, end, limit + 1)
+                rows = [dict(r) for r in conn.execute(_EXPORT_SQL[table], params).fetchall()]
+                if len(rows) > limit:
+                    raise ValueError(f"{table} has more than {limit} rows in this window: narrow the dates.")
+                out[table] = _export_rows(table, rows)
+    with connect(write=True) as conn:
+        conn.execute("INSERT INTO export_events (actor, datasets, format, window_start, window_end, row_counts) "
+                     "VALUES (?, ?, ?, ?, ?, ?)",
+                     (actor, ",".join(names), fmt, start, end,
+                      json.dumps({t: len(r) for t, r in out.items()}, ensure_ascii=False)))
+    return out
+
+
+def _export_rows(table, rows):
+    if table != "Messages":
+        return rows
+    for row in rows:  # readable text, as in the DSAR export: thinking and images are left out
+        row["text"] = _readable(json.loads(row.pop("content_json")))
+        row["hidden"] = int(bool(row["hidden"]))
+    return rows
+
+
+def list_export_events(limit=50):
+    """Newest first: who exported what, for which window, with how many rows per table."""
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM export_events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(r) | {"row_counts": json.loads(r["row_counts"])} for r in rows]
 
 
 def admin_conversations(start, end, limit=500):

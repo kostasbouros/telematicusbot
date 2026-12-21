@@ -90,7 +90,7 @@ def world(request, fresh_db, tmp_path, tmp_path_factory, monkeypatch):
 
 
 def _pg_world(request, monkeypatch):
-    """Postgres: the world is built once in its own database, from the migrated Eva template, and each case gets a
+    """Postgres: the world is built once in its own database, from the migrated MatiX template, and each case gets a
     clone of it (CREATE DATABASE ... TEMPLATE), as the SQLite path copies a file."""
     server = request.getfixturevalue("pg_server")
     if not _TEMPLATE:

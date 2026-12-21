@@ -151,13 +151,13 @@ def test_pretranslate_saves_under_review_and_checks_placeholders(roles, monkeypa
 
 
 def test_pretranslate_rejects_lost_names_and_emoji(roles, monkeypatch):
-    """Google has no glossary in v2: a line that loses "Eva" (-> Εύα) or an emoji is left for a person."""
-    _fake_server(monkeypatch, lambda p: _google(["Γεια, είμαι η Εύα 👋" if "👋" in q else "ΕΛ " + q
+    """Google has no glossary in v2: a line that loses "MatiX" (-> Ματίξ) or an emoji is left for a person."""
+    _fake_server(monkeypatch, lambda p: _google(["Γεια, είμαι το Ματίξ 👋" if "👋" in q else "ΕΛ " + q
                                                  for q in p["q"]]))
     db.add_ui_language("de", "Deutsch", "German", ADMIN)
     added, rejected = i18n.pretranslate("de", ["hero_title", "image_attached"], ADMIN)
     assert (added, rejected) == (1, ["hero_title"])
-    assert machine_translate.kept("Hi, I'm Eva 👋") == {"Eva", "👋"}
+    assert machine_translate.kept("Hi, I'm MatiX 👋") == {"MatiX", "👋"}
 
 
 def test_supported_reads_the_languages(monkeypatch):

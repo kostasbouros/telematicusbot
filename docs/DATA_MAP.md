@@ -1,6 +1,6 @@
-# Data map: Eva support chatbot
+# Data map: MatiX support chatbot
 
-For legal counsel. This file lists the personal data Eva handles, where it is kept, who receives it, how long it is kept and how it is erased. It describes the code as it is today. Anything marked **[COUNSEL]** or **[CONFIRM]** is not decided; docs/OPEN_ITEMS.md lists all of them.
+For legal counsel. This file lists the personal data MatiX handles, where it is kept, who receives it, how long it is kept and how it is erased. It describes the code as it is today. Anything marked **[COUNSEL]** or **[CONFIRM]** is not decided; docs/OPEN_ITEMS.md lists all of them.
 
 ## How customer text flows
 
@@ -15,11 +15,11 @@ What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI
 
 | Data | Where | Real or redacted | Who can see it | Sent to a model? | Erased by |
 |---|---|---|---|---|---|
-| Chat messages (customer and Eva); C08 customer images (metadata stripped, **not** redacted) inside the message | `messages`; first words also as `conversations.title` | Redacted (text only) | Staff (audit page) | Yes, redacted | Retention purge; erasure routine |
+| Chat messages (customer and MatiX); C08 customer images (metadata stripped, **not** redacted) inside the message | `messages`; first words also as `conversations.title` | Redacted (text only) | Staff (audit page) | Yes, redacted | Retention purge; erasure routine |
 | Staff replies inside a chat (C02 live takeover), with the staff email | `messages` (`staff_actor`) | Redacted (staff text goes through the same redaction, with no placeholder list) | Staff (inbox and audit pages); the customer sees the text, never the email | Yes, after hand-back, as an earlier assistant turn; the email never | Retention purge; erasure routine |
 | Takeover audit (staff email, pickup / reply / hand-back, time; no text) | `takeover_events` | No customer text; staff email real | Staff (inbox page) | No | **Kept**; triggers refuse deletion; the link to the conversation is cleared **[COUNSEL]** |
 | Callback phone, email, plate, name | `handoff_tickets.contact_phone`, `contact_email`, `plate`, `contact_name` | **Real** | Staff (feedback page) | No | Retention purge; erasure routine |
-| Ticket summary and handoff details (the customer's words, what Eva said) | `handoff_tickets.summary`, `reason`, `payload` | Redacted | Staff | No (written from the chat) | Retention purge; erasure routine |
+| Ticket summary and handoff details (the customer's words, what MatiX said) | `handoff_tickets.summary`, `reason`, `payload` | Redacted | Staff | No (written from the chat) | Retention purge; erasure routine |
 | IP address (from proxy-set headers only, `TRUSTED_PROXY_HOPS`) and browser string | `conversations.client_ip`, `user_agent` | Real | Staff (audit) | **Never** | Retention purge; erasure routine |
 | Chat rating and comment | `ratings` | Comment redacted | Staff | No | Retention purge; erasure routine |
 | Reply templates (staff-written answers offered in the Inbox; redacted on save; archive only) | `reply_templates` | Staff text, no customer data | Staff editors | No | Kept (archived, never deleted) |
@@ -50,7 +50,7 @@ What is redacted: email, phone numbers, card numbers, vehicle plates, VINs, IMEI
 
 | Recipient | What it receives | Condition | Terms |
 |---|---|---|---|
-| Anthropic (Claude API) | Redacted chat text, Eva's instructions and knowledge; for judge scoring (A07), the redacted transcript of each closed chat, sent to `EVAL_JUDGE_MODEL` | Always (main provider) | Retained data not used for training without permission. 30-day retention, longer for flagged content. No EU inference region listed **[COUNSEL]: DPA and transfer mechanism** |
+| Anthropic (Claude API) | Redacted chat text, MatiX's instructions and knowledge; for judge scoring (A07), the redacted transcript of each closed chat, sent to `EVAL_JUDGE_MODEL` | Always (main provider) | Retained data not used for training without permission. 30-day retention, longer for flagged content. No EU inference region listed **[COUNSEL]: DPA and transfer mechanism** |
 | Google (Gemini API) | Same as above | Only if `GEMINI_PAID_TIER_CONFIRMED` is true (off by default) | Paid-service terms only. Free-tier terms allow human review and product use **[COUNSEL]: DPA** |
 | Ollama (self-hosted model) | Same as above | Only if `OLLAMA_HOST` is set | Runs on our own machine **[CONFIRM]: where it is hosted** |
 | Google Cloud Translation v2 | English customer-screen texts only (staff-written, no customer data), when a translation admin clicks Pre-translate | `GOOGLE_TRANSLATE_API_KEY` is set in `.env.app` or Admin > Settings; the app makes the request over HTTPS using stdlib `urllib` | Google receives the selected staff-written strings. **[COUNSEL]: confirm applicable terms and processing region** |

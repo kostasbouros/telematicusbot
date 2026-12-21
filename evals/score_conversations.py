@@ -45,8 +45,8 @@ def _text(content, user=False):
 
 
 def prompt_for(conversation):
-    """The judge prompt: visible customer and Eva text only (tool results, thinking and hidden turns left out)."""
-    lines = [f"{'Customer' if m['role'] == 'user' else 'Eva'}: {_text(m['content'], m['role'] == 'user').strip()}"
+    """The judge prompt: visible customer and MatiX text only (tool results, thinking and hidden turns left out)."""
+    lines = [f"{'Customer' if m['role'] == 'user' else 'MatiX'}: {_text(m['content'], m['role'] == 'user').strip()}"
              for m in db.load_messages(conversation["id"])
              if not m["hidden"] and _text(m["content"], m["role"] == "user").strip()]
     return CONVERSATION_JUDGE_PROMPT.format(language=conversation["language"] or "unknown",

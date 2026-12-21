@@ -1,4 +1,4 @@
-# Eva on SQLite: inventory and frozen baseline (PostgreSQL prompt 0)
+# MatiX on SQLite: inventory and frozen baseline (PostgreSQL prompt 0)
 
 Status: 2026-12-11, branch `postgres/0-inventory`. Read-only: no production code changed. Inputs:
 `postgres/DESIGN_BRIEF.md`, `postgres/PROMPTS.md`. New files: this document, `tests/support/synth.py`,

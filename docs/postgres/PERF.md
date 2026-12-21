@@ -1,4 +1,4 @@
-# Eva on PostgreSQL: performance and scale (prompt 9)
+# MatiX on PostgreSQL: performance and scale (prompt 9)
 
 Status: 2026-12-12, branch `postgres-prompt-8-etl`. Synthetic data only. Tools: `tools/perf/` (seed, capture, load, stats;
 documented SQL exception, CLAUDE.md). Budgets (unchanged, owner's): customer turn DB time p95 < 50 ms; staff list pages p95 < 300 ms.
@@ -119,7 +119,7 @@ Staff misses and proposals:
 - **The 46 to 52% "free space" every table shows is an artifact of my seeding**: the date spread was an `UPDATE` of every row, which rewrote each tuple once. A real append-only table is not updated; the 3,511 dead `usage_log` tuples are left by that and by the load test's inserts being rolled into the same pages. A load into a fresh schema has none. Table bloat on real traffic is therefore **not measured here**; measure it on the first week of production data.
 - Autoanalyze did not run on the big tables during the 20 minutes of load (inserts under 10% of 1M rows, the `analyze_scale_factor` 0.1 default). Statistics stay good because the new rows follow the existing distribution; the date-range statements depend on the `created_at` histogram, so after a large backfill or the ETL run `ANALYZE` by hand (done in `tools/perf/seed.py`; add to the cut-over runbook).
 - Recommendation for the two big append-only tables (`messages`, `usage_log`): `autovacuum_vacuum_insert_scale_factor = 0.02` (PG13+ vacuums insert-only tables: keeps the visibility map fresh for index-only scans and freezes pages early), `autovacuum_analyze_scale_factor = 0.02`, `autovacuum_vacuum_cost_limit = 1000`. Set per table (`ALTER TABLE ... SET (...)`) in a later migration once measured on Cloud SQL, not now.
-- Docker's default `/dev/shm` of 64 MB made a parallel `VACUUM` fail ("could not resize shared memory segment"). Not an Eva issue; on Cloud SQL the same limit does not apply. Mentioned because `max_parallel_maintenance_workers=0` was needed here.
+- Docker's default `/dev/shm` of 64 MB made a parallel `VACUUM` fail ("could not resize shared memory segment"). Not a MatiX issue; on Cloud SQL the same limit does not apply. Mentioned because `max_parallel_maintenance_workers=0` was needed here.
 
 ## 5. Unused index
 

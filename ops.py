@@ -47,7 +47,7 @@ def _backups(folder):
 
 
 def backup(folder, today=None):
-    today = today or datetime.now(timezone.utc).date()  # UTC, like every other date in Eva
+    today = today or datetime.now(timezone.utc).date()  # UTC, like every other date in MatiX
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"{PREFIX}{today.isoformat()}{'.dump' if _postgres() else '.db'}")
     if os.path.exists(path):

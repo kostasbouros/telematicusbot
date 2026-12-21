@@ -40,7 +40,7 @@ _SECTIONS = (("Details", (("kind", "Kind"), ("urgency", "Urgency"), ("request_ty
 MAX_DESCRIPTION = 30000  # Desk accepts 32000 characters in a description; leave room for the rest of the ticket
 DIGEST_BUDGET, SHORT = 6000, 100  # a too-long chat: room for the shortened older messages, and their length each
 RETRIES, RETRY_WAIT_S = 3, 2  # after the first try: waits of about 2, 4, 8 seconds, each with jitter
-_FOOTER = "Created by the Eva chat bot. Open the staff Inbox to see the conversation."
+_FOOTER = "Created by the MatiX chat bot. Open the staff Inbox to see the conversation."
 
 
 def enabled():
@@ -101,7 +101,7 @@ def _description(request_number, conversation_id, details):
 
 def compose(request_number, conversation_id, details):
     """The ZohoDesk_createTicket arguments for one ticket. Staff-only fields (IP, user agent, staff actor) never get here."""
-    body = {"subject": f"Eva: customer asks for a person ({request_number or 'new request'})"[:255],
+    body = {"subject": f"MatiX: customer asks for a person ({request_number or 'new request'})"[:255],
             "departmentId": config.HANDOFF_MCP_DEPARTMENT_ID, "contactId": config.HANDOFF_MCP_CONTACT_ID,
             "description": _description(request_number, conversation_id, details), "channel": "Chat",
             "priority": _PRIORITY.get(str(details.get("urgency", "")).lower(), "Medium")}

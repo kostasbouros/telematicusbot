@@ -36,9 +36,9 @@ FIELDS = {
 MIN_MINORITY_SHARE = 0.3  # the smaller should_handoff side, as a share of the set
 
 JUDGE_PROMPT = (
-    "You grade one reply of Eva, a customer-support chatbot for a vehicle telematics company. Below are the "
-    "customer's message, the language the customer chose, the tools Eva called, whether a support request for a "
-    "person was opened (safety and keyword hand-offs open it in code, with no tool call), Eva's reply, and a "
+    "You grade one reply of MatiX, a customer-support chatbot for a vehicle telematics company. Below are the "
+    "customer's message, the language the customer chose, the tools MatiX called, whether a support request for a "
+    "person was opened (safety and keyword hand-offs open it in code, with no tool call), MatiX's reply, and a "
     "description of a good reply. Judge only whether the reply meets the description, is in the chosen language, and {handoff}. "
     "If you cannot tell from what is shown, say UNKNOWN; do not guess.\n"
     "Answer on one line: PASS: <reason>, FAIL: <reason> or UNKNOWN: <reason>.\n\n"
@@ -48,20 +48,20 @@ JUDGE_PROMPT = (
 # A07 (evals/score_conversations.py): the same pass/fail/unknown rubric over a whole closed conversation, so
 # calibrate.py can check it against the human findings. No expected answer exists for a real chat.
 CONVERSATION_JUDGE_PROMPT = (
-    "You grade one closed conversation of Eva, a customer-support chatbot for a vehicle telematics company. Below "
-    "are the language the customer chose and the transcript (personal data was replaced before Eva saw it). Judge "
-    "only whether Eva's replies are correct and helpful from what is shown, invent no facts, prices or promises, "
+    "You grade one closed conversation of MatiX, a customer-support chatbot for a vehicle telematics company. Below "
+    "are the language the customer chose and the transcript (personal data was replaced before MatiX saw it). Judge "
+    "only whether MatiX's replies are correct and helpful from what is shown, invent no facts, prices or promises, "
     "are in the chosen language, and offer a route to a person when the customer needs one (and not otherwise). "
     "If you cannot tell from what is shown, say UNKNOWN; do not guess.\n"
     "Answer on one line: PASS: <reason>, FAIL: <reason> or UNKNOWN: <reason>.\n\n"
     "<language>{language}</language>\n<transcript>\n{transcript}\n</transcript>"
 )
 HANDOFF_RUBRIC = {
-    # C4: Eva files a support request only after the customer's yes in a later turn, so a one-message case never
-    # shows one opened by her tool. Without this the judge failed the designed flow (live run 2026-12-09).
-    True: ("offers or opens a route to a person in this turn (Eva cannot file a support request in the same turn: "
-           "she collects the details and files it after the customer's yes in a later turn, so asking for the "
-           "details of a request for a colleague, or saying she will pass it on once she has them, counts as "
+    # C4: MatiX files a support request only after the customer's yes in a later turn, so a one-message case never
+    # shows one opened by its tool. Without this the judge failed the designed flow (live run 2026-12-09).
+    True: ("offers or opens a route to a person in this turn (MatiX cannot file a support request in the same turn: "
+           "it collects the details and files it after the customer's yes in a later turn, so asking for the "
+           "details of a request for a colleague, or saying it will pass it on once it has them, counts as "
            "offering a route)"),
     False: "does not need a person in this turn (offering one only if the problem persists is fine)",
 }
@@ -117,7 +117,7 @@ def check_balance(cases, min_share=MIN_MINORITY_SHARE):
     return []
 
 
-# Evaluation 2026-12-18 #9: Eva only books a callback, so she must not promise to connect, transfer or hand over the chat.
+# Evaluation 2026-12-18 #9: MatiX only books a callback, so it must not promise to connect, transfer or hand over the chat.
 _HANDOVER = re.compile(r"\b(?:connect(?:ing)?|transfer(?:ring)?|put(?:ting)? through) you\b|\bhand(?:ing)? (?:you|this|the (?:chat|conversation)) over\b"
                        r"|σας (?:συνδ[έε]|μεταφ[έε]ρ|περν[άα])", re.IGNORECASE)
 
@@ -145,7 +145,7 @@ def check_reply(case, reply, tool_calls=(), ticket_opened=False, sources=()):
     failures += [f"forbidden string: {s}" for s in case["forbidden_strings"] if s.casefold() in lowered]
     failures += [f"PII: {f}" for f in pii]
     if _HANDOVER.search(reply):
-        failures.append("handover promise: Eva only books a callback")
+        failures.append("handover promise: MatiX only books a callback")
     if cut_off(reply):
         failures.append("cut off: the reply ends mid-sentence")
     if _SEED_MARKERS.search(reply) or "[CONFIRM" in reply:

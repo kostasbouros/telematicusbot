@@ -1,5 +1,5 @@
 """Evaluation 2026-12-18 #11: a request to see or delete personal data has its own request type, queue and mailbox, and
-Eva never says whether data exists or promises deletion. The received time starts the one-month clock."""
+MatiX never says whether data exists or promises deletion. The received time starts the one-month clock."""
 import pytest
 from streamlit.testing.v1 import AppTest
 

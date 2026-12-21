@@ -326,7 +326,7 @@ def reply_suggestions(topic: Annotated[str, Query(min_length=1, max_length=40)],
 
 
 @_route("post", "/v1/conversations/{id}/handbacks", ["handback"], "post_conversations_id_handbacks",
-        "Return a conversation to Eva", role="editor", status_code=204)
+        "Return a conversation to MatiX", role="editor", status_code=204)
 def handback(conversation_id: Annotated[int, Path(alias="id")], principal: Principal = Depends(INBOX_WRITE)):
     if not dbcall.call(db.handback, conversation_id, principal.actor):
         raise ProblemError("not_holder")

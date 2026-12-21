@@ -1,4 +1,4 @@
-"""Staff page: accuracy from customer feedback, and turning feedback into lessons for Eva.
+"""Staff page: accuracy from customer feedback, and turning feedback into lessons for MatiX.
 
 Lessons reach every new conversation's prompt, so an editor only proposes one here, in their own words; it then
 needs a regression case, a second editor's approval and activation (pages/lessons.py, V3).
@@ -17,7 +17,7 @@ from staff import (can, contact, privacy_due, ticket_text, friendly_error, notif
 
 st.title("Feedback review")
 require_staff(read="feedback:read")
-PROPOSE = can("lessons:write")  # approving a lesson changes Eva's prompt
+PROPOSE = can("lessons:write")  # approving a lesson changes MatiX's prompt
 DISMISS = can("feedback:write")
 staff_nav()
 show_notices()
@@ -60,7 +60,7 @@ for item in queue:
         reply_details(item["model"], item["created_at"], item["client_ip"], item["user_agent"], item["tokens"],
                       item["cost_usd"], item["estimated"], item["reason"])
         st.markdown(f"**Customer:** {safe_markdown(item['question'])}")
-        st.markdown(f"**Eva:** {safe_markdown(item['reply'])}")
+        st.markdown(f"**MatiX:** {safe_markdown(item['reply'])}")
         if item["comment"]:
             st.markdown(f"**Comment:** {safe_markdown(item['comment'])}")
         if not (PROPOSE or DISMISS):
@@ -69,7 +69,7 @@ for item in queue:
         lesson, product, acknowledged = "", None, True
         if PROPOSE:
             lesson = st.text_area(
-                "Lesson for Eva (an instruction new conversations will follow once approved and activated)",
+                "Lesson for MatiX (an instruction new conversations will follow once approved and activated)",
                 key=f"lesson_{item['id']}",
                 help="Write it in your own words. Never paste the customer's text or personal data.",
             )
@@ -96,9 +96,9 @@ for item in queue:
 
 if can("review:read"):
     st.subheader("Unsupported figures")
-    st.caption("Replies that state an amount or duration found in neither Eva's knowledge nor a tool result. "
+    st.caption("Replies that state an amount or duration found in neither MatiX's knowledge nor a tool result. "
                "The customer saw the reply as written; nothing here changes it. \"The customer said it\" figures are "
-               "usually an echo (\"you paid €50\"), but can be Eva confirming a claim the knowledge doesn't support.")
+               "usually an echo (\"you paid €50\"), but can be MatiX confirming a claim the knowledge doesn't support.")
     flagged = db.list_grounding_flags()
     if st.checkbox("Hide replies whose only figures the customer said", key="hide_echo_only"):
         flagged = [i for i in flagged if not all(f.startswith(ECHOED) for f in i["grounding_flags"])]
@@ -151,7 +151,7 @@ if can("inbox:read"):
     if privacy:
         st.subheader("Privacy requests")
         st.caption("Access and deletion requests: the privacy contact verifies identity, then answers within one month "
-                   "of the received time. Eva never confirms whether data exists.")
+                   "of the received time. MatiX never confirms whether data exists.")
         staff_grid.grid("feedback.privacy", [{"request": f"REQ-{t['ref']}", "type": t["request_type"], "received": t["created_at"],
               "due": privacy_due(t["created_at"]), "language": t["language"],
               "phone": contact(t["contact_phone"], redacted=not sees_contact()),

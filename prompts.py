@@ -19,7 +19,7 @@ KNOWLEDGE_DIR = Path(__file__).parent / "knowledge"
 SEED_RENDERER_VERSION = 4
 
 _IDENTITY = (
-    "You are Eva, the virtual support assistant of a vehicle telematics company. You help customers with "
+    "You are MatiX, the virtual support assistant of a vehicle telematics company. You help customers with "
     "their tracking devices, the tracking platform and app, alerts, installations, and account or billing "
     "requests, and you open support requests for a person to follow up. "
 )
@@ -212,7 +212,7 @@ _LABEL = re.compile(r"^\s*[-*|]?\s*(?:\*\*[^*]*\*\*|[^:\s][^:]{0,40}:)?")  # "- 
 
 def rendered_body_v4(body, mode):
     """Part of renderer v4 (audit F9). 'exclude' removes each [CONFIRM: ...] note and keeps the verified rest of the
-    line (v1-v3 dropped the whole line, so 15 of 17 FAQ answers never reached Eva). A line with a bare [CONFIRM]
+    line (v1-v3 dropped the whole line, so 15 of 17 FAQ answers never reached MatiX). A line with a bare [CONFIRM]
     (wholly unverified, such as the business-hours line), a placeholder "[CONFIRM: ...]" (text about the marker), an
     unclosed marker, a table row with a note (the note qualifies the cell: unconfirmed glossary terms stay out), or
     nothing left but a label is still left out. 'mark' (and no setting) sends the text as written."""

@@ -102,7 +102,7 @@ def test_description_is_readable_html_in_sections():
     assert "<b>Phone:</b> +306900000000" in text and "<b>Plate:</b> ABC1234" in text
     assert "line one<br>line two" in text
     assert text.index("Details</b>") < text.index("Summary</b>") < text.index("Customer</b>")
-    assert text.endswith("Created by the Eva chat bot. Open the staff Inbox to see the conversation.</p>")
+    assert text.endswith("Created by the MatiX chat bot. Open the staff Inbox to see the conversation.</p>")
 
 
 def test_description_escapes_customer_text():
@@ -125,7 +125,7 @@ def _chat(ss):
 
 def test_whole_conversation_is_attached_in_order(mcp_on):
     """Decided 2026-12-16: the Desk ticket carries the customer's whole discussion with the bot, oldest first: customer
-    and Eva text only (no seed turn, thinking, tool traffic or [sources] marker). Changed 2026-12-18: the agent gets the
+    and MatiX text only (no seed turn, thinking, tool traffic or [sources] marker). Changed 2026-12-18: the agent gets the
     real values (phone, name, plate), not [PHONE_1] tokens."""
     ss, bot = _bot()
     _chat(ss)
@@ -134,7 +134,7 @@ def test_whole_conversation_is_attached_in_order(mcp_on):
     assert "<p><b>Conversation</b>" in text
     lines = text.split("Conversation</b><br>")[1].split("</p>")[0].split("<br>")
     assert lines == ["<b>Customer:</b> My tracker stopped. Call me on 6912345678",
-                     "<b>Eva:</b> Sorry to hear that.", "<b>Eva:</b> Let me get a colleague.",
+                     "<b>MatiX:</b> Sorry to hear that.", "<b>MatiX:</b> Let me get a colleague.",
                      "<b>Customer:</b> yes please"]
     conversation = text.split("Conversation</b><br>")[1]
     for hidden in ("seed", "Understood", "hidden", "internal", "sources", "[PHONE_1]"):

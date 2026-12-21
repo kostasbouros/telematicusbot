@@ -1,4 +1,4 @@
-# Eva: Greek/English support assistant for a vehicle telematics company (more languages from the staff UI)
+# MatiX: Greek/English support assistant for a vehicle telematics company (more languages from the staff UI)
 
 A customer-support chatbot built on the architecture in Anthropic's "Customer support agent" guide, plus
 streaming. Claude by default, with optional Gemini and local Ollama models, routed per message by cost.
@@ -36,12 +36,12 @@ EVA_ENV_FILE=.env.app streamlit run app.py
 PowerShell: `$env:EVA_ENV_FILE=".env.api"` before the first command, and `$env:EVA_ENV_FILE=".env.app"` before the
 second. Or use Docker Compose: `docker compose up -d --build` (docs/api/RUNBOOK.md section 1).
 Try: "My tracker on IKX-1234 stopped updating, call me on 6912345678 after 5pm" or the same in Greek.
-Eva replies in the customer's language.
+MatiX replies in the customer's language.
 
 Each message goes through a Haiku screen that blocks jailbreaks and rates the turn simple or complex
 (faults, alerts, installs, cancellations, complaints, handoffs). The cost router then picks the model.
 A question about where someone else's vehicle or person is (not on the customer's account) gets a fixed
-reply instead (i18n `third_party`): Eva can't share it, only the account holder sees it, police on 100.
+reply instead (i18n `third_party`): MatiX can't share it, only the account holder sees it, police on 100.
 
 ## Models and cost routing
 Models live in `config.MODELS`: provider, tier, prices (USD per million tokens) and context window.
@@ -90,7 +90,7 @@ Checked before any model call, after the safety keywords (`ChatBot.gate`):
   `TRUSTED_PROXY_HOPS` to the number of proxies in front of Streamlit (0 = ignore `X-Forwarded-For`).
 - **Global caps**: `DAILY_BUDGET_USD` and `MONTHLY_BUDGET_USD`, summed from `usage_log` (UTC day, calendar
   month). Set them below the provider console limit. At 80% one alert per period (a `budget_alerts` row, a
-  `budget_alert` log line, and banners on the audit and admin pages). At 100% Eva is in **degraded mode**: no
+  `budget_alert` log line, and banners on the audit and admin pages). At 100% MatiX is in **degraded mode**: no
   model answers, the message is stored (hidden), the customer gets a static reply with the business hours, and
   one ticket per chat is opened (`ai_unavailable`).
 - **Per conversation**: above `CONVERSATION_SOFT_CAP_USD` only tier-1 models answer and the chat offers a
@@ -126,9 +126,9 @@ Plates, phone numbers, VINs, emails and card numbers typed in chat are redacted 
 (`REDACT_STORED`). Phones and plates get numbered tokens
 (`[PHONE_1]`, `[PLATE_1]`); the real values are kept in the browser session only, never stored in the
 conversation or sent to the model. The model passes the tokens into the tools, which put the real phone and
-plate into the ticket (every other ticket field stays redacted) so staff can call back. Eva's replies and the
+plate into the ticket (every other ticket field stays redacted) so staff can call back. MatiX's replies and the
 request banner show the customer their real details. After an app restart the session values are gone: if
-Eva then needs an earlier phone or plate, the tool asks the customer to type it again.
+MatiX then needs an earlier phone or plate, the tool asks the customer to type it again.
 Staff see the requests on the feedback page, under "Support requests".
 
 Greek, Greeklish (Greek in Latin letters) and mixed-language messages are handled (C5). Plate matching ignores
@@ -136,13 +136,13 @@ punctuation and treats Greek and Latin lookalike letters as equal. Other redacti
 (`[NAME_n]`, `[DEVICE_ID_n]`).
 
 ## Customer chat
-- Language: Eva answers in the language of the customer's latest message (Greek, Greeklish and English are told apart in
+- Language: MatiX answers in the language of the customer's latest message (Greek, Greeklish and English are told apart in
   code; a short "ok", a number or a plate keeps the previous language). A choice the customer makes wins and sticks: the
   toggle (Greek, English, plus any language staff switched on on the Translations page), or asking in words, for example
   "answer in Greek please". `?lang=<code>` is such a choice on the first visit; `?widget=1` is the
   embedded-widget layout. A notice tells the customer they are talking to an AI (S1).
 - Accessibility (C05, WCAG 2.1 AA; audit in `docs/accessibility-audit.md`): `<html lang>` follows the toggle,
-  screen readers hear "Eva replied" when a reply arrives (fixed i18n text in a `role="status"` region, never the
+  screen readers hear "MatiX replied" when a reply arrives (fixed i18n text in a `role="status"` region, never the
   model's words), icon-only buttons have names, form fields have 3:1 borders, and the phone field says it is required.
 - Sidebar lists only this browser session's chats; new chat and per-chat delete (soft delete). With
   `REMEMBER_DEVICE` on (not in the widget), an opt-in "Remember my chats on this device" box also lists the chats
@@ -171,7 +171,7 @@ The safety keywords and the code handoff triggers (talk to a person, billing dis
 of all Greek wording and keywords: docs/greek-review.md.
 
 ## Grounding and citations (C3, K2-K4)
-- Eva may not invent prices or timelines. Replies end with `[sources: r12]`; the ids go to `messages.source_ids`
+- MatiX may not invent prices or timelines. Replies end with `[sources: r12]`; the ids go to `messages.source_ids`
   and the marker is hidden from display only. A reply with no source goes to the "Unsupported figures" queue on the
   feedback page; figures the customer typed themselves are marked `echoed:`.
 - `KNOWLEDGE_WARN_TOKENS` (60000) makes the admin page warn when the knowledge block grows too large.
@@ -289,7 +289,7 @@ as you were active within `STAFF_IDLE_MINUTES` (hard cap 30 days) and are still 
 the stored token and the cookie. The cookie is set by a small script, so it is not `HttpOnly`; a stolen cookie is
 worth no more than a signed-in browser tab and stops working at the idle timeout.
 
-A content save that looks like instructions to Eva ("ignore previous instructions", role statements such as
+A content save that looks like instructions to MatiX ("ignore previous instructions", role statements such as
 `system:`, prompt tags, or a link to a website no current content mentions) is held back. The editor sees what was
 flagged and a diff, and must tick an acknowledgement before it is saved; the flags are kept on the revision.
 
@@ -307,13 +307,13 @@ seeded as approved). A key added to `i18n.TEXT["en"]` registers itself on the ne
   save a new version. Filter by status, by *outdated* (English changed after the translation was approved) or by text.
 - **Placeholders** such as `{id}` or `{mb}` must stay exactly as in English, or the save is refused.
 - **New language:** add its code (`de`), its own name (`Deutsch`) and its English name (`German`). It starts off.
-  Switching it on adds it to the customer's language picker, and **Eva replies in it** ("Always reply in German
+  Switching it on adds it to the customer's language picker, and **MatiX replies in it** ("Always reply in German
   only…"). First add the language's words to the *Safety keywords* content item: no evals cover it.
 - **Pre-translate (Google Cloud Translation):** set `GOOGLE_TRANSLATE_API_KEY` (in `.env.app` or Admin > Settings > Translations) to a
   key from a Google Cloud project with the Cloud Translation API enabled (Basic/v2; the first 500,000 characters a
   month are free). Without a key the button is hidden. A translation admin can machine-translate the missing or
   outdated lines in the current filter. The results are saved as *under review*, never approved, and lines that lost a
-  placeholder, an emoji or the names Eva / Telematix are left for a person. Only the English screen texts are sent.
+  placeholder, an emoji or the names MatiX / Telematix are left for a person. Only the English screen texts are sent.
 - **Guided setup:** `bash scripts/setup_translations.sh` walks through the Google Cloud key (saved to `.env.app`), the translator and
   translation-admin lists (saved to `.env.app` and `.env.api`), the restart and the first new language. Create both env files first;
   re-running keeps the values already saved. It never prints the key.
@@ -380,7 +380,7 @@ Every tool call the model makes writes one row to `tool_audit` (conversation, to
 outcome, model, time). Append-only; arguments are not stored there. Arguments are checked in code whatever the
 provider: no unknown fields (a customer id included), enum values only, length caps (`config.TOOL_MAX_LEN`). A
 phone or plate must be one the customer typed in this chat (or its token). `create_support_request` files nothing
-until Eva has read the details back and the customer answers with an explicit yes in a later message (matched in
+until MatiX has read the details back and the customer answers with an explicit yes in a later message (matched in
 code, never a model-supplied flag); `escalate_to_human` and the safety pre-check skip that step. The same summary
 twice in one chat returns the same request number, and a chat holds at most `MAX_TICKETS_PER_CONVERSATION`
 model-made requests (the next one is refused and the customer is pointed to a person). Model-written ticket text
@@ -398,11 +398,11 @@ that have not been handed back since. The most urgent are listed first (urgent, 
 and each row shows who holds the chat.
 
 An editor opens a chat, reads the stored (redacted) transcript and clicks **Pick up**. While they hold the chat:
-- Eva does not answer it. The customer's messages are stored redacted, with no model call.
+- MatiX does not answer it. The customer's messages are stored redacted, with no model call.
 - Nobody else can pick it up.
 - The editor's replies appear in the customer's chat with a person icon and the label "Support colleague".
 
-**Hand back to Eva** gives the chat back. Eva then sees the colleague's replies as earlier assistant turns.
+**Hand back to MatiX** gives the chat back. MatiX then sees the colleague's replies as earlier assistant turns.
 
 A holder with no pickup or reply for `STAFF_IDLE_MINUTES` releases the chat by itself. No reply is possible after
 sign-out, idle timeout or hand-back: `db.staff_reply` checks the holder.
@@ -417,19 +417,19 @@ and purged with the chat.
 customer:
 - Inside those hours, the request banner says a colleague can join, and the chat checks for staff replies every 5 seconds (`st.fragment`).
 - Outside them, only the callback is offered.
-- Privacy requests: when a customer asks to see or delete their data, Eva files a `privacy_request` and says only that identity is
-  checked first and the answer comes within a month; she never says whether data exists. Set `PRIVACY_NOTIFY_EMAILS` (Admin >
+- Privacy requests: when a customer asks to see or delete their data, MatiX files a `privacy_request` and says only that identity is
+  checked first and the answer comes within a month; it never says whether data exists. Set `PRIVACY_NOTIFY_EMAILS` (Admin >
   Settings > Notifications) to the privacy mailbox; staff see these on Feedback > Privacy requests with a due date. They are not
   sent to Zoho Desk.
-- Contact details once: if Eva already has the customer's phone (and name) from a request in this chat, a second request for
+- Contact details once: if MatiX already has the customer's phone (and name) from a request in this chat, a second request for
   another vehicle reuses them instead of asking again. A short privacy notice sits under the AI notice, so the customer reads how
   the phone number is used before any form or question asks for it (Admin > Translations can edit it per language).
-- One fault, one request: when the customer adds a question or a plate to a request Eva already filed in this chat, she adds it to
+- One fault, one request: when the customer adds a question or a plate to a request MatiX already filed in this chat, it adds it to
   that request (`update_request`) and staff get an "update to a request" email. A different plate is a new request. The Support
   requests table shows the notes at the end of the summary, each with its time.
-- Either way Eva only promises a callback: after a request is filed she says a colleague will call back, with no time and no
-  "I'm connecting you". If staff approved a `Business hours` line in Admin > Content (`EN:` / `EL:` lines), she adds it,
-  for example `EN: Monday–Friday 09:00–17:00`. Without that line she gives no hours.
+- Either way MatiX only promises a callback: after a request is filed it says a colleague will call back, with no time and no
+  "I'm connecting you". If staff approved a `Business hours` line in Admin > Content (`EN:` / `EL:` lines), it adds it,
+  for example `EN: Monday–Friday 09:00–17:00`. Without that line it gives no hours.
 
 Editors can always pick up a chat. There are no notifications: staff watch the Inbox.
 
@@ -683,7 +683,7 @@ More docs: `USER_GUIDE.md` (staff and operator walkthrough), `docs/BEST_PRACTICE
 | `evals/` | Golden set (`cases.jsonl`), the live and free runners, the judge scorer, the lesson A/B test and calibration. |
 | `products.py` | Product list rules: ids, validation, screen-text key names. `PRODUCTS` empty = feature off. |
 | `handoff_mail.py` | Handoff email to staff when a ticket is created (stdlib `smtplib`, background thread, TLS unless localhost); called only by `escalation.create_handoff`. |
-| `static/eva-widget.js` | Website chat widget: launcher button, greeting bubble, chat panel (Eva in an iframe, `?widget=1`; `data-product` starts it on one product). One `<script>` line embeds it; `static/demo.html` shows it. Needs `server.enableStaticServing` (in `.streamlit/config.toml`). |
+| `static/eva-widget.js` | Website chat widget: launcher button, greeting bubble, chat panel (MatiX in an iframe, `?widget=1`; `data-product` starts it on one product). One `<script>` line embeds it; `static/demo.html` shows it. Needs `server.enableStaticServing` (in `.streamlit/config.toml`). |
 | `i18n.py` | Customer-screen text: `texts(lang)` (approved translations, else English per line), the enabled languages, and the translation actions with their rights checks. `TEXT` is only the first-run defaults. |
 | `pages/access.py` | Access page (administrators): staff users, roles, groups, ACL templates and their audit trail. |
 | `pages/translations.py`, `machine_translate.py` | Translations page (statuses, filters, languages) and the Google Cloud Translation client for Pre-translate. |
@@ -692,7 +692,7 @@ More docs: `USER_GUIDE.md` (staff and operator walkthrough), `docs/BEST_PRACTICE
 | `config.py` | Every setting, overridable from `.env`. |
 | `ops.py` | Backups, restore test and health check for cron (O5). |
 
-Change what Eva knows on the admin page, **Content** tab (`/admin`, editors only; see Staff sign-in): upload files in the
+Change what MatiX knows on the admin page, **Content** tab (`/admin`, editors only; see Staff sign-in): upload files in the
 **Upload files** box at the top of the Content tab, or edit items. No code changes or restarts needed. A short guide for staff and operators is in `USER_GUIDE.md`.
 
 Knowledge governance (K1): every save is a **draft**. An editor submits it for review, an editor approves it

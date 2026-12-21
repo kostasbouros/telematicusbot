@@ -1,4 +1,4 @@
-# Eva on PostgreSQL: target design (prompt 1)
+# MatiX on PostgreSQL: target design (prompt 1)
 
 Status: **approved by the owner, 2026-12-11** (O1 yes, O2 later, O3 yes: appendix B). Branch
 `postgres/0-inventory`. No code changed. Inputs:
@@ -234,7 +234,7 @@ The full text is in `docs/postgres/schema.sql` (parts 0 to 6). Applied in the co
   ETL inserts with `OVERRIDING SYSTEM VALUE` and then calls `setval(pg_get_serial_sequence(t, 'id'), max(id))` per
   table (prompt 8).
 - Identity values are never reused (like AUTOINCREMENT), but **can have gaps**: a rolled-back insert burns a value.
-  Nothing in Eva assumes gapless ids (inventory 5.17). The golden files assume fresh-database ids, which still holds
+  Nothing in MatiX assumes gapless ids (inventory 5.17). The golden files assume fresh-database ids, which still holds
   as long as no insert fails in a contract case.
 - **Rejected:** `serial` (legacy, separate sequence ownership) and UUIDs (ids are shown to staff and frozen in
   conversations as integers).
@@ -338,7 +338,7 @@ collation on the column, which breaks `LIKE` and the C-collation ordering in 2.8
 - **Why:** SQLite compares text with BINARY (byte order). With `C`, every `ORDER BY` on text gives the same order as
   today, with no per-query `COLLATE` clauses (inventory 3b: `ui_translation_rows`, `accuracy_stats`,
   `usage_by_day`, `thinking_billing_stats`).
-- `lower()` and `upper()` under `C` fold ASCII only, like SQLite. The single Unicode fold Eva needs names its ICU
+- `lower()` and `upper()` under `C` fold ASCII only, like SQLite. The single Unicode fold MatiX needs names its ICU
   collation explicitly (2.7).
 - **Greek sorting test** (prompt 4, `tests/test_schema_parity.py::test_text_order`): the list `Ώρες, ώρες, Ωρες,
   apple, Apple, _x, Zeta, ζήτα, Ζήτα, a_b, aB, ά, α` is sorted by `ORDER BY` on both backends and by Python
@@ -414,7 +414,7 @@ staff.py's third substring, `"locked"`, comes from `OperationalError`, not from 
 
 ### 3.4 Differences that remain
 - **Firing order.** Postgres fires several BEFORE triggers on one event in **name order**. SQLite's order is not
-  documented. Only one statement in Eva can match two triggers at once, an UPDATE that sets both a locked column and
+  documented. Only one statement in MatiX can match two triggers at once, an UPDATE that sets both a locked column and
   `status` on a retired lesson, and db.py issues no such statement. Each trigger is tested alone with a single-cause
   statement.
 - **Privileges come first.** Verified: `DELETE FROM content_categories` as `eva_app` fails with `42501 permission

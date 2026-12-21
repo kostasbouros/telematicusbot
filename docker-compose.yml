@@ -1,4 +1,4 @@
-# Eva in three services (API prompt 8; docs/api/RUNBOOK.md): postgres, api (the only holder of database settings) and app
+# MatiX in three services (API prompt 8; docs/api/RUNBOOK.md): postgres, api (the only holder of database settings) and app
 # (Streamlit chat + staff portal, no database settings: boot_guard refuses to start it with any).
 #
 #   cp .env.postgres.example .env.postgres   # fill the role passwords (never commit the filled files)

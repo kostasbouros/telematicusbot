@@ -48,7 +48,7 @@ One run per conversation: it shows what happened, not that it always will.
 ## Observations, not changed (need a decision)
 1. **The model asks for more than it needs.** In the live run (conversations 2 and 5) it asked for the last update time,
    whether the vehicle moved and where it is parked, before reading back; the default content says "never ask for more than
-   is needed". The FAQ's "Eva collects" lists push this. A content decision (shorten the lists, or accept the extra
+   is needed". The FAQ's "MatiX collects" lists push this. A content decision (shorten the lists, or accept the extra
    diagnostics), not a code bug.
 2. **The duplicate-ticket key is the model's wording** (`chatbot._dispatch`: hash of the normalised summary). A retried call
    with a reworded summary would file a second ticket; bounded by `MAX_TICKETS_PER_CONVERSATION` and the loop guard. Not

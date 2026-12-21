@@ -44,7 +44,7 @@ def compose(request_number, conversation_id, details):
     urgent = " [URGENT]" if details.get("urgency") in ("high", "urgent") else ""
     what = ("privacy request" if details.get("request_type") == "privacy_request"
             else "update to a request" if details.get("update") else "customer asks for a person")
-    msg["Subject"] = f"Eva: {what}{urgent} ({request_number or 'new request'})"
+    msg["Subject"] = f"MatiX: {what}{urgent} ({request_number or 'new request'})"
     msg["From"] = config.SMTP_FROM
     msg["To"] = ", ".join(recipients(details))
     lines = [f"Request: {request_number or '-'}", f"Conversation: #{conversation_id}"]

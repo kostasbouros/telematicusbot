@@ -1,12 +1,12 @@
 /*
- * Eva website chat widget. Add one line to any page, just before </body>:
+ * MatiX website chat widget. Add one line to any page, just before </body>:
  *
  *   <script src="https://YOUR-EVA-HOST/app/static/eva-widget.js" defer
  *           data-lang="el" data-color="#2563EB" data-position="right"></script>
  *
  * Options (all optional, as data- attributes on the script tag):
- *   data-eva-url        Where Eva runs. Default: the host the script was loaded from.
- *   data-lang           "el" (default) or "en": the panel's text and Eva's starting language.
+ *   data-eva-url        Where MatiX runs. Default: the host the script was loaded from.
+ *   data-lang           "el" (default) or "en": the panel's text and MatiX's starting language.
  *   data-color          Launcher and header colour. Default #2563EB. Text and icons turn dark when white
  *                       would be below 4.5:1 contrast on it (WCAG AA).
  *   data-position       "right" (default) or "left".
@@ -15,7 +15,7 @@
  *   data-product        A product id from Admin > Settings > PRODUCTS (e.g. "product-a"): the chat starts on that
  *                       product and skips the picker. Leave it out on pages that are not about one product.
  *
- * Eva runs inside the panel (an iframe), loaded on the first click only, and stays loaded while the
+ * MatiX runs inside the panel (an iframe), loaded on the first click only, and stays loaded while the
  * visitor is on the page, so closing and reopening keeps the conversation.
  */
 (function () {
@@ -32,7 +32,7 @@
   var fg = contrastWithWhite(color) >= 4.5 ? "#fff" : "#0F172A";  // A6: dark text on a light brand colour
   var side = data.position === "left" ? "left" : "right";
   var teaserOn = data.teaser !== "off";
-  // Only an id's shape is checked here; Eva ignores an id that is not in its product list (the picker shows).
+  // Only an id's shape is checked here; MatiX ignores an id that is not in its product list (the picker shows).
   var product = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(data.product || "") ? data.product : "";
   var teaserDelay = parseInt(data.teaserDelay, 10);
   if (isNaN(teaserDelay)) teaserDelay = 4000;
@@ -49,18 +49,18 @@
 
   var TEXT = {
     el: {
-      open: "Συνομιλία με την Eva", close: "Κλείσιμο", expand: "Άνοιγμα σε νέα καρτέλα",
-      name: "Eva", status: "Ψηφιακή βοηθός · Online",
-      teaser: "Γεια σας! 👋 Είμαι η Eva. Χρειάζεστε βοήθεια με τη συσκευή ή την πλατφόρμα;",
-      dismiss: "Απόκρυψη μηνύματος", footer: "Η Eva είναι ψηφιακή βοηθός (AI) και μπορεί να κάνει λάθη.",
-      title: "Συνομιλία υποστήριξης με την Eva"
+      open: "Συνομιλία με το MatiX", close: "Κλείσιμο", expand: "Άνοιγμα σε νέα καρτέλα",
+      name: "MatiX", status: "Ψηφιακός βοηθός · Online",
+      teaser: "Γεια σας! 👋 Είμαι το MatiX. Χρειάζεστε βοήθεια με τη συσκευή ή την πλατφόρμα;",
+      dismiss: "Απόκρυψη μηνύματος", footer: "Το MatiX είναι ψηφιακός βοηθός (AI) και μπορεί να κάνει λάθη.",
+      title: "Συνομιλία υποστήριξης με το MatiX"
     },
     en: {
-      open: "Chat with Eva", close: "Close", expand: "Open in a new tab",
-      name: "Eva", status: "Virtual assistant · Online",
-      teaser: "Hi! 👋 I'm Eva. Need help with your tracker or the platform?",
-      dismiss: "Hide message", footer: "Eva is an AI assistant and can make mistakes.",
-      title: "Support chat with Eva"
+      open: "Chat with MatiX", close: "Close", expand: "Open in a new tab",
+      name: "MatiX", status: "Virtual assistant · Online",
+      teaser: "Hi! 👋 I'm MatiX. Need help with your tracker or the platform?",
+      dismiss: "Hide message", footer: "MatiX is an AI assistant and can make mistakes.",
+      title: "Support chat with MatiX"
     }
   }[lang];
 

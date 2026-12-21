@@ -376,7 +376,7 @@ def test_claude_history_converts_for_gemini_and_ollama_with_pairs_intact_and_sto
     answers = [p.function_response.name for c in contents for p in c.parts if p.function_response]
     assert calls == answers == ["escalate_to_human"]
     assert not any(p.thought_signature for c in contents for p in c.parts)  # thinking dropped here only
-    out = providers.to_ollama(stored, "You are Eva")
+    out = providers.to_ollama(stored, "You are MatiX")
     assert [m.get("tool_calls", [{}])[0].get("function", {}).get("name") for m in out if m["role"] == "assistant"] \
         == ["escalate_to_human", None]
     assert [m["tool_name"] for m in out if m["role"] == "tool"] == ["escalate_to_human"]
@@ -414,7 +414,7 @@ def test_gemini_blocked_stream_raises_empty_response(monkeypatch):
     monkeypatch.setattr(config, "GEMINI_PAID_TIER_CONFIRMED", True)
     monkeypatch.setattr(providers, "_gemini", _gemini_empty)
     with pytest.raises(providers.EmptyResponse):
-        with providers.stream("gemini", "gemini-x", "You are Eva", CLAUDE_TURN[:1], 512) as s:
+        with providers.stream("gemini", "gemini-x", "You are MatiX", CLAUDE_TURN[:1], 512) as s:
             list(s.text_stream)
     assert types  # the SDK types module imports (used by the converters)
 

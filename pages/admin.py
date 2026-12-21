@@ -1,4 +1,4 @@
-"""Staff page: manage the knowledge Eva uses, organised by category (Manuals, FAQ, Products, ...).
+"""Staff page: manage the knowledge MatiX uses, organised by category (Manuals, FAQ, Products, ...).
 
 Every save adds a draft revision with the editor's email; nothing is deleted. K1: a draft is submitted for review,
 approved (by someone else when CONTENT_TWO_PERSON is on), then published with a reason; only then do new
@@ -86,13 +86,13 @@ def _pending_review():
     if not pending:
         return
     with st.container(border=True):
-        st.warning("This text looks like instructions to Eva, or links a new website. Knowledge must be reference "
+        st.warning("This text looks like instructions to MatiX, or links a new website. Knowledge must be reference "
                    "material only. Review the change before saving.", icon=":material/gpp_maybe:")
         st.text("\n".join(pending["flags"]))
         diff = difflib.unified_diff(pending["old"].splitlines(), pending["new"].splitlines(), "current", "new",
                                     lineterm="")
         st.code("\n".join(diff) or "(no change)", language="diff", wrap_lines=True)
-        ack = st.checkbox("I have reviewed this text: it is reference material, not instructions to Eva.",
+        ack = st.checkbox("I have reviewed this text: it is reference material, not instructions to MatiX.",
                           key="pending_ack")
         save_col, cancel_col = st.columns(2)
         if save_col.button("Save anyway", type="primary", disabled=not ack, key="pending_save_button"):
@@ -137,7 +137,7 @@ def _alerts(content, tokens):
     active = {c["category"].lower() for c in content}
     missing = [name for name in SAFETY_CATEGORIES if name.lower() not in active]
     if missing:
-        st.warning(f"No active content in: {', '.join(missing)}. Eva's safety rules and escalation policy "
+        st.warning(f"No active content in: {', '.join(missing)}. MatiX's safety rules and escalation policy "
                    "come from these categories.", icon=":material/warning:")
     for warning in routing.retirement_warnings():
         st.warning(warning, icon=":material/event_busy:")
@@ -332,9 +332,9 @@ def _item_editor(item, categories):
 
 def _confirm_setting(item):
     """C3: how [CONFIRM] text reaches the prompt. Saving adds a revision whose first line is the choice."""
-    modes = {"exclude": "Leave [CONFIRM: ...] notes out of Eva's prompt (the rest of the line stays; a bare [CONFIRM] "
+    modes = {"exclude": "Leave [CONFIRM: ...] notes out of MatiX's prompt (the rest of the line stays; a bare [CONFIRM] "
                         "line or a marked table row is left out)",
-             "mark": "Send them with the marker; Eva says she will check and offers a colleague"}
+             "mark": "Send them with the marker; MatiX says it will check and offers a colleague"}
     first, _, rest = item["body"].partition("\n")
     if "[CONFIRM" in first:
         st.caption("Not decided yet: the current value is a placeholder (docs/OPEN_ITEMS.md).")
@@ -493,7 +493,7 @@ def _categories_tab(categories):
     with st.form("new_category", clear_on_submit=True):
         name = st.text_input("New category (for example Products)")
         purpose = st.radio("Used for", list(PURPOSES), format_func=PURPOSES.get, horizontal=True,
-                           help="Starter questions are the buttons on the chat's first screen, never part of Eva's "
+                           help="Starter questions are the buttons on the chat's first screen, never part of MatiX's "
                                 "knowledge. Tag each one by product and language. Fixed once the category exists.")
         if st.form_submit_button("Add category") and name.strip():
             try:

@@ -1,7 +1,7 @@
 """Staff page (A05/C02): the live inbox of handed-off chats.
 
-An editor picks a chat up, replies inside the customer's chat and hands it back to Eva. While someone holds a chat
-Eva does not answer it, and nobody else can pick it up. Every pickup, reply and hand-back is a takeover_events row
+An editor picks a chat up, replies inside the customer's chat and hands it back to MatiX. While someone holds a chat
+MatiX does not answer it, and nobody else can pick it up. Every pickup, reply and hand-back is a takeover_events row
 (append-only). A holder idle for STAFF_IDLE_MINUTES releases the chat by itself (db.takeover_holder).
 """
 import streamlit as st
@@ -66,10 +66,10 @@ holder = db.takeover_holder(chosen)
 
 pick_col, back_col = st.columns(2)
 if holder == me:
-    st.success("You hold this chat: Eva does not answer it until you hand it back.")
-    if back_col.button("Hand back to Eva", icon=":material/smart_toy:", key="handback"):
+    st.success("You hold this chat: MatiX does not answer it until you hand it back.")
+    if back_col.button("Hand back to MatiX", icon=":material/smart_toy:", key="handback"):
         db.handback(chosen, me)
-        notify("success", "Handed back to Eva.")
+        notify("success", "Handed back to MatiX.")
         st.rerun()
 elif pick_col.button("Pick up" if holder is None else f"Held by {holder}", type="primary", key="pickup",
                      disabled=holder is not None, icon=":material/support_agent:"):

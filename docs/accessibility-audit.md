@@ -1,4 +1,4 @@
-# Accessibility audit: Eva chat page and website widget (WCAG 2.1 AA)
+# Accessibility audit: MatiX chat page and website widget (WCAG 2.1 AA)
 
 Date: 2026-12-07. Gap C05.
 
@@ -40,13 +40,13 @@ A1 to A8 are fixed (approved). A9 to A14 are open.
 
 | ID | WCAG criterion | Where | Evidence | Severity | Proposed fix |
 |---|---|---|---|---|---|
-| A1 | 4.1.3 Status Messages | `app.py` `_stream_into`, spinner `t["typing"]` | Nothing tells a screen reader that Eva is typing or that a reply arrived: there is no `aria-live` region, and Streamlit's chat messages add none. | High | After a reply finishes, put a visually hidden `role="status"` element with a short fixed line from i18n.py ("Eva replied" / "Η Eva απάντησε"). It holds only that fixed text, so model text never goes through unsafe HTML. Confirm with a screen reader first that Streamlit doesn't announce replies already. |
+| A1 | 4.1.3 Status Messages | `app.py` `_stream_into`, spinner `t["typing"]` | Nothing tells a screen reader that MatiX is typing or that a reply arrived: there is no `aria-live` region, and Streamlit's chat messages add none. | High | After a reply finishes, put a visually hidden `role="status"` element with a short fixed line from i18n.py ("MatiX replied" / "Το MatiX απάντησε"). It holds only that fixed text, so model text never goes through unsafe HTML. Confirm with a screen reader first that Streamlit doesn't announce replies already. |
 | A2 | 4.1.2 Name, Role, Value | `app.py` sidebar delete button (`st.button("", icon=":material/delete:", help=...)`) | The button has an empty label. The `help` tooltip is not an accessible name, so a screen reader says only "button". | High | Give it a text label from i18n.py. If the visual icon-only look must stay, hide the label visually with CSS but keep it for screen readers. |
 | A3 | 3.1.1 Language of Page | whole app | Streamlit always serves `<html lang="en">`, but Greek is the default UI language. Screen readers will then read Greek text with English pronunciation rules. | High | Set `document.documentElement.lang` to `ss.lang` on each run from a zero-height `st.components.v1.html` script (it runs same-origin). Confirm in a browser. |
 | A4 | 1.4.11 Non-text Contrast | `config.toml` `borderColor = "#E8E6E6"` | Input borders are 1.24:1 on white (3:1 needed), so text fields in the support form are hard to see. | Medium | Change `borderColor` to `#8A8A8A` (3.45:1). Or, to keep the light card borders, apply the darker colour to inputs only with CSS. |
 | A5 | 1.4.11 / 2.4.7 Focus Visible | `eva-widget.js` focus style (`outline:3px solid #93C5FD`) | The focus ring is 1.8:1 against a white host page and 2.87:1 against the default blue header. | Medium | Launcher and teaser: a dark ring (`#1E293B`). Header buttons: a white ring (5.17:1 on the default blue). |
 | A6 | 1.4.3 Contrast (Minimum) | `eva-widget.js` `data-color` | The header and launcher show white text and icons on a colour the site owner picks, with no check. The default `#2563EB` passes at 5.17:1, but a light brand colour (e.g. yellow) fails. | Medium | In JS, compute the colour's luminance and switch to dark text and icons when white falls below 4.5:1. Note this in the option list at the top of the script. |
-| A7 | 4.1.2 Name, Role, Value | `eva-widget.js` teaser | The teaser opens the chat like a button, but it is a `div` with `role="status" tabindex="0"`. Its `aria-label` ("Chat with Eva") replaces the greeting text, and the dismiss `<button>` sits inside it. | Medium | Make the greeting a real `<button>` that opens the chat, with the dismiss button beside it rather than inside it. Drop `role="status"`. |
+| A7 | 4.1.2 Name, Role, Value | `eva-widget.js` teaser | The teaser opens the chat like a button, but it is a `div` with `role="status" tabindex="0"`. Its `aria-label` ("Chat with MatiX") replaces the greeting text, and the dismiss `<button>` sits inside it. | Medium | Make the greeting a real `<button>` that opens the chat, with the dismiss button beside it rather than inside it. Drop `role="status"`. |
 | A8 | 3.3.2 Labels or Instructions | `app.py` support form, phone field | The phone number is required (`_valid_phone` rejects the form without it), but the label does not say so. Users find out only after the error. | Medium | Add "(required)" / "(υποχρεωτικό)" to the `form_phone` label in i18n.py. |
 | A9 | 1.4.3 Contrast (Minimum) | `eva-widget.js` header status line (`.who span`, 12.5px, `opacity:.9`) | White text at 90% opacity on `#2563EB` gives 4.49:1, just under 4.5:1. | Low | Remove the opacity. |
 | A10 | 3.1.2 Language of Parts | `app.py` language picker | The picker's screen-reader label is the English word "Language", even in the Greek UI. | Low | Take the label from i18n.py. |
@@ -76,7 +76,7 @@ Chat page:
 - Buttons have a visible keyboard focus ring.
 - "Talk to a person" is a native button that stays on screen and works from the keyboard.
 - Streamlit's avatar labels say who sent each message.
-- The page title is set ("Eva · Telematix").
+- The page title is set ("MatiX · Telematix").
 - The UI shows one language at a time.
 
 Widget:

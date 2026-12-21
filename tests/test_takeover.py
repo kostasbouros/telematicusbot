@@ -112,7 +112,7 @@ def test_open_handoffs_sorts_by_urgency_then_age_and_drops_handed_back_ended_and
 # --- the AI pauses while a person holds the chat --------------------------------------------------------------
 
 def test_held_chat_gets_no_model_call_and_resumes_with_the_staff_reply_in_history():
-    ss, bot, client = _handed_off("en", "high", message(text("Back to Eva.")))
+    ss, bot, client = _handed_off("en", "high", message(text("Back to MatiX.")))
     cid = ss.conversation_id
     db.pickup(cid, ANA)
     calls = len(client.calls)
@@ -122,7 +122,7 @@ def test_held_chat_gets_no_model_call_and_resumes_with_the_staff_reply_in_histor
     assert bot.sync_staff_replies() and not bot.sync_staff_replies()  # shown once
     assert ss.display[-1] == {"role": "assistant", "content": "I will call you now.", "staff": True}
     db.handback(cid, ANA)
-    assert bot.process_user_input("Thanks", config.MODEL) == "Back to Eva."
+    assert bot.process_user_input("Thanks", config.MODEL) == "Back to MatiX."
     sent = client.calls[-1]["messages"]
     assert {"role": "assistant", "content": [{"type": "text", "text": "I will call you now."}]} in sent
     assert {"role": "user", "content": "Call me on [PHONE_1]"} in sent

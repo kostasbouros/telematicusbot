@@ -385,7 +385,7 @@ MIGRATIONS = [
         ON reviews BEGIN SELECT RAISE(ABORT, 'reviews are append-only'); END;
     CREATE TRIGGER IF NOT EXISTS reviews_no_delete BEFORE DELETE ON reviews
         BEGIN SELECT RAISE(ABORT, 'reviews are append-only'); END;
-    -- V2: 1 when the turn's reply was a fallback (Eva did not know, or the fixed fallback text); 0 otherwise.
+    -- V2: 1 when the turn's reply was a fallback (MatiX did not know, or the fixed fallback text); 0 otherwise.
     -- Set on the turn's last assistant row; NULL = user row, canned reply or older message. content_json unchanged.
     ALTER TABLE messages ADD COLUMN fallback INTEGER;
     PRAGMA user_version = 17;

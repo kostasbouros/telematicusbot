@@ -24,7 +24,7 @@ BACKEND = os.environ.get("EVA_TEST_BACKEND", "sqlite")
 
 def pytest_configure(config):  # the hook's argument must be called config; the module is not used here
     config.addinivalue_line("markers", "no_eva_db: the test manages its own databases (on postgres, fresh_db only "
-                                       "pins config and does not clone the Eva template)")
+                                       "pins config and does not clone the MatiX template)")
     config.addinivalue_line("markers", "direct_data: the test runs an offline tool that owns its database by design "
                                        "(evals/lesson_ab.py, D9): no in-process API is started for it")
     config.addinivalue_line("markers", "proofs_enforced: the test keeps the chat proof rule (D11) instead of the "
@@ -61,7 +61,7 @@ def pg_server():
 
 
 def _migrate_eva(app_url, migrator_url):
-    """Builds the Eva schema in the template database the way the app will (DESIGN 5.2: init_db runs the
+    """Builds the MatiX schema in the template database the way the app will (DESIGN 5.2: init_db runs the
     migrations when DATABASE_MIGRATOR_URL is set), then closes every pooled connection so it can be cloned."""
     import dbcore
     with pytest.MonkeyPatch.context() as mp:
@@ -75,14 +75,14 @@ def _migrate_eva(app_url, migrator_url):
 
 @pytest.fixture(scope="session")
 def pg_template(pg_server):
-    """The migrated Eva template database, built once per session."""
+    """The migrated MatiX template database, built once per session."""
     if not pg.schema_built():
         pytest.skip(pg.SCHEMA_NOT_BUILT)
     return pg_server.make_template("eva_template", _migrate_eva)
 
 
 def _postgres_db(request, monkeypatch):
-    """A clone of the Eva template for this test, as eva_app; returns a cleanup callable."""
+    """A clone of the MatiX template for this test, as eva_app; returns a cleanup callable."""
     if not pg.schema_built():
         pytest.skip(pg.SCHEMA_NOT_BUILT)
     server = request.getfixturevalue("pg_server")
@@ -236,7 +236,7 @@ def _pin_config(monkeypatch):
 
 @pytest.fixture
 def pg_eva(pg_server, pg_template):
-    """A clone of the migrated Eva template, empty (no first-run content): (server, database name). Dropped after."""
+    """A clone of the migrated MatiX template, empty (no first-run content): (server, database name). Dropped after."""
     name, _ = pg_server.clone(pg_template)
     yield pg_server, name
     pg_server.drop(name)

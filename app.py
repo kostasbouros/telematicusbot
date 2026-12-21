@@ -29,8 +29,8 @@ from prompts import business_hours_line
 
 db.client.clear_staff()
 
-TITLE = "Eva, virtual support assistant"
-AVATARS = {"assistant": ":material/smart_toy:", "user": ":material/person:"}  # S1: no human-like avatar for Eva
+TITLE = "MatiX, virtual support assistant"
+AVATARS = {"assistant": ":material/smart_toy:", "user": ":material/person:"}  # S1: no human-like avatar for MatiX
 STAFF_AVATAR = ":material/support_agent:"  # C02: a staff reply is a person, labelled as one
 LIVE_POLL_S = 5  # shortcut: fixed 5 s poll, make it a setting if load matters
 
@@ -54,7 +54,7 @@ h1 {font-size: 1.5rem !important; font-weight: 700 !important; letter-spacing: -
 .eva-hero h2 {font-size: 1.35rem; margin: 0 0 0.35rem; padding: 0;}
 .eva-hero p {color: #727272; margin: 0;}
 .eva-hint {color: #727272; font-size: 0.85rem; margin: 0.5rem 0 0.25rem;}
-/* Message bubbles: Eva on a white card, the customer in light grey on the right. */
+/* Message bubbles: MatiX on a white card, the customer in light grey on the right. */
 [data-testid="stChatMessage"] {background: #FFFFFF; border: 1px solid #E8E6E6; border-radius: 18px;
                                padding: 0.9rem 1rem; margin-bottom: 0.75rem;}
 [data-testid="stChatMessage"]:has([aria-label="Chat message from user"]) {
@@ -95,7 +95,7 @@ h1 {font-size: 1.5rem !important; font-weight: 700 !important; letter-spacing: -
 .st-key-a11y, .st-key-device_cookie {position: absolute; height: 0; overflow: hidden;}  /* zero-height script frames */
 </style>
 """
-# Inside the website chat panel (static/eva-widget.js): the panel header already shows Eva's name and status.
+# Inside the website chat panel (static/eva-widget.js): the panel header already shows MatiX's name and status.
 WIDGET_CSS = """
 <style>
 .block-container {max-width: 100%; padding: 0.75rem 1rem 4.5rem !important;}
@@ -336,7 +336,7 @@ def _with_typing_indicator(chunks, label):
 
 _init_db()
 app_settings.refresh()  # admin settings changed on the admin page apply from this run
-st.set_page_config(page_title="Eva · G4S Telematix", page_icon=":material/smart_toy:",
+st.set_page_config(page_title="MatiX · G4S Telematix", page_icon=":material/smart_toy:",
                    initial_sidebar_state="collapsed")
 st.markdown(CSS, unsafe_allow_html=True)
 ss = st.session_state
@@ -402,7 +402,7 @@ if products.enabled() and ss.get("product") is not None:
 new_col.button(t["talk_to_person"], icon=":material/person:", key="talk_to_person", on_click=_talk_to_person,
                help=t["talk_to_person_help"], disabled=bool(ss.handoff_ticket))
 
-# Evaluation #11: the privacy notice comes before any phone number is asked for (the form below, or Eva in the chat).
+# Evaluation #11: the privacy notice comes before any phone number is asked for (the form below, or MatiX in the chat).
 # The customer may close it (2026-12-19); it stays closed for this browser session only.
 if not ss.get("privacy_closed"):
     with st.container(key="privacy_notice"):

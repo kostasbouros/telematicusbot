@@ -80,7 +80,7 @@ def test_backend_follows_database_url_at_call_time(monkeypatch):
 
 @pytest.fixture
 def pg_app(pg_eva, monkeypatch):
-    """config.DATABASE_URL points at an empty Eva clone, as eva_app."""
+    """config.DATABASE_URL points at an empty MatiX clone, as eva_app."""
     server, name = pg_eva
     monkeypatch.setattr(config, "DATABASE_URL", server.conninfo(name, "eva_app"))
     yield

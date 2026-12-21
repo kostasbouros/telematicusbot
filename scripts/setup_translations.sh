@@ -207,21 +207,21 @@ for f in .env.app .env.api; do
   [[ -f "$f" ]] || { printf 'Missing %s. Create it from %s.example first (docs/api/RUNBOOK.md), then re-run.\n' "$f" "$f"; exit 1; }
 done
 
-banner "Eva: customer-screen translations"
+banner "MatiX: customer-screen translations"
 
 # ── 1. Google Cloud project ───────────────────────────────────────────────
 stage "Google Cloud: pick a project"
-say "Pre-translate sends Eva's English screen texts to Google Cloud Translation."
+say "Pre-translate sends MatiX's English screen texts to Google Cloud Translation."
 say "Customer and model text is never sent. Skip stages 1-3 if you do not want Pre-translate."
 open_url "https://console.cloud.google.com/projectselector2/home/dashboard"
-step "Pick the project Eva should use, or create a new one."
+step "Pick the project MatiX should use, or create a new one."
 step "Make sure billing is linked to it. Cloud Translation needs billing even inside the free tier."
 note "Free: the first 500,000 characters a month. Check the current price on Google's pricing page."
 pause "Project chosen and billing linked? Press Enter."
 
 # ── 2. Enable the API ─────────────────────────────────────────────────────
 stage "Google Cloud: enable Cloud Translation"
-say "Eva uses the Basic (v2) Cloud Translation API."
+say "MatiX uses the Basic (v2) Cloud Translation API."
 open_url "https://console.cloud.google.com/apis/library/translate.googleapis.com"
 step "On the page, choose Enable (if it already says API enabled, carry on)."
 pause "Cloud Translation API enabled? Press Enter."
@@ -269,7 +269,7 @@ open_url "http://localhost:8501/admin"
 step "Admin > Content > Safety keywords: add the new language's words and save."
 open_url "http://localhost:8501/translations"
 step "Sign in as a translation admin. Languages: add the code (de), its own name (Deutsch) and its English name (German)."
-step "Do not switch it on yet: switching on also makes Eva reply in that language."
+step "Do not switch it on yet: switching on also makes MatiX reply in that language."
 step "Confirm the Pre-translate button is visible (no key = no button), run it on one filtered line, and check the result is saved as 'under review'."
 step "Review and approve a line, then switch the language on."
 pause "Done? Press Enter."

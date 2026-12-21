@@ -39,7 +39,7 @@ customers see. The `knowledge/*.md` rows are still corrected on Admin > Content.
 | 22 | i18n.py:42 | `solved_no` (V2: asked at End chat) | Όχι | | |
 | 23 | i18n.py:43 | `solved_skip` (V2: asked at End chat) | Παράλειψη | | |
 | 24 | i18n.py:44 | `input` (V2: asked at End chat; after the named keys, marker scope unclear) | Γράψτε το μήνυμά σας | | |
-| 25 | i18n.py:45 | `hero_title` (V2: asked at End chat; after the named keys, marker scope unclear) | Γεια σας, είμαι η Eva 👋 | | |
+| 25 | i18n.py:45 | `hero_title` (V2: asked at End chat; after the named keys, marker scope unclear) | Γεια σας, είμαι το MatiX 👋 | | |
 | 26 | i18n.py:46 | `hero_body` (V2: asked at End chat; after the named keys, marker scope unclear) | Ρωτήστε με για τη συσκευή, την πλατφόρμα, τις ειδοποιήσεις ή τον λογαριασμό σας. | | |
 | 27 | i18n.py:47 | `try` (V2: asked at End chat; after the named keys, marker scope unclear) | Δοκιμάστε: | | |
 | 28 | i18n.py:48 | `request_number` (V2: asked at End chat; after the named keys, marker scope unclear) | Αριθμός αιτήματος | | |
@@ -47,14 +47,14 @@ customers see. The `knowledge/*.md` rows are still corrected on Admin > Content.
 | 30 | i18n.py:50 | `phone` (V2: asked at End chat; after the named keys, marker scope unclear) | Τηλέφωνο | | |
 | 31 | i18n.py:51 | `colleague` (V2: asked at End chat; after the named keys, marker scope unclear) | Ένας συνάδελφος θα επικοινωνήσει μαζί σας. | | |
 | 32 | i18n.py:52 | `reply_feedback` (V2: asked at End chat; after the named keys, marker scope unclear) | Τι ήταν σωστό ή λάθος; (προαιρετικό) | | |
-| 33 | i18n.py:53 | `typing` (V2: asked at End chat; after the named keys, marker scope unclear) | Η Eva γράφει… | | |
-| 34 | i18n.py:54 | `unavailable` (V2: asked at End chat; after the named keys, marker scope unclear) | Η Eva δεν είναι διαθέσιμη αυτή τη στιγμή. Δοκιμάστε ξανά σε λίγο. | | |
-| 35 | i18n.py:56 | `unavailable_saved` (O2/O5) | Η Eva δεν μπόρεσε να απαντήσει αυτή τη στιγμή. Το μήνυμά σας έχει αποθηκευτεί: δοκιμάστε ξανά ή ζητήστε να μιλήσετε με έναν άνθρωπο. | | |
+| 33 | i18n.py:53 | `typing` (V2: asked at End chat; after the named keys, marker scope unclear) | Το MatiX γράφει… | | |
+| 34 | i18n.py:54 | `unavailable` (V2: asked at End chat; after the named keys, marker scope unclear) | Το MatiX δεν είναι διαθέσιμο αυτή τη στιγμή. Δοκιμάστε ξανά σε λίγο. | | |
+| 35 | i18n.py:56 | `unavailable_saved` (O2/O5) | Το MatiX δεν μπόρεσε να απαντήσει αυτή τη στιγμή. Το μήνυμά σας έχει αποθηκευτεί: δοκιμάστε ξανά ή ζητήστε να μιλήσετε με έναν άνθρωπο. | | |
 | 36 | i18n.py:58 | `retry` (O2/O5) | Δοκιμάστε ξανά | | |
 | 37 | i18n.py:59 | `partial_note` (O2/O5) | Η απάντηση διακόπηκε. | | |
 | 38 | i18n.py:60 | `queued` (O2/O5) | Πολλά αιτήματα αυτή τη στιγμή. Το μήνυμά σας είναι σε αναμονή… | | |
 | 39 | i18n.py:62 | `rate_limited` (O3 budgets and limits) | Λάβαμε πολλά μηνύματα σε λίγο χρόνο. Περιμένετε ένα λεπτό και δοκιμάστε ξανά. | | |
-| 40 | i18n.py:63 | `degraded` (O3 budgets and limits) | Η Eva δεν είναι διαθέσιμη αυτή τη στιγμή. Το μήνυμά σας αποθηκεύτηκε και ανοίξαμε αίτημα ώστε να σας απαντήσει συνάδελφος. | | |
+| 40 | i18n.py:63 | `degraded` (O3 budgets and limits) | Το MatiX δεν είναι διαθέσιμο αυτή τη στιγμή. Το μήνυμά σας αποθηκεύτηκε και ανοίξαμε αίτημα ώστε να σας απαντήσει συνάδελφος. | | |
 | 41 | i18n.py:65 | `conversation_cap` (O3 budgets and limits) | Αυτή η συνομιλία έφτασε το όριό της. Πατήστε «Μιλήστε με άνθρωπο» για να συνεχίσει συνάδελφος, ή ξεκινήστε νέα συνομιλία. | | |
 | 42 | i18n.py:67 | `soft_cap_offer` (O3 budgets and limits) | Αν προτιμάτε, μπορεί να συνεχίσει συνάδελφος: πατήστε «Μιλήστε με άνθρωπο». | | |
 | 43 | i18n.py:68 | `screened` (O3 budgets and limits; after the named keys, marker scope unclear) | Συγγνώμη, μπορώ να βοηθήσω μόνο με θέματα υποστήριξης του συστήματος εντοπισμού. | | |
@@ -73,12 +73,12 @@ customers see. The `knowledge/*.md` rows are still corrected on Admin > Content.
 | 56 | knowledge/glossary.md:16 | Glossary: Main power disconnection (alert name) | Main power disconnection (keep as shown) · αποσύνδεση τροφοδοσίας [CONFIRM: Greek explanation word] | | |
 | 57 | knowledge/glossary.md:17 | Glossary: Unauthorized start (alert name) | Unauthorized start (keep as shown) · μη εξουσιοδοτημένη εκκίνηση [CONFIRM: Greek explanation word] | | |
 | 58 | i18n.py `live_open` | C02, added 2026-12-07: request banner during live-chat hours | Ένας συνάδελφος μπορεί επίσης να συμμετάσχει εδώ, σε αυτή τη συνομιλία. | | |
-| 59 | i18n.py `live_held` | C02, added 2026-12-07: request banner while a colleague holds the chat | Ένας συνάδελφος βρίσκεται τώρα σε αυτή τη συνομιλία. Η Eva δεν απαντά μέχρι να ολοκληρώσει. | | |
+| 59 | i18n.py `live_held` | C02, added 2026-12-07: request banner while a colleague holds the chat | Ένας συνάδελφος βρίσκεται τώρα σε αυτή τη συνομιλία. Το MatiX δεν απαντά μέχρι να ολοκληρώσει. | | |
 | 60 | i18n.py `staff_label` | C02, added 2026-12-07: label above a colleague's message | Συνάδελφος υποστήριξης | | |
 
 ## 2. Trigger keyword lists (not shown to customers)
 
-These decide when Eva hands over without asking the model. Check for missing everyday phrasings and for
+These decide when MatiX hands over without asking the model. Check for missing everyday phrasings and for
 words that would fire on ordinary support questions. Greeklish spellings vary (i/h/y, o/w, x/ch/h, v/b); add
 the ones customers actually type. Matching ignores accents, capitals and final sigma.
 

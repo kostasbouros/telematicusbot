@@ -127,7 +127,7 @@ def test_gemini_and_ollama_get_no_cache_control():
 
 def test_renderer_v4_keeps_the_verified_part_of_a_line_with_a_confirm_note():
     """Audit F9: 'exclude' dropped every line containing [CONFIRM, so 15 of 17 FAQ answers (FAQ 1's "Forgot
-    password" route among them) never reached Eva. v4 drops only the [CONFIRM: ...] note; a line starting with a bare
+    password" route among them) never reached MatiX. v4 drops only the [CONFIRM: ...] note; a line starting with a bare
     [CONFIRM] (wholly unverified) or holding nothing but a note is still left out. v3 is unchanged."""
     content = db.current_content()
     v3, v4 = seed_text(seed_messages(content, [], 3)[0]), seed_text(seed_messages(content, [], 4)[0])

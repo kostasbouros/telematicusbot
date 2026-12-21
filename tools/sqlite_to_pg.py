@@ -1,4 +1,4 @@
-"""One-off ETL: move an Eva SQLite database into a migrated, empty PostgreSQL database (PostgreSQL prompt 8).
+"""One-off ETL: move a MatiX SQLite database into a migrated, empty PostgreSQL database (PostgreSQL prompt 8).
 
     DATABASE_MIGRATOR_URL=postgresql://eva_migrator@host/eva  python tools/sqlite_to_pg.py data/eva.db [options]
 
@@ -235,7 +235,7 @@ PK_SQL = ("SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = 
 
 
 def target_catalog(pg):
-    """{table: [Col]} for the Eva tables, and {table: [primary key columns]}."""
+    """{table: [Col]} for the MatiX tables, and {table: [primary key columns]}."""
     tables = {}
     for table, name, oid, typmod, notnull, identity in pg.execute(COLUMNS_SQL).fetchall():
         tables.setdefault(table, []).append(Col(name, oid, typmod, notnull, identity))
@@ -294,7 +294,7 @@ def languages_are_seed(pg):
     return {r[0]: tuple(r[1:]) for r in rows} == SEEDED_LANGUAGES and len(rows) == len(SEEDED_LANGUAGES)
 
 
-# --- progress marker (schema eva_etl; not part of the Eva schema) ---------------------------------------------------
+# --- progress marker (schema eva_etl; not part of the MatiX schema) ---------------------------------------------------
 
 def progress_schema_exists(pg):
     return pg.execute("SELECT to_regclass('eva_etl.progress') IS NOT NULL").fetchone()[0]

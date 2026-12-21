@@ -423,7 +423,7 @@ def test_text_order_sqlite_is_byte_order():
 
 @pytest.mark.no_eva_db
 def test_text_order(owner_conn):
-    """The Eva database's C collation sorts text like SQLite BINARY and Python byte order, Greek included."""
+    """The MatiX database's C collation sorts text like SQLite BINARY and Python byte order, Greek included."""
     owner_conn.execute("CREATE TEMP TABLE t (x text)")
     with owner_conn.cursor() as cur:
         cur.executemany("INSERT INTO t VALUES (%s)", [(w,) for w in _WORDS])

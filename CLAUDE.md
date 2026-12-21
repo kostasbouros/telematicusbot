@@ -136,7 +136,7 @@
   in all), ignores the store/httpx loggers and its own thread's logs, and is dropped (never raised) if it fails. The
   chat app writes over HTTP (store.record_error, chat scope); the API through store.direct(). Rows go with
   purge_older_than (RETENTION_DAYS). The page is staff_errors.py (every staff role reads, editors acknowledge).
-- Callback wording (2026-12-18): Eva never says she is connecting, transferring or handing over the chat; a ticket is a callback
+- Callback wording (2026-12-18): MatiX never says it is connecting, transferring or handing over the chat; a ticket is a callback
   request. The tool result (ChatBot._ticket_message) tells the model to say a colleague will call back, promise no time, and adds the
   staff-managed Business hours line (prompts.business_hours_line, per language, hidden while [CONFIRM]) when there is one. No new setting.
   Live Business hours and handoff examples are staff content: edit them in Admin > Content (knowledge/example_handoff.md is only the
@@ -153,12 +153,12 @@
   a token of the session's own map, so the identity checks still run). The read-back stays code-enforced for create_support_request
   only; escalate_to_human keeps NO confirmation step on purpose (docs/REPLY_FLOW_REVIEW.md, tests/test_security.py). The privacy
   notice (i18n privacy_notice / privacy_label, [COUNSEL] placeholder wording) renders under the AI notice, so it is on screen
-  before the form or Eva asks for a phone number; translators edit it like any i18n line.
+  before the form or MatiX asks for a phone number; translators edit it like any i18n line.
 - Privacy route (2026-12-18, evaluation #11): request_type privacy_request (access, correction, deletion). Mail goes to
   PRIVACY_NOTIFY_EMAILS (Admin > Settings only, never committed; empty = HANDOFF_NOTIFY_EMAILS, so it is never lost), is not mirrored
   to Zoho Desk, and shows in its own 'Privacy requests' table on the Feedback page with a due date one month after created_at
-  (staff.privacy_due). The tool result (PRIVACY_MESSAGE) tells Eva: identity is verified first, answer within one month, never say
-  whether data exists, never promise access or deletion. Eva does not detect privacy intent in code: the model picks the type.
+  (staff.privacy_due). The tool result (PRIVACY_MESSAGE) tells MatiX: identity is verified first, answer within one month, never say
+  whether data exists, never promise access or deletion. MatiX does not detect privacy intent in code: the model picks the type.
   The deletion itself is still staff work (Audit > erase); nothing is deleted automatically.
 - Theft reply (2026-12-18, evaluation 1b): the fixed C1 safety_reply (theft, danger, followed, accident; no model call) now carries the 24/7 Secure Operations Center number after 112 and the police 100, in English and Greek (i18n default text, editable on Translations). The urgent ticket stays (decided 2026-12-18). The live text is the newest approved ui_translations row, so a row approved earlier keeps the old wording until a translator edits it.
 - Polish (2026-12-18, evaluation #15): the Haiku screen prompt (guardrails.SCREEN_PROMPT) now files 'which AI or model are you /
@@ -179,7 +179,7 @@
   never committed, logged or shown; httpx loggers are held at WARNING because they print URLs. Needs HANDOFF_MCP_DEPARTMENT_ID
   and HANDOFF_MCP_CONTACT_ID (shared bot contact); HANDOFF_MCP_ORG_ID optional. Tests fake the transport. The Desk
   description is HTML (Details / Summary / Customer / Conversation, every value escaped) and carries the customer's whole
-  chat (customer and Eva text only), decided 2026-12-16. Changed 2026-12-18: the Desk record and the staff email show real
+  chat (customer and MatiX text only), decided 2026-12-16. Changed 2026-12-18: the Desk record and the staff email show real
   values in the conversation and in summary/reason (tokens resolved from ss.pii in escalation.create_handoff); over 30000
   characters the newest messages stay in full and older ones become a one-line digest, only those that fit neither are
   left out and counted; a failed send is retried 3 times (about 2/4/8 s with jitter; network, 429 and 5xx only).

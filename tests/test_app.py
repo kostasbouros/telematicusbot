@@ -42,7 +42,7 @@ def test_request_routed_to_sonnet_shows_number_and_reopens_in_same_session(monke
                    message(text(ANSWER + " [CONFIRM: callback window]")))
 
     at = AppTest.from_file(APP).run(timeout=30)
-    assert at.title[0].value == "Eva, virtual support assistant"
+    assert at.title[0].value == "MatiX, virtual support assistant"
     at.chat_input[0].set_value(QUESTION).run(timeout=30)
     assert not at.exception
     # The redacted text is what was stored, so the conversation re-renders from the database identically.
@@ -208,7 +208,7 @@ def test_widget_mode_is_compact_and_takes_the_page_language(monkeypatch):
     at.query_params["lang"] = "en"
     at.run(timeout=30)
     assert not at.exception
-    assert not at.title  # the chat panel's header shows Eva's name instead
+    assert not at.title  # the chat panel's header shows MatiX's name instead
     assert TEXT["en"]["hero_title"] in _hero(at)
     assert [b.label for b in at.button if b.key and b.key.startswith("suggest_")] == [q for _, q in SUGGESTIONS["en"]]
 
@@ -591,7 +591,7 @@ def test_the_app_never_purges_the_data_api_does(monkeypatch):
 
 @pytest.mark.parametrize("lang, other", [("el", "en"), ("en", "el")])
 def test_privacy_notice_shows_before_any_contact_is_asked_for(monkeypatch, lang, other):
-    """Evaluation 2026-12-18 #11: the customer reads how a phone number is used before Eva or the form asks for one."""
+    """Evaluation 2026-12-18 #11: the customer reads how a phone number is used before MatiX or the form asks for one."""
     client = _fake(monkeypatch)
     at = AppTest.from_file(APP)
     at.query_params["lang"] = lang

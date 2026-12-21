@@ -106,7 +106,7 @@ if ADMIN and lang != "en" and config.GOOGLE_TRANSLATE_API_KEY:  # no key hides i
 # --- languages (admins) --------------------------------------------------------------------------------------------
 with st.expander("Languages", icon=":material/language:", expanded=False):
     staff_grid.grid("translations.languages", [{"Code": g["code"], "Name": g["label"],
-                    "English name (Eva replies in it)": g["name_en"], "Customers can pick it": bool(g["enabled"])}
+                    "English name (MatiX replies in it)": g["name_en"], "Customers can pick it": bool(g["enabled"])}
                                                for g in languages])
     if ADMIN:
         with st.form("add_language", clear_on_submit=True):
@@ -126,6 +126,6 @@ with st.expander("Languages", icon=":material/language:", expanded=False):
                     _act(i18n.set_language_enabled, pick, False, ME, done="Switched off: customers no longer see it.")
             else:
                 ack = st.checkbox("I have added this language's words to the “Safety keywords” content item, and I "
-                                  "know no golden-set evals cover it. Eva will reply in this language.")
+                                  "know no golden-set evals cover it. MatiX will reply in this language.")
                 if st.button("Switch on", type="primary", disabled=not ack):
                     _act(i18n.set_language_enabled, pick, True, ME, done="Switched on: customers can pick it now.")

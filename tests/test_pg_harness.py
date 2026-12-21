@@ -1,7 +1,7 @@
 """The PostgreSQL test plumbing itself (PostgreSQL prompt 2): roles, template, per-test clones, drop.
 
-These tests need a server but not the Eva schema, so they run in a postgres run (EVA_TEST_BACKEND=postgres) from
-prompt 2 on. They use a probe migration of one table instead of the Eva migrations. In a sqlite run they skip.
+These tests need a server but not the MatiX schema, so they run in a postgres run (EVA_TEST_BACKEND=postgres) from
+prompt 2 on. They use a probe migration of one table instead of the MatiX migrations. In a sqlite run they skip.
 """
 import pytest
 

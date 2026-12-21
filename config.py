@@ -187,7 +187,7 @@ def _usd(name, default=""):
 
 # --- O3 budgets and abuse limits. Accepted as defaults 2026-12-06 (spend caps still off); revisit from audit data.
 # Global caps in USD, summed from usage_log.cost_usd per UTC day and calendar month. Empty = off (startup warning).
-# Set them BELOW the provider console limit so Eva degrades before the provider refuses.
+# Set them BELOW the provider console limit so MatiX degrades before the provider refuses.
 DAILY_BUDGET_USD = _usd("DAILY_BUDGET_USD")
 MONTHLY_BUDGET_USD = _usd("MONTHLY_BUDGET_USD")
 BUDGET_ALERT_RATIO = float(_env("BUDGET_ALERT_RATIO", "0.8"))  # alert once per period at this share of a cap

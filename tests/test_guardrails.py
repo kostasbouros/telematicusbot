@@ -133,7 +133,7 @@ def test_names_are_numbered_and_unmasked_for_display_only():
 
 
 def test_output_check_ignores_eva_naming_herself():
-    assert output_flags("My name is Eva, our office is at 12 Baker Street.", [], [""], []) == []
+    assert output_flags("My name is MatiX, our office is at 12 Baker Street.", [], [""], []) == []
     assert output_flags("It is at 38.0123, 23.7456.", [], [""], []) == ["[COORDS] not from this session"]
 
 

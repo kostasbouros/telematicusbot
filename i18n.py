@@ -22,7 +22,7 @@ TEXT = {
     "el": {
         # [COUNSEL] placeholder wording (docs/OPEN_ITEMS.md): AI disclosure, Art. 50.
         "subtitle": "Telematix · Βοηθός τεχνητής νοημοσύνης, όχι άνθρωπος",
-        "disclosure": ("Συνομιλείτε με την Eva, ένα σύστημα τεχνητής νοημοσύνης και όχι με άνθρωπο. Οι απαντήσεις "
+        "disclosure": ("Συνομιλείτε με το MatiX, ένα σύστημα τεχνητής νοημοσύνης και όχι με άνθρωπο. Οι απαντήσεις "
                        "δημιουργούνται αυτόματα και μπορεί να περιέχουν λάθη. Μπορείτε να ζητήσετε συνάδελφο "
                        "οποιαδήποτε στιγμή."),
         "disclosure_label": "Ενημέρωση: συνομιλία με τεχνητή νοημοσύνη",
@@ -52,7 +52,7 @@ TEXT = {
         "new_chat": "Νέα συνομιλία",
         # Product-scoped chat (MVP). [CONFIRM] Greek wording, docs/OPEN_ITEMS.md
         "product_pick_title": "Για ποιο προϊόν θέλετε βοήθεια;",
-        "product_pick_body": "Διαλέξτε το προϊόν σας, ώστε η Eva να απαντά από τις σωστές οδηγίες.",
+        "product_pick_body": "Διαλέξτε το προϊόν σας, ώστε το MatiX να απαντά από τις σωστές οδηγίες.",
         "product_unsure": "Δεν είμαι σίγουρος/η",
         "product_pick_first": "Διαλέξτε πρώτα προϊόν. Η ερώτησή σας θα σταλεί αμέσως μετά.",
         "product_guess": "Φαίνεται ότι η ερώτηση αφορά το προϊόν {name}. Σωστά;",
@@ -89,7 +89,7 @@ TEXT = {
         "image_rejected": "Δεν μπορέσαμε να δεχτούμε αυτή την εικόνα. Στείλτε ένα στιγμιότυπο οθόνης ({types}) "
                           "έως {mb} MB.",
         "image_attached": "📎 (εικόνα)",
-        "hero_title": "Γεια σας, είμαι η Eva 👋",
+        "hero_title": "Γεια σας, είμαι το MatiX 👋",
         "hero_body": "Ρωτήστε με για τη συσκευή, την πλατφόρμα, τις ειδοποιήσεις ή τον λογαριασμό σας.",
         "try": "Δοκιμάστε:",
         "request_number": "Αριθμός αιτήματος",
@@ -98,24 +98,24 @@ TEXT = {
         "colleague": "Ένας συνάδελφος θα επικοινωνήσει μαζί σας.",
         # C02 live takeover. [CONFIRM] Greek wording: docs/greek-review.md
         "live_open": "Ένας συνάδελφος μπορεί επίσης να συμμετάσχει εδώ, σε αυτή τη συνομιλία.",
-        "live_held": "Ένας συνάδελφος βρίσκεται τώρα σε αυτή τη συνομιλία. Η Eva δεν απαντά μέχρι να ολοκληρώσει.",
+        "live_held": "Ένας συνάδελφος βρίσκεται τώρα σε αυτή τη συνομιλία. Το MatiX δεν απαντά μέχρι να ολοκληρώσει.",
         "staff_label": "Συνάδελφος υποστήριξης",
         "reply_feedback": "Τι ήταν σωστό ή λάθος; (προαιρετικό)",
         "feedback_thanks": "Ευχαριστούμε, το σημειώσαμε.",
         "feedback_sent": "Ευχαριστούμε, το σχόλιό σας στάλθηκε.",  # F11
-        "typing": "Η Eva γράφει…",
-        "replied": "Η Eva απάντησε.",  # A1: screen-reader announcement only, never shown
+        "typing": "Το MatiX γράφει…",
+        "replied": "Το MatiX απάντησε.",  # A1: screen-reader announcement only, never shown
         "delete": "Αφαίρεση",  # A2: the delete button's name for screen readers (hidden visually)
-        "unavailable": "Η Eva δεν είναι διαθέσιμη αυτή τη στιγμή. Δοκιμάστε ξανά σε λίγο.",
+        "unavailable": "Το MatiX δεν είναι διαθέσιμο αυτή τη στιγμή. Δοκιμάστε ξανά σε λίγο.",
         # O2/O5. [CONFIRM] Greek wording: docs/OPEN_ITEMS.md
-        "unavailable_saved": "Η Eva δεν μπόρεσε να απαντήσει αυτή τη στιγμή. Το μήνυμά σας έχει αποθηκευτεί: "
+        "unavailable_saved": "Το MatiX δεν μπόρεσε να απαντήσει αυτή τη στιγμή. Το μήνυμά σας έχει αποθηκευτεί: "
                              "δοκιμάστε ξανά ή ζητήστε να μιλήσετε με έναν άνθρωπο.",
         "retry": "Δοκιμάστε ξανά",
         "partial_note": "Η απάντηση διακόπηκε.",
         "queued": "Πολλά αιτήματα αυτή τη στιγμή. Το μήνυμά σας είναι σε αναμονή…",
         # O3 budgets and limits. [CONFIRM] wording, Greek by a native speaker: docs/OPEN_ITEMS.md
         "rate_limited": "Λάβαμε πολλά μηνύματα σε λίγο χρόνο. Περιμένετε ένα λεπτό και δοκιμάστε ξανά.",
-        "degraded": ("Η Eva δεν είναι διαθέσιμη αυτή τη στιγμή. Το μήνυμά σας αποθηκεύτηκε και ανοίξαμε αίτημα "
+        "degraded": ("Το MatiX δεν είναι διαθέσιμο αυτή τη στιγμή. Το μήνυμά σας αποθηκεύτηκε και ανοίξαμε αίτημα "
                      "ώστε να σας απαντήσει συνάδελφος."),
         "conversation_cap": ("Αυτή η συνομιλία έφτασε το όριό της. Πατήστε «Μιλήστε με άνθρωπο» για να συνεχίσει "
                              "συνάδελφος, ή ξεκινήστε νέα συνομιλία."),
@@ -144,7 +144,7 @@ TEXT = {
     },
     "en": {
         "subtitle": "Telematix · AI assistant, not a person",
-        "disclosure": ("You are chatting with Eva, an artificial intelligence system, not a person. Replies are "
+        "disclosure": ("You are chatting with MatiX, an artificial intelligence system, not a person. Replies are "
                        "generated automatically and may contain mistakes. You can ask for a colleague at any time."),
         "disclosure_label": "Notice: you are chatting with an AI",
         # [COUNSEL] placeholder wording (docs/OPEN_ITEMS.md): shown before any phone number is asked for.
@@ -173,7 +173,7 @@ TEXT = {
         "new_chat": "New chat",
         # Product-scoped chat (MVP)
         "product_pick_title": "Which product do you need help with?",
-        "product_pick_body": "Pick your product so Eva answers from the right guide.",
+        "product_pick_body": "Pick your product so MatiX answers from the right guide.",
         "product_unsure": "I'm not sure",
         "product_pick_first": "Pick a product first. Your question is sent right after.",
         "product_guess": "This looks like a question about {name}. Is that right?",
@@ -196,7 +196,7 @@ TEXT = {
         "rate_chat": "How was this chat?",
         "improve": "What could be better?",
         "end_chat": "End chat",
-        "solved_question": "Did Eva solve your problem?",
+        "solved_question": "Did MatiX solve your problem?",
         "solved_yes": "Yes",
         "solved_no": "No",
         "solved_skip": "Skip",
@@ -206,7 +206,7 @@ TEXT = {
                         "number plates or documents.",
         "image_rejected": "We couldn't accept that image. Please send a screenshot ({types}) up to {mb} MB.",
         "image_attached": "📎 (image)",
-        "hero_title": "Hi, I'm Eva 👋",
+        "hero_title": "Hi, I'm MatiX 👋",
         "hero_body": "Ask me about your tracker, the platform, alerts or your account.",
         "try": "Try:",
         "request_number": "Request number",
@@ -215,23 +215,23 @@ TEXT = {
         "colleague": "A colleague will contact you.",
         # C02 live takeover.
         "live_open": "A colleague may also join you here, in this chat.",
-        "live_held": "A colleague is now in this chat. Eva will not answer until they are done.",
+        "live_held": "A colleague is now in this chat. MatiX will not answer until they are done.",
         "staff_label": "Support colleague",
         "reply_feedback": "What was right or wrong? (optional)",
         "feedback_thanks": "Thanks, noted.",
         "feedback_sent": "Thanks, your comment was sent.",  # F11
-        "typing": "Eva is typing…",
-        "replied": "Eva replied.",  # A1: screen-reader announcement only, never shown
+        "typing": "MatiX is typing…",
+        "replied": "MatiX replied.",  # A1: screen-reader announcement only, never shown
         "delete": "Remove",  # A2: the delete button's name for screen readers (hidden visually)
-        "unavailable": "Eva is unavailable right now. Please try again in a moment.",
-        "unavailable_saved": "Eva couldn't answer right now. Your message is saved: try again, or ask to talk "
+        "unavailable": "MatiX is unavailable right now. Please try again in a moment.",
+        "unavailable_saved": "MatiX couldn't answer right now. Your message is saved: try again, or ask to talk "
                              "to a person.",
         "retry": "Try again",
         "partial_note": "The reply was interrupted.",
         "queued": "Busy right now. Your message is in the queue…",
         # O3 budgets and limits. [CONFIRM] wording: docs/OPEN_ITEMS.md
         "rate_limited": "We received a lot of messages in a short time. Please wait a minute and try again.",
-        "degraded": ("Eva isn't available right now. Your message is saved and we opened a request so a colleague "
+        "degraded": ("MatiX isn't available right now. Your message is saved and we opened a request so a colleague "
                      "can answer you."),
         "conversation_cap": ("This conversation has reached its limit. Press “Talk to a person” for a colleague to "
                              "take over, or start a new conversation."),
@@ -376,7 +376,7 @@ def add_language(code, label, name_en, actor):
     if not label or len(label) > 30 or set(label) & set("<>&\"'"):
         raise ValueError("Write the language's own name (at most 30 characters), e.g. Deutsch.")
     if not _NAME_EN.fullmatch(name_en):
-        raise ValueError("Write the English name in letters only, e.g. German. Eva is told to reply in it.")
+        raise ValueError("Write the English name in letters only, e.g. German. MatiX is told to reply in it.")
     db.add_ui_language(code, label, name_en, actor.lower())
 
 

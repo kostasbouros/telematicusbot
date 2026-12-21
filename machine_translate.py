@@ -11,7 +11,7 @@ import config
 URL = "https://translation.googleapis.com/language/translate/v2"
 BATCH = 50  # v2 allows up to 128 texts per request
 TIMEOUT_S = 60
-KEEP = ("Eva", "Telematix")  # names a translator may change ("Eva" -> "Εύα"); v2 has no glossary, so checked after
+KEEP = ("MatiX", "Telematix")  # names a translator may change ("MatiX" -> "Ματίξ"); v2 has no glossary, so checked after
 
 
 def _call(path, payload=None):

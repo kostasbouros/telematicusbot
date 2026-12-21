@@ -112,7 +112,7 @@ SETTINGS = {s.name: s for s in [
     _s("OLLAMA_TIER", "Providers", "choice", "1", "1 = simple turns only; 2 = also harder turns.", choices=("1", "2")),
     # --- Budget and limits
     _s("DAILY_BUDGET_USD", "Budget & limits", "usd", "",
-       "Spend cap per UTC day. Above it Eva degrades. 0 or empty = no cap. Set it below the provider console limit."),
+       "Spend cap per UTC day. Above it MatiX degrades. 0 or empty = no cap. Set it below the provider console limit."),
     _s("MONTHLY_BUDGET_USD", "Budget & limits", "usd", "", "Spend cap per calendar month. 0 or empty = no cap."),
     _s("BUDGET_ALERT_RATIO", "Budget & limits", "float", "0.8",
        "Share of a cap at which one alert is raised, e.g. 0.8 = at 80%.", 0.1, 1),
@@ -167,8 +167,8 @@ SETTINGS = {s.name: s for s in [
        warn="Tag content items by product in Admin > Content before customers see a new product."),
     _s("PRODUCT_KEYWORDS", "Content & lessons", "text", "",
        "Words that point to a product, for a customer who types a question before picking one: "
-       "“product-a: tracker x1, fleet app; product-b: dashcam”. If a question matches exactly one product, Eva asks "
-       "“Is this about X?” and never switches on her own. Also used in a chat after the pick: a question that names exactly one other product offers “Continue with X”. Whole words, case and accents ignored; add the Greek and Greeklish spellings customers use (“κάμερα, kamera”). Empty = no guessing."),
+       "“product-a: tracker x1, fleet app; product-b: dashcam”. If a question matches exactly one product, MatiX asks "
+       "“Is this about X?” and never switches on its own. Also used in a chat after the pick: a question that names exactly one other product offers “Continue with X”. Whole words, case and accents ignored; add the Greek and Greeklish spellings customers use (“κάμερα, kamera”). Empty = no guessing."),
     _s("REVIEW_RANDOM_SAMPLE", "Content & lessons", "int", "12", "Random chats added to each weekly review sample.", 0, 100),
     _s("KPI_MIN_N", "Content & lessons", "int", "10", "Rates with fewer cases than this are greyed as low sample.", 1, 1000),
     _s("ABANDON_AFTER_HOURS", "Content & lessons", "float", "24",
@@ -233,11 +233,11 @@ SETTINGS = {s.name: s for s in [
        "email, plate and the whole chat. Empty = off. "
        "Set it here or in .env: a value saved here wins, and clearing it here goes back to .env. Stored in plain "
        "text in the database: anyone with database or backup access can read it.",
-       warn="Each new ticket sends the customer's name, phone, email, plate, the request summary and the whole chat with Eva to Zoho Desk."),
+       warn="Each new ticket sends the customer's name, phone, email, plate, the request summary and the whole chat with MatiX to Zoho Desk."),
     _s("HANDOFF_MCP_ORG_ID", "Notifications", "text", "", "Zoho Desk organisation ID (digits). Empty = not sent."),
     _s("HANDOFF_MCP_DEPARTMENT_ID", "Notifications", "text", "", "Zoho Desk department ID (digits) that receives the tickets. Required."),
     _s("HANDOFF_MCP_CONTACT_ID", "Notifications", "text", "",
-       "Zoho Desk contact ID (digits) the tickets are filed under, e.g. a shared 'Eva bot' contact. Required."),
+       "Zoho Desk contact ID (digits) the tickets are filed under, e.g. a shared 'MatiX bot' contact. Required."),
     # --- Data API (API prompt 4: everything but how a process reaches its data is kept in the database)
     _s("STORE_CONNECT_TIMEOUT_S", "Data API", "float", "2", "How long the app waits to reach the data API before it counts as down.", 0.2, 30),
     _s("STORE_READ_TIMEOUT_S", "Data API", "float", "10", "How long the app waits for one data API answer.", 1, 120),

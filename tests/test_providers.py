@@ -21,8 +21,8 @@ HISTORY = [
 
 
 def test_to_ollama_drops_thinking_and_maps_tools():
-    out = providers.to_ollama(HISTORY, "You are Eva")
-    assert out[0] == {"role": "system", "content": "You are Eva"}
+    out = providers.to_ollama(HISTORY, "You are MatiX")
+    assert out[0] == {"role": "system", "content": "You are MatiX"}
     assert out[4] == {"role": "assistant", "content": "Opening a request.",
                       "tool_calls": [{"function": {"name": "escalate_to_human", "arguments": {"urgency": "high"}}}]}
     assert out[5] == {"role": "tool", "tool_name": "escalate_to_human", "content": '{"request_number": "REQ-1"}'}
@@ -52,7 +52,7 @@ def test_ollama_stream_yields_text_and_returns_tool_blocks(monkeypatch):
     sent = {}
     fake = SimpleNamespace(chat=lambda **kw: sent.update(kw) or iter(chunks))
     monkeypatch.setattr(providers, "_ollama", lambda: fake)
-    with providers.stream("ollama", "qwen", "You are Eva", HISTORY, 512) as s:
+    with providers.stream("ollama", "qwen", "You are MatiX", HISTORY, 512) as s:
         assert list(s.text_stream) == ["Hel", "lo"]
         final = s.get_final_message()
     assert sent["options"]["num_predict"] == 512 and sent["tools"][0]["type"] == "function"
@@ -72,7 +72,7 @@ def test_gemini_stream_maps_usage_and_max_tokens(monkeypatch):
     fake = SimpleNamespace(models=SimpleNamespace(generate_content_stream=lambda **kw: iter([chunk])))
     monkeypatch.setattr(providers, "_gemini", lambda: fake)
     monkeypatch.setattr(config, "GEMINI_PAID_TIER_CONFIRMED", True)
-    with providers.stream("gemini", "gemini-x", "You are Eva", HISTORY, 512) as s:
+    with providers.stream("gemini", "gemini-x", "You are MatiX", HISTORY, 512) as s:
         assert list(s.text_stream) == ["Γεια"]
         final = s.get_final_message()
     assert final.stop_reason == "max_tokens"
@@ -84,5 +84,5 @@ def test_gemini_stream_maps_usage_and_max_tokens(monkeypatch):
 def test_gemini_stream_refuses_without_the_paid_tier_flag(monkeypatch):
     monkeypatch.setattr(providers, "_gemini", lambda: pytest.fail("the Gemini client must not be built"))
     with pytest.raises(RuntimeError, match="GEMINI_PAID_TIER_CONFIRMED"):
-        with providers.stream("gemini", "gemini-x", "You are Eva", HISTORY, 512) as s:
+        with providers.stream("gemini", "gemini-x", "You are MatiX", HISTORY, 512) as s:
             list(s.text_stream)

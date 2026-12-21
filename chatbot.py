@@ -588,7 +588,7 @@ class ChatBot:
         return i18n.texts(self.lang)
 
     def screened_reply(self):
-        """The fixed reply when route() returned None: the generic refusal, or (privacy screen) why Eva cannot share
+        """The fixed reply when route() returned None: the generic refusal, or (privacy screen) why MatiX cannot share
         another vehicle's location or details."""
         return self._t()[self.screened_text]
 
@@ -643,7 +643,7 @@ class ChatBot:
 
     def judge(self, prompt, max_tokens):
         """(text, usage) from config.EVAL_JUDGE_MODEL for one grading prompt (A07). No identity, tools or
-        thinking: the judge is not Eva. Raises if the judge is one of the reply models; API errors propagate."""
+        thinking: the judge is not MatiX. Raises if the judge is one of the reply models; API errors propagate."""
         if config.EVAL_JUDGE_MODEL in (config.MODEL, config.FAST_MODEL):
             raise ValueError("EVAL_JUDGE_MODEL must differ from the models that answer (FAST_MODEL, MODEL).")
         response = self.client.messages.create(model=config.EVAL_JUDGE_MODEL, max_tokens=max_tokens,
@@ -901,7 +901,7 @@ class ChatBot:
             self.request_human(trigger)
 
     def _is_fallback(self, reply):
-        """Eva said it does not know, or the reply is the fixed fallback or tool-limit text (C2 and V2)."""
+        """MatiX said it does not know, or the reply is the fixed fallback or tool-limit text (C2 and V2)."""
         return is_unresolved(reply) or any(self._t()[k] in reply for k in ("fallback_reply", "tool_limit_reply"))
 
     def request_human(self, trigger, category=None, urgency="high", words=None, contact=None):
@@ -952,7 +952,7 @@ class ChatBot:
                 content = m["content"] if isinstance(m["content"], str) else [
                     {"type": getattr(b, "type", None), "text": getattr(b, "text", "")} if not isinstance(b, dict) else b
                     for b in m["content"]]
-                who, text = "Eva", strip_markers(filter_competitors(_text_of(content)))
+                who, text = "MatiX", strip_markers(filter_competitors(_text_of(content)))
             else:
                 continue
             if text := unmask(redact_pii(text), self.ss.pii).strip():

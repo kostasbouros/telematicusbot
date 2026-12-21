@@ -1,6 +1,6 @@
 # Eva data API: inventory (facts before design, API prompt 0)
 
-Date: 2026-12-12. Scope: read-only facts about how Eva uses `db.py` / `dbcore/` today, so the API design (`docs/api/DESIGN.md`,
+Date: 2026-12-12. Scope: read-only facts about how MatiX uses `db.py` / `dbcore/` today, so the API design (`docs/api/DESIGN.md`,
 next prompt) starts from the code and not from the brief's estimates. No code was changed; the only new file is this one.
 The throw-away measuring test was created, run on both backends and deleted (it is not in the repository).
 Method: an `ast` scan of every `*.py` outside `.venv` (so no call hidden in a string is missed, and `getattr(db, ...)` does

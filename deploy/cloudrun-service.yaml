@@ -1,4 +1,4 @@
-# Cloud Run service for Eva: two containers in one instance, sharing localhost (docs/DEPLOY_GCP.md, Part A).
+# Cloud Run service for MatiX: two containers in one instance, sharing localhost (docs/DEPLOY_GCP.md, Part A).
 #   app  = Streamlit (ingress, port 8501, image default command behind boot_guard; NO database settings)
 #   api  = eva_api sidecar on 127.0.0.1:8000 (the only container with database settings; never exposed)
 # Replace every UPPER_CASE value, then:  gcloud run services replace deploy/cloudrun-service.yaml --region=REGION

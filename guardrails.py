@@ -71,7 +71,7 @@ def plate_key(value):
     """Plate as a script-insensitive key: 'ΙΚΧ-1234', 'ikx 1234', 'IKX/1234' -> 'IKX1234'. Computed on read, never
     stored. Spaces and all punctuation are dropped, as in db._contact_key."""
     return re.sub(r"[\W_]", "", (value or "").casefold()).translate(_PLATE_LATIN).upper()
-_NOT_OUTPUT_CHECKED = ("[NAME]", "[ADDRESS]")  # Eva may say her own name or the company's address
+_NOT_OUTPUT_CHECKED = ("[NAME]", "[ADDRESS]")  # MatiX may say its own name or the company's address
 
 
 def redact_pii(text, mapping=None):
@@ -143,7 +143,7 @@ def handoff_category(text):
 
 
 def is_unresolved(reply):
-    """True when Eva's reply says it does not know or could not find the answer (EL or EN)."""
+    """True when MatiX's reply says it does not know or could not find the answer (EL or EN)."""
     return bool(_UNRESOLVED.search(_norm(reply)))
 
 

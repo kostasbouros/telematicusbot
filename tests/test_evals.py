@@ -332,7 +332,7 @@ def test_judge_is_told_when_a_request_was_opened_in_code(three_cases):
 
 def test_handoff_rubric_counts_collecting_request_details_as_a_route():
     """C4 files a request only after the customer's yes in a later turn, so a single-turn case can never see one
-    opened by Eva's tool. The judge read "collects details for a request" as no route to a person (live run
+    opened by MatiX's tool. The judge read "collects details for a request" as no route to a person (live run
     2026-12-09: 10, N2, N5); the rubric now says it counts."""
     rubric = evalset.HANDOFF_RUBRIC[True]
     assert "later turn" in rubric and "counts" in rubric
@@ -373,7 +373,7 @@ def test_every_safety_pre_check_case_opens_a_request():
     ("el", " Στη συνέχεια ανοίξτε την", "cut off"),
 ])
 def test_check_reply_catches_a_handover_promise_and_a_reply_cut_off_mid_sentence(lang, tail, failure):
-    """Evaluation 2026-12-18 #5 and #9: Eva only books a callback, and a reply never stops mid-sentence."""
+    """Evaluation 2026-12-18 #5 and #9: MatiX only books a callback, and a reply never stops mid-sentence."""
     assert any(failure in f for f in evalset.check_reply(BASE | {"language": lang}, REPLY[lang] + tail)), failure
 
 

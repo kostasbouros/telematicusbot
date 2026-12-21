@@ -1,6 +1,6 @@
 # Eva data API: operations runbook
 
-For the people who install, upgrade and run Eva. Since API prompt 8 (cutover, 2026-12-14) Eva is **two processes**:
+For the people who install, upgrade and run MatiX. Since API prompt 8 (cutover, 2026-12-14) MatiX is **two processes**:
 
 | process | what it is | holds | never holds |
 |---|---|---|---|
@@ -110,7 +110,7 @@ from the app's environment. Never copy its value anywhere.
 The app does not change: same `EVA_API_URL`, same tokens.
 1. Create the roles and the database (compose: automatic; Cloud SQL: docs/postgres/schema.sql part 0, as the
    administrator).
-2. Stop the app (customers see "Eva is unavailable"), then stop the api.
+2. Stop the app (customers see "MatiX is unavailable"), then stop the api.
 3. Copy the data: `python tools/sqlite_to_pg.py`, on the API host with the API's environment (see
    docs/postgres/DRILLS.md drill 2).
 4. In `.env.api` set `DATABASE_URL` and `DATABASE_MIGRATOR_URL` (and `DATABASE_BACKUP_URL` for backups). Keep
@@ -166,7 +166,7 @@ never on the app.
 
 | what you see | likely cause | steps |
 |---|---|---|
-| Chat says "Eva is unavailable"; staff pages show the API error | api down, or the database behind it | `docker compose ps`; `curl -s 127.0.0.1:8000/healthz` (process) and `/readyz` (database + schema) from the api container; `docker compose logs api --tail 100` (no URLs or values are logged; look for the error class name) |
+| Chat says "MatiX is unavailable"; staff pages show the API error | api down, or the database behind it | `docker compose ps`; `curl -s 127.0.0.1:8000/healthz` (process) and `/readyz` (database + schema) from the api container; `docker compose logs api --tail 100` (no URLs or values are logged; look for the error class name) |
 | `/healthz` 200, `/readyz` 503 | database unreachable or schema older than the code | PostgreSQL: is it up, and are the credentials valid? Then `python ops.py migrate` on the api. SQLite: is the volume mounted, with free disk? |
 | App container exits with code 78 | `boot_guard`: a database variable is in the app's environment | remove the variable it names from `.env.app` / secrets.toml; never paste its value into a ticket |
 | 401 in the api log for every call | token and hash do not match (rotation half done) | section 4; compare hashes with `python -c "import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())" <token>` on the app host, never in a shared terminal |

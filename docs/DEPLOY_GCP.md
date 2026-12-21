@@ -1,9 +1,9 @@
-# Deploy Eva on Google Cloud
+# Deploy MatiX on Google Cloud
 
-For the person who puts Eva online. You need a Google Cloud account with billing, the `gcloud` CLI (or Cloud Shell,
+For the person who puts MatiX online. You need a Google Cloud account with billing, the `gcloud` CLI (or Cloud Shell,
 which has it), and this repository. Every command can be copied as is after you replace the UPPER_CASE values.
 
-Eva is **two programs from one image**:
+MatiX is **two programs from one image**:
 - **app**: Streamlit, which runs the customer chat and the staff pages. It never touches the database and refuses to start
   if it is given database settings (`boot_guard.py`).
 - **api**: the data API (`eva_api`), the only program that holds the database.
@@ -75,7 +75,7 @@ gcloud services vpc-peerings connect --service=servicenetworking.googleapis.com 
 ```
 
 ### A4. Cloud SQL PostgreSQL 16
-Why the certificate setting matters: with `ENVIRONMENT=production`, Eva connects only with TLS `verify-full` and a CA
+Why the certificate setting matters: with `ENVIRONMENT=production`, MatiX connects only with TLS `verify-full` and a CA
 file (`dbcore/pg_backend.py`, `check_tls`); it checks the server's **name**. Cloud SQL's *shared CA* mode
 (`GOOGLE_MANAGED_CAS_CA`) puts the instance's DNS name in its certificate, so verify-full works by that name.
 ```bash
@@ -190,7 +190,7 @@ ingress to `internal-and-cloud-load-balancing` (in the YAML) so only the load ba
 - At your OIDC provider, add `https://YOUR_DOMAIN/oauth2callback` as a redirect URI and set the same `redirect_uri`
   in `secrets.toml` (then `gcloud secrets versions add eva-streamlit-secrets --data-file=.streamlit/secrets.toml` and
   redeploy).
-- Website widget: `<script src="https://YOUR_DOMAIN/app/static/eva-widget.js" defer ...>` (USER_GUIDE, "Put Eva on the website").
+- Website widget: `<script src="https://YOUR_DOMAIN/app/static/eva-widget.js" defer ...>` (USER_GUIDE, "Put MatiX on the website").
 
 ### A8b. Identity-Aware Proxy (IAP): not on this service
 Many Cloud Run + Streamlit guides add IAP (`gcloud run deploy ... --no-allow-unauthenticated --iap`), so only signed-in
@@ -198,7 +198,7 @@ Google accounts reach the app. **Do not enable it on the `eva` service.** IAP pr
 paths, and the same Streamlit app serves the public customer chat and the website widget. With IAP on, every customer
 would have to sign in with a Google account that you allowed.
 
-Staff pages are already protected by Eva's own sign-in (OIDC or password, the `STAFF_*` allowlists, re-checked on
+Staff pages are already protected by MatiX's own sign-in (OIDC or password, the `STAFF_*` allowlists, re-checked on
 every run, with an idle timeout).
 
 IAP becomes useful once the staff portal runs as its own Cloud Run service. docs/api/DESIGN.md lists that split as the
@@ -220,7 +220,7 @@ Check these points first:
 Source: https://docs.cloud.google.com/run/docs/securing/identity-aware-proxy-cloud-run.
 
 ### A9. Check the visitor IP (rate limits)
-Eva's per-IP limits and the staff audit use the visitor's IP from `X-Forwarded-For`, trusting `TRUSTED_PROXY_HOPS`
+MatiX's per-IP limits and the staff audit use the visitor's IP from `X-Forwarded-For`, trusting `TRUSTED_PROXY_HOPS`
 proxies. The YAML sets 1 (Google's front end). Google's docs don't say how many entries the front end adds, and a load
 balancer may add more. Check it once: open the chat from your phone on mobile data, leave a thumbs-down, and look at
 Admin > Feedback. The IP shown must be your phone's public IP (search "what is my IP" on the phone). If it shows a
@@ -229,7 +229,7 @@ Google address instead, raise `TRUSTED_PROXY_HOPS` by one and redeploy.
 ### A10. Backups
 - **Cloud SQL** takes daily backups and keeps point-in-time recovery (set in A4). That is the main safety net:
   restore with `gcloud sql backups restore` or a clone to a time.
-- **Logical dump and restore test** (Eva's `ops.py`, optional, monthly): run as a job with the backup URL
+- **Logical dump and restore test** (MatiX's `ops.py`, optional, monthly): run as a job with the backup URL
   (`DATABASE_BACKUP_URL`, role `eva_backup`) and, for `restore-test`, a role that may create databases
   (`DATABASE_ADMIN_URL`). The job's disk is memory, so write the dump to a Cloud Storage bucket mounted into the job
   (`--add-volume=name=backups,type=cloud-storage,bucket=BUCKET --add-volume-mount=volume=backups,mount-path=/backups`,
@@ -286,24 +286,24 @@ repository github.com/mktaop/googlecloudrun (Dockerfile, requirements.txt, app.p
 `gcp_instructions.pdf`. Checked on 2026-12-14 against the repository files, the PDF and the current Google Cloud
 documentation. The video itself could not be played by the checking tools.
 
-The video's pattern is sound and Eva follows it: build a Docker image, store it in Artifact Registry,
+The video's pattern is sound and MatiX follows it: build a Docker image, store it in Artifact Registry,
 deploy it to Cloud Run. Each step of the PDF, checked:
 
 | step in the PDF | verdict | note |
 |---|---|---|
 | `git clone`, then `python3 -m venv gemini_mtgcalc`, `source gemini-trial/bin/activate`, `pip install -r requirements.txt` | **error, and not needed** | The venv is created as `gemini_mtgcalc` but activated as `gemini-trial`, so the activate line fails. A local venv is not used for the deploy anyway: the Dockerfile installs the packages inside the image. The `git clone` line has no URL. |
 | `export AR_REPO='gemini_mtgcalc_repo'`, `export SERVICE_NAME='gemini_mtgcalc_streamlit_app'` | **likely to fail** | Use lowercase letters, digits and hyphens (`eva`, `eva-app`). The Google pages checked do not list the allowed characters, but Cloud Run service names are DNS-style names and refuse underscores. Service names must be 49 characters or fewer (documented). |
-| `gcloud artifacts repositories create ... --repository-format=Docker` | correct | The docs write `docker` in lowercase. Eva's guide does the same (A2). |
+| `gcloud artifacts repositories create ... --repository-format=Docker` | correct | The docs write `docker` in lowercase. MatiX's guide does the same (A2). |
 | `gcloud auth configure-docker REGION-docker.pkg.dev` | not needed here | Needed here: A2 pushes from your own machine with `docker push`. |
-| `gcloud builds submit --tag REGION-docker.pkg.dev/...` | correct | The PDF breaks this line after `$GCP_REGION-`. Copied as shown, the line break splits the command: keep it on one line. With no tag, the image is `:latest`; Eva tags each build with the commit (A2) so a rollback can name the previous one. |
-| `gcloud run deploy --port=8080 ...` with the Dockerfile running `streamlit run app.py --server.port=8080 --server.address=0.0.0.0` | correct | The ports match, and Cloud Run requires listening on `0.0.0.0` (documented). Eva listens on 8501, so it uses `containerPort: 8501`. |
-| `--allow-unauthenticated` | correct for a public chat | Eva grants the same (`allUsers` as invoker, A7). Staff pages are protected by Eva's own sign-in. |
+| `gcloud builds submit --tag REGION-docker.pkg.dev/...` | correct | The PDF breaks this line after `$GCP_REGION-`. Copied as shown, the line break splits the command: keep it on one line. With no tag, the image is `:latest`; MatiX tags each build with the commit (A2) so a rollback can name the previous one. |
+| `gcloud run deploy --port=8080 ...` with the Dockerfile running `streamlit run app.py --server.port=8080 --server.address=0.0.0.0` | correct | The ports match, and Cloud Run requires listening on `0.0.0.0` (documented). MatiX listens on 8501, so it uses `containerPort: 8501`. |
+| `--allow-unauthenticated` | correct for a public chat | MatiX grants the same (`allUsers` as invoker, A7). Staff pages are protected by MatiX's own sign-in. |
 | `--platform=managed` | harmless | The only Cloud Run platform today. |
-| `--set-env-vars=GCP_PROJECT=...,GCP_REGION=...` | fine for non-secrets | Keys and passwords must not go there: anyone who can view the service sees them. Eva uses Secret Manager (A6). |
-| *(not in the video)* request timeout | **missing** | The default is 5 minutes. Streamlit keeps a WebSocket open, so the page disconnects and reloads every 5 minutes. Set `--timeout=3600` (the maximum). Eva: `timeoutSeconds: 3600`. |
+| `--set-env-vars=GCP_PROJECT=...,GCP_REGION=...` | fine for non-secrets | Keys and passwords must not go there: anyone who can view the service sees them. MatiX uses Secret Manager (A6). |
+| *(not in the video)* request timeout | **missing** | The default is 5 minutes. Streamlit keeps a WebSocket open, so the page disconnects and reloads every 5 minutes. Set `--timeout=3600` (the maximum). MatiX: `timeoutSeconds: 3600`. |
 | *(not in the video)* `gcloud services enable ...` | **missing** | A new project needs the Cloud Run, Artifact Registry and Cloud Build APIs enabled first (A1). |
 | *(not in the video)* session affinity, minimum instances | recommended | Without them a visitor's session can land on another instance, and the first visitor waits for a cold start (A7). |
-| Dockerfile `FROM python:3.10`, runs as root | works | Eva's image uses a current Python, runs as a non-root user, keeps secrets and data out of the image (`.dockerignore`) and checks itself at start-up (`boot_guard`). |
+| Dockerfile `FROM python:3.10`, runs as root | works | MatiX's image uses a current Python, runs as a non-root user, keeps secrets and data out of the image (`.dockerignore`) and checks itself at start-up (`boot_guard`). |
 
-What Eva adds because it has a database and staff data, which the video's app does not: a second container (the data
+What MatiX adds because it has a database and staff data, which the video's app does not: a second container (the data
 API, A7), Cloud SQL with verified TLS (A3, A4), Secret Manager (A6), backups (A10), and a rollback by revision (A11).

@@ -2,7 +2,7 @@
 from datetime import datetime
 from pathlib import Path
 
-from tests.support.grids import grids
+from tests.support.grids import click_button, grids, pick
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -156,10 +156,10 @@ def test_inbox_editor_picks_up_replies_and_hands_back(sign_in):
     cid = ss.conversation_id
     sign_in(ANA, "editor")
     at = AppTest.from_file(INBOX).run(timeout=30)
-    assert not at.exception and at.selectbox(key="inbox_chat").value == cid
+    assert not at.exception and at.session_state["gridpick:inbox.1"] == cid
     at.button(key="pickup").click().run(timeout=30)
     assert db.takeover_holder(cid) == ANA
-    at.text_area(key="reply_text").set_value("Hi, Ana here, call 6912345678")
+    at.text_area(key=f"reply_text_{cid}").set_value("Hi, Ana here, call 6912345678")
     next(b for b in at.button if b.label == "Send").click().run(timeout=30)  # the form's Send button
     assert not at.exception
     staff_row = db.load_messages(cid)[-1]
@@ -168,6 +168,43 @@ def test_inbox_editor_picks_up_replies_and_hands_back(sign_in):
     assert db.takeover_holder(cid) is None
     assert [e["action"] for e in db.takeover_events(cid)] == ["pickup", "reply", "handback"]
     assert db.open_handoffs() == []
+
+
+def test_a_draft_for_one_customer_never_shows_in_another_customers_reply_box(sign_in):
+    tid = db.add_reply_template(ANA, "general", "both", "Hello", "Only for the first customer")
+    first, second = _handed_off()[0].conversation_id, _handed_off()[0].conversation_id
+    for cid in (first, second):
+        assert db.pickup(cid, ANA)
+    sign_in(ANA, "editor")
+    at = AppTest.from_file(INBOX).run(timeout=30)
+    pick(at, "inbox.1", first).run(timeout=30)
+    at.button(key=f"use_tpl_{tid}").click().run(timeout=30)
+    reply = lambda: next(t for t in at.text_area if t.label == "Reply to the customer")
+    assert reply().value == "Only for the first customer"
+    pick(at, "inbox.1", second).run(timeout=30)
+    assert not at.exception and not reply().value
+
+
+def test_pick_up_in_the_row_opens_that_chat_and_takes_it(sign_in):
+    first, second = _handed_off()[0].conversation_id, _handed_off()[0].conversation_id
+    sign_in(ANA, "editor")
+    at = AppTest.from_file(INBOX).run(timeout=30)
+    click_button(at, "inbox.1", second).run(timeout=30)
+    assert not at.exception and at.session_state["gridpick:inbox.1"] == second
+    assert db.takeover_holder(second) == ANA and db.takeover_holder(first) is None
+    at.run(timeout=30)  # the click is used once
+    assert [e["action"] for e in db.takeover_events(second)] == ["pickup"]
+    assert list(grids(at)[0].value["action"]) == ["Pick up", ""]  # a held chat has no button
+
+
+def test_pick_up_in_the_row_loses_to_a_colleague_who_was_first(sign_in):
+    cid = _handed_off()[0].conversation_id
+    sign_in(ANA, "editor")
+    at = AppTest.from_file(INBOX).run(timeout=30)
+    assert db.pickup(cid, BEN)
+    click_button(at, "inbox.1", cid).run(timeout=30)
+    assert not at.exception and db.takeover_holder(cid) == BEN
+    assert any("Someone else picked this chat up first." in e.value for e in at.error)
 
 
 def test_inbox_shows_who_holds_a_chat_and_blocks_viewers(sign_in):
@@ -215,5 +252,6 @@ def test_inbox_lists_the_first_requests_reference_not_its_row_id(sign_in, monkey
     sign_in(ANA, "editor")
     at = AppTest.from_file(INBOX).run(timeout=30)
     assert not at.exception
-    assert at.selectbox(key="inbox_chat").options == ["REQ-K7M2QX · urgent · free"]
+    (row,) = grids(at)[0].value.to_dict("records")
+    assert (row["request"], row["urgency"], row["held by"], row["action"]) == ("REQ-K7M2QX", "🔴 urgent", "nobody", "Pick up")
     assert "REQ-K7M2QX" in grids(at)[0].value.to_csv() and "REQ-1," not in grids(at)[0].value.to_csv()

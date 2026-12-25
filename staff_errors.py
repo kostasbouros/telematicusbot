@@ -64,27 +64,27 @@ def _cards(start, end):
                  help="Every error recorded in the last 24 hours, acknowledged or not, whatever the period.")
 
 
-def _table(rows):
-    staff_grid.grid("errors.1", [{"#": r["id"], "When (UTC)": str(r["created_at"])[:19], "Severity": r["severity"],
+def _table(rows, is_editor):
+    """The errors; an editor ticks rows. Returns the ticked ones that are still open."""
+    table = [{"#": r["id"], "When (UTC)": str(r["created_at"])[:19], "Severity": r["severity"],
                    "Source": _SOURCES.get(r["source"], r["source"]), "Code": r["code"], "Class": r["error_class"] or "",
                    "Conversation": r["conversation_id"], "Request id": r["request_id"] or "",
                    "Status": "acknowledged" if r["acknowledged_at"] else "open",
-                   "Acknowledged by": r["acknowledged_by"] or "", "Note": r["ack_note"] or ""} for r in rows])
+                   "Acknowledged by": r["acknowledged_by"] or "", "Note": r["ack_note"] or ""} for r in rows]
+    ticked = staff_grid.tick("errors.1", table, [r["id"] for r in rows]) if is_editor else []
+    if not is_editor:
+        staff_grid.grid("errors.1", table)
     if len(rows) >= LIMIT:
         st.caption(f"Showing the newest {LIMIT}. Narrow the period or the filters to see older ones.")
+    return [r["id"] for r in rows if r["id"] in ticked and not r["acknowledged_at"]]
 
 
-def _acknowledge(rows, actor):
+def _acknowledge(chosen, actor):
     """Editors only. The note is staff's own words about what was done."""
-    open_rows = {r["id"]: r for r in rows if not r["acknowledged_at"]}
-    if not open_rows:
-        return
+    st.caption("Selected: " + ", ".join(f"#{i}" for i in chosen) if chosen else "Tick the open errors to acknowledge.")
     with st.form("err_ack", clear_on_submit=True):
-        chosen = st.multiselect("Acknowledge", list(open_rows), key="err_ack_ids",
-                                format_func=lambda i: f"#{i} · {str(open_rows[i]['created_at'])[:19]} · "
-                                                      f"{open_rows[i]['code']}")
         note = st.text_input("Note (what you did or found; no customer details)", max_chars=500, key="err_ack_note")
-        if st.form_submit_button("Acknowledge selected", disabled=False, icon=":material/check:") and chosen:
+        if st.form_submit_button("Acknowledge selected", disabled=not chosen, icon=":material/check:") and chosen:
             try:
                 done = sum(db.acknowledge_error(i, actor, note) for i in chosen)
             except Exception as exc:  # noqa: BLE001  shown as a sentence, never the raw error
@@ -98,13 +98,15 @@ def render(is_editor, actor):
     start, end, severity, source, status = _filters()
     _cards(start, end)
     rows = db.list_errors(start, end, severity, source, status, LIMIT)
+    chosen = []
     if not rows:
         st.info("No errors match. Only critical and functional failures are recorded here, never informational "
                 "events.", icon=":material/check_circle:")
     else:
-        _table(rows)
+        chosen = _table(rows, is_editor)
     if is_editor:
-        _acknowledge(rows, actor)
+        if any(not r["acknowledged_at"] for r in rows):
+            _acknowledge(chosen, actor)
     else:
         st.caption("Read-only access: editors can acknowledge errors.")
     st.caption(f"Each row holds a code and class names only: no customer text, no exception message, no traceback. "

@@ -10,6 +10,7 @@ import kpi
 import lesson_policy
 import staff_analytics
 from tests.support import raw
+from tests.support.grids import pick
 
 PAGES = Path(__file__).parent.parent / "pages"
 ADMIN, LESSONS, REVIEW, AUDIT = (str(PAGES / f"{n}.py") for n in ("admin", "lessons", "review", "audit"))
@@ -113,7 +114,7 @@ def _review_form_for(sign_in, **conversation):
         conn.execute("UPDATE conversations SET created_at = ? WHERE id = ?", (moved, cid))
         conn.execute("UPDATE messages SET created_at = ? WHERE conversation_id = ?", (moved, cid))
     at = _open(REVIEW, sign_in)
-    at.selectbox(key="review_conversation").select(cid).run(timeout=30)
+    pick(at, "review.2", cid).run(timeout=30)
     assert not at.exception
     return at, cid
 

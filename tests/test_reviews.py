@@ -11,6 +11,7 @@ import kpi
 from chatbot import ChatBot
 from fakes import FakeClient, message, session, text
 from tests.support import raw
+from tests.support.grids import pick
 
 PAGE = str(Path(__file__).parent.parent / "pages" / "review.py")
 WEEK = kpi.previous_week(kpi.week_of(datetime.now(timezone.utc)))  # the page's default week
@@ -274,7 +275,7 @@ def test_page_shows_separate_buckets_with_denominators(fixture, sign_in):
 def test_editor_records_a_finding_and_a_failure_needs_a_disposition(fixture, sign_in):
     cid = fixture[11]  # drawn at random (the pool is smaller than REVIEW_RANDOM_SAMPLE)
     at = _page(sign_in)
-    at.selectbox(key="review_conversation").set_value(cid).run(timeout=30)
+    pick(at, "review.2", cid).run(timeout=30)
     at.selectbox(key=f"tag_{cid}_new").set_value("wrong_language").run(timeout=30)
     at.selectbox(key=f"sev_{cid}_new").set_value("medium").run(timeout=30)
     assert at.button(key=f"save_{cid}_new").disabled  # no disposition yet
@@ -289,6 +290,24 @@ def test_editor_records_a_finding_and_a_failure_needs_a_disposition(fixture, sig
 def test_viewer_cannot_record_findings(fixture, sign_in):
     cid = fixture[11]
     at = _page(sign_in, role="viewer")
-    at.selectbox(key="review_conversation").set_value(cid).run(timeout=30)
+    pick(at, "review.2", cid).run(timeout=30)
     assert not any(b.key == f"save_{cid}_new" for b in at.button)
     assert "Only editors can record findings." in [c.value for c in at.caption]
+
+
+def test_clicking_a_current_finding_opens_its_correction(fixture, sign_in):
+    cid = fixture[11]
+    at = _page(sign_in)
+    pick(at, "review.2", cid).run(timeout=30)
+    at.selectbox(key=f"tag_{cid}_new").set_value("good").run(timeout=30)
+    at.button(key=f"save_{cid}_new").click().run(timeout=30)
+    [first] = db.current_reviews([cid])
+    assert not [b for b in at.button if b.label == "Save correction"]  # nothing opens before a click
+    pick(at, "review.1", first["id"]).run(timeout=30)
+    at.selectbox(key=f"tag_{cid}_{first['id']}").set_value("good").run(timeout=30)
+    at.button(key=f"save_{cid}_{first['id']}").click().run(timeout=30)
+    assert not at.exception
+    [current] = db.current_reviews([cid])
+    assert current["supersedes"] == first["id"]
+    assert any("already corrected" in c.value for c in at.caption)  # the old finding is still the open row
+    assert not [b for b in at.button if b.label == "Save correction"]

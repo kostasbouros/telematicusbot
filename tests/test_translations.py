@@ -14,6 +14,7 @@ import machine_translate
 from i18n import TEXT
 from prompts import identity
 from tests.support import raw
+from tests.support.grids import pick
 
 ROOT = Path(__file__).resolve().parent.parent
 ADMIN, TRANSLATOR = "lead@example.com", "tr@example.com"
@@ -205,3 +206,26 @@ def test_page_saves_a_pending_line_and_hides_the_api_key(sign_in, monkeypatch, r
     next(b for b in at.button if b.label.startswith("Pre-translate")).click().run(timeout=30)
     shown = " ".join(e.value for e in at.error) + " ".join(w.value for w in at.warning)
     assert "secret-key" not in shown and at.error  # a generic message, never the key or the server's answer
+
+
+def test_clicking_a_line_opens_it_and_a_filter_that_hides_it_opens_the_first(sign_in, roles):
+    sign_in(ADMIN, None)
+    at = AppTest.from_file(str(ROOT / "pages" / "translations.py")).run(timeout=30)
+    keys = [r["key"] for r in db.ui_translation_rows("el")]
+    assert any(m.value == f"`{keys[0]}`" for m in at.markdown)
+    pick(at, "translations.lines", keys[3]).run(timeout=30)
+    assert any(m.value == f"`{keys[3]}`" for m in at.markdown)
+    at.text_input[0].set_value(keys[0]).run(timeout=30)
+    assert not at.exception and not any(m.value == f"`{keys[3]}`" for m in at.markdown)
+
+
+def test_clicking_a_language_offers_its_switch_but_not_for_greek_and_english(sign_in, roles):
+    sign_in(ADMIN, None)
+    db.add_ui_language("de", "Deutsch", "German", ADMIN)
+    at = AppTest.from_file(str(ROOT / "pages" / "translations.py")).run(timeout=30)
+    switch = lambda: [b.label for b in at.button if b.label in ("Switch on", "Switch off")]
+    assert switch() == []
+    pick(at, "translations.languages", "de").run(timeout=30)
+    assert switch() == ["Switch on"]
+    pick(at, "translations.languages", "en").run(timeout=30)
+    assert switch() == [] and any("always on" in c.value for c in at.caption)

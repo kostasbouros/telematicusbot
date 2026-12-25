@@ -83,20 +83,20 @@ def _conversations(start, end):
     if not conversations:
         st.caption("No conversations in this period.")
         return
-    staff_grid.grid("audit.3", [{"#": c["id"], "Title": c["title"], "Started (UTC)": c["created_at"],
+    by_id = {c["id"]: c for c in conversations}
+    chosen = staff_grid.pick("audit.3", [{"#": c["id"], "Title": c["title"], "Started (UTC)": c["created_at"],
                    "Ended (UTC)": c["ended_at"], "Language": c["language"], "Outcome": c["outcome"] or "open",
                    "Deleted by customer": c["deleted_at"] or "",
                    "IP": contact(c["client_ip"], redacted=not sees_contact()) or "",
                    "Browser": "hidden (editors only)" if not sees_contact() else browser(c["user_agent"]),
                    "Product": product_label(c.get("product")) or "", "Messages": c["messages"], "Models": c["models"],
-                   "Knowledge tokens": c["knowledge_tokens"], "Tokens": c["tokens"], "Cost (USD)": round(c["cost_usd"], 4)} for c in conversations])
+                   "Knowledge tokens": c["knowledge_tokens"], "Tokens": c["tokens"], "Cost (USD)": round(c["cost_usd"], 4)} for c in conversations],
+                             list(by_id))
     _product_costs(conversations)
     st.caption("“Deleted by customer” is a soft delete: the chat is hidden from them but kept here. It is not "
                "erasure; use “Erasure request” below.")
-    by_id = {c["id"]: c for c in conversations}
-    chosen = st.selectbox("Open a conversation", list(by_id), index=None, placeholder="Choose a conversation",
-                          format_func=lambda cid: f"#{cid} · {by_id[cid]['created_at']} · {by_id[cid]['title']}")
     if chosen:
+        st.markdown(f"**Conversation #{chosen}**")
         transcript(by_id[chosen], continuations=can("inbox:read"))
 
 

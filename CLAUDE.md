@@ -126,6 +126,13 @@
   store.grid_layout / save_grid_layout / reset_grid_layout; identity from the session; ids and numbers only, no cell text;
   migration 35 on both backends) and a "Reset layout" button clears them. grid_id strings are stable names: do not reuse
   one for a different table. Tests read a page's tables with tests/support/grids.grids(at), not at.dataframe.
+- Tables as pickers (2026-12-25): no dropdown that repeats a table's rows. staff_grid.pick opens the clicked row (session key
+  gridpick:<grid_id>), tick = tick boxes, clickable + take_click for a table inside a fragment, take_action = a button cell (Inbox
+  Pick up only: hand back, acknowledge, archive and revert stay in the details because they are final or easy to misclick). The open
+  row is known by record key, never by the grid's selection (its row ids are positions); a clicked key counts only if it is in the
+  rows shown; callbacks only note the click. No JsCode / allow_unsafe_jscode. Fields of the opened record carry its id in their
+  widget key: Streamlit ignores a new default under an old key. Tables always get a height (table_height): none = 0 pixels.
+  Tests click with tests/support/grids.pick / click_button / tick.
 - Error log (Admin > Errors, 2026-12-16): critical and functional failures only, never informational events.
   errorlog.ErrorHandler (root logger, ERROR and above; installed by app.py as "chat" and eva_api.create_app as "api")
   writes one error_events row (append-only; error_acks = the editor's final acknowledgement; migration 32 on both

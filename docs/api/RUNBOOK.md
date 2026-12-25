@@ -56,6 +56,8 @@ connection without TLS, are accepted only on loopback. Only port 8501 is publish
 are.
 
 ### Update the Compose VM to the latest `master` (eva-vm)
+Public address: https://matix.telematix.gr/
+
 Merge the pull request on GitHub first (the PR shows **Merged**). Then, from your own machine:
 ```bash
 ssh -t eva-vm ~/deploy.sh
@@ -63,7 +65,7 @@ ssh -t eva-vm ~/deploy.sh
 `~/deploy.sh` lives on the VM, outside the checkout, so `git pull` never changes it. In order it: refuses to run if
 `~/telematicusbot` has local edits; stops with `Already up to date` if `master` has nothing new; takes a backup
 (`ops.py backup --dir data/backups`); fast-forwards to `origin/master`; builds the new image while the old one keeps
-serving; restarts with `docker compose up -d --wait` and checks `https://bot.telematix.gr/_stcore/health`. The
+serving; restarts with `docker compose up -d --wait` and checks `https://matix.telematix.gr/_stcore/health`. The
 database volume (`eva_eva-pg`), the backups (`eva_eva-data`) and the `.env` files are never touched; the API applies
 new migrations at start-up.
 - `Deployed <commit> ... Public site healthy.`: done.

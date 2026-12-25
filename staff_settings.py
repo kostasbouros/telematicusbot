@@ -176,19 +176,37 @@ def _history(admin):
     if not rows:
         st.caption("No changes yet: every value comes from .env or the default.")
         return
-    staff_grid.grid("settings.1", [{"When (UTC)": r["created_at"], "Setting": r["name"], "From": r["old_display"],
-                   "To": r["new_display"], "By": r["actor"], "Reason": r["reason"]} for r in rows])
-    revertible = [r for r in rows if aps.SETTINGS.get(r["name"]) and aps.SETTINGS[r["name"]].kind != "secret"
-                  and not aps.SETTINGS[r["name"]].lock and r["old_display"] is not None]
-    if not admin or not revertible:
+    table = [{"When (UTC)": r["created_at"], "Setting": r["name"], "From": r["old_display"],
+              "To": r["new_display"], "By": r["actor"], "Reason": r["reason"]} for r in rows]
+    if not admin:
+        staff_grid.grid("settings.1", table)
         return
-    pick = st.selectbox("Revert a change", revertible, index=None, placeholder="Pick a change to undo",
-                        format_func=lambda r: f"{r['created_at'][:16]} {r['name']}: back to {r['old_display']}",
-                        help="Sets the value it had before that change. This is a new change with its own reason; "
-                             "the history keeps both. Secrets cannot be reverted: paste the old key instead.")
-    if pick and st.button("Review revert"):
-        raw = "" if pick["old_display"] == "(empty)" else pick["old_display"]
-        _stage(pick["name"], {"raw": raw})
+    chosen = staff_grid.pick("settings.1", table, [r["id"] for r in rows])
+    if chosen is None:
+        return
+    change = next(r for r in rows if r["id"] == chosen)
+    st.markdown(f"**{change['name']}**, changed {change['created_at'][:16]} UTC")
+    if blocked := _not_revertible(change):
+        st.caption(blocked)
+        return
+    if st.button("Review revert", help="Sets the value it had before that change. This is a new change with its own "
+                                       "reason; the history keeps both."):
+        _stage(change["name"], {"raw": "" if change["old_display"] == "(empty)" else change["old_display"]})
+    st.text(f"Goes back to: {change['old_display']}")
+
+
+def _not_revertible(change):
+    """Why this change cannot be undone here, or None."""
+    setting = aps.SETTINGS.get(change["name"])
+    if setting is None:
+        return "This setting no longer exists."
+    if setting.kind == "secret":
+        return "Secrets cannot be reverted: paste the old key instead."
+    if setting.lock:
+        return "This setting is locked: it cannot be changed here."
+    if change["old_display"] is None:
+        return "No earlier value was recorded for this change."
+    return None
 
 
 def render(admin, actor):

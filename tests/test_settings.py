@@ -11,6 +11,7 @@ import config
 import db
 import store
 from tests.support import raw
+from tests.support.grids import pick
 
 PAGE = str(Path(__file__).parent.parent / "pages" / "admin.py")
 KEY = "test-admin-token-hash-" + "x" * 20 + "ab12"
@@ -268,3 +269,18 @@ def test_a_staged_change_can_be_removed_before_applying(sign_in, monkeypatch):
     at.text_input(key="conf_reason").set_value("one only").run(timeout=30)
     next(b for b in at.button if b.label == "Apply").click().run(timeout=30)
     assert db.settings_overrides() == {"MAX_TOOL_ROUNDS": "7"}
+
+
+def test_clicking_a_history_row_offers_the_revert_or_says_why_not(sign_in, monkeypatch):
+    db.set_setting("MAX_TOOL_ROUNDS", "7", "5", "7", "boss@example.com", "more")
+    db.set_setting("ANTHROPIC_API_KEY", "k" * 20, "(empty)", "masked", "boss@example.com", "new key")
+    secret, plain = [r["id"] for r in db.settings_history()]
+    at = _page(sign_in, monkeypatch, admin=True)
+    revert = lambda: [b for b in at.button if b.label == "Review revert"]
+    assert revert() == []
+    pick(at, "settings.1", secret).run(timeout=30)
+    assert revert() == [] and any("Secrets cannot be reverted" in c.value for c in at.caption)
+    pick(at, "settings.1", plain).run(timeout=30)
+    revert()[0].click().run(timeout=30)
+    assert not at.exception
+    assert at.session_state["settings_staged"] == {"MAX_TOOL_ROUNDS": {"raw": "5"}}

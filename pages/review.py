@@ -142,22 +142,28 @@ def _finding_form(cid, week, reason, supersedes=None):
 
 def _findings(cid, week, reason):
     history = db.review_history(cid)
+    editor = EDITOR and staff_email()
+    fix = None
     if history:
-        staff_grid.grid("review.1", [{"#": r["id"], "current": "yes" if r["current"] else "corrected", "tag": _LABEL[r["tag"]],
+        rows = [{"#": r["id"], "current": "yes" if r["current"] else "corrected", "tag": _LABEL[r["tag"]],
                        "severity": r["severity"], "disposition": _LABEL.get(r["disposition"]), "intent": r["intent"],
                        "case": r["linked_case_id"], "lesson": r["linked_lesson_id"],
                        "revision": r["linked_revision_id"], "replaces": r["supersedes"], "by": r["reviewer"],
-                       "at (UTC)": r["created_at"]} for r in history])
-    if not EDITOR or not staff_email():
+                       "at (UTC)": r["created_at"]} for r in history]
+        if editor:
+            fix = staff_grid.pick("review.1", rows, [r["id"] for r in history])
+        else:
+            staff_grid.grid("review.1", rows)
+    if not editor:
         st.caption("Only editors can record findings.")
         return
     st.markdown("**New finding**")
     _finding_form(cid, week, reason)
-    current = [r["id"] for r in history if r["current"]]
-    if current:
-        fix = st.selectbox("Correct a finding", current, index=None, key=f"fix_{cid}", format_func=lambda i: f"#{i}")
-        if fix:
-            _finding_form(cid, week, reason, supersedes=fix)
+    if fix in [r["id"] for r in history if r["current"]]:
+        st.markdown(f"**Correct finding #{fix}**")
+        _finding_form(cid, week, reason, supersedes=fix)
+    elif fix:
+        st.caption(f"Finding #{fix} was already corrected: click the current one to correct it.")
 
 
 def _sample(week):
@@ -169,13 +175,13 @@ def _sample(week):
     st.caption(f"{len(sample)} conversations, {len(reviewed & {s['conversation_id'] for s in sample})} reviewed. "
                f"Every thumbs-down, handoff, not-solved and abandoned chat, plus {config.REVIEW_RANDOM_SAMPLE} "
                "random ones stratified by language.")
-    staff_grid.grid("review.2", [{"#": s["conversation_id"], "language": s["language"], "started (UTC)": s["created_at"],
-                   "why": ", ".join(_LABEL[r] for r in s["reasons"]),
-                   "reviewed": "yes" if s["conversation_id"] in reviewed else ""} for s in sample])
     by_id = {s["conversation_id"]: s for s in sample}
-    chosen = st.selectbox("Open a conversation", list(by_id), index=None, placeholder="Choose a conversation",
-                          key="review_conversation", format_func=lambda c: f"#{c} · {', '.join(by_id[c]['reasons'])}")
+    chosen = staff_grid.pick("review.2", [{"#": s["conversation_id"], "language": s["language"], "started (UTC)": s["created_at"],
+                   "why": ", ".join(_LABEL[r] for r in s["reasons"]),
+                   "reviewed": "yes" if s["conversation_id"] in reviewed else ""} for s in sample],
+                             list(by_id))
     if chosen:
+        st.markdown(f"**Conversation #{chosen}**")
         transcript(db.get_conversation(chosen), continuations=can("inbox:read"))
         _findings(chosen, week, by_id[chosen]["reasons"][0])
 

@@ -216,7 +216,7 @@ Pick a period (up to 90 days), then filter by severity, source or status. Each r
 source, a short code, the error class, the conversation number (if any) and a request id you can match to the
 server log. **No customer text, error message or stack trace is stored.**
 
-Editors can select open errors, add a short note about what was done and press **Acknowledge selected**. An
+Editors can tick open errors in the table, add a short note about what was done and press **Acknowledge selected**. An
 acknowledgement is final and records who did it. Viewers can read the list but not acknowledge. Rows are deleted
 after `RETENTION_DAYS` (90 by default), with the conversations.
 
@@ -258,7 +258,7 @@ edited or deleted.
 **To undo:**
 - **Use .env value** (next to a setting changed here) removes your change. The value from `.env`, or the default,
   applies again.
-- **Revert a change** under History sets the earlier value again. This is a new change with its own reason.
+- **Review revert** (click a row under History) sets the earlier value again. This is a new change with its own reason.
 
 ### What to set before going live
 Work through these in order. The values are suggestions: decide them with whoever owns the budget.
@@ -623,7 +623,7 @@ chat becomes a request.
 1. Open `/inbox` and sign in as an editor (viewers cannot reply). Click **Refresh** to see new chats and messages.
 2. The list shows open handoffs, most urgent first, then the longest waiting. **Held by** shows who is already
    answering a chat. Leave those chats to that colleague.
-3. Choose a chat, read the conversation, and click **Pick up**. From now on MatiX does not answer this customer.
+3. Click a row to read that chat below the table, then click **Pick up** (in the row or above the conversation). From now on MatiX does not answer this customer.
 4. Type your reply and click **Send**. Do not type phone numbers, plates or names: they are replaced by placeholders
    such as `[PHONE]`.
 5. When you are done, click **Hand back to MatiX**. The chat leaves the inbox.
@@ -636,13 +636,13 @@ Outside those hours customers are only offered the callback.
 ### Every week: review quality
 **Weekly review** (`/review`) turns real conversations into quality numbers. Work through it once a week:
 1. Pick the week (the last complete week is selected).
-2. On the **Weekly sample** tab, open each listed conversation. The list holds every thumbs-down, handoff,
+2. On the **Weekly sample** tab, click each listed conversation to open it. The list holds every thumbs-down, handoff,
    not-solved and abandoned chat, plus a random few in each language.
 3. Read the transcript (a customer image shows as "🖼️ [image]"; switch on **Show image** under it only when you
    need to see it, because images are not redacted), then record a **finding** (editors with a company sign-in only): choose a **Tag** (for
    example wrong answer, missing knowledge, good), and for a failure also a **Severity** and a **Disposition**
    (what you will do: a regression case, a knowledge edit, a lesson, a routing change, or none). Link the case,
-   lesson or content version if there is one. A finding is never edited: to correct one, add a correction.
+   lesson or content version if there is one. A finding is never edited: to correct one, click it in the findings table and add a correction.
 4. On the **KPIs** tab, read the week's numbers. Hover each tile for its meaning. Confirmed and assumed
    resolutions are never added together, and a rate with too few chats is greyed as "low n". A warning appears
    when a gain in handoff rate or cost comes with something getting worse.
@@ -738,7 +738,7 @@ Open `/audit`.
 - **Budget** shows today's and this month's spend against your caps, and each 80% and 100% crossing.
 - **Reliability** shows how fast and how dependable the models were, including fallbacks and failures.
 - **Download usage log (CSV)** gives every model call for accounting.
-- **Conversations** lists every chat in the period. Choose one under **Open a conversation** to read the whole
+- **Conversations** lists every chat in the period. Click a row to read the whole
   transcript, each answer with its time, model, IP, browser, cost and **Why this model**.
 
 Costs are estimates at the prices in force when each call was made. Your provider's invoice is the final figure.

@@ -155,7 +155,7 @@ def test_use_fills_the_reply_box_and_sends_nothing(sign_in):
     cid, at = _inbox(sign_in)
     assert _button(at, "use_tpl_" + str(tid + 1)) is None
     _button(at, f"use_tpl_{tid}").click().run(timeout=30)
-    assert at.text_area(key="reply_text").value == "Hello, I am looking into it."
+    assert at.text_area(key=f"reply_text_{cid}").value == "Hello, I am looking into it."
     assert not any(m.get("staff") for m in db.load_messages(cid))  # filled, not sent
     next(b for b in at.button if b.label == "Send").click().run(timeout=30)  # the form's own Send button
     assert db.load_messages(cid)[-1]["content"][0]["text"] == "Hello, I am looking into it."
@@ -167,7 +167,7 @@ def test_past_replies_are_offered_with_their_use_count(sign_in):
     cid, at = _inbox(sign_in)
     assert any("used 2 times" in c.value for c in at.caption)
     _button(at, "use_past_0").click().run(timeout=30)
-    assert at.text_area(key="reply_text").value == "We are checking your tracker."
+    assert at.text_area(key=f"reply_text_{cid}").value == "We are checking your tracker."
     assert not any(m.get("staff") for m in db.load_messages(cid))
 
 

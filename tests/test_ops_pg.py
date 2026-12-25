@@ -134,10 +134,10 @@ def test_health_reports_postgres_checks(pg_ops, capsys, monkeypatch):
 def test_health_flags_a_database_behind_the_code(pg_ops, capsys, monkeypatch):
     _, _, folder = pg_ops
     from dbcore import pg_migrations
-    monkeypatch.setattr(pg_migrations, "code_version", lambda: 39)  # one ahead of the migrated database (38)
+    monkeypatch.setattr(pg_migrations, "code_version", lambda: 40)  # one ahead of the migrated database (39)
     monkeypatch.setattr(config, "HEALTH_MIN_FREE_MB", 0)
     assert ops.health(folder=str(folder)) == 1
-    assert _out(capsys)["schema"] == {"version": 38, "code": 39, "status": "mismatch"}
+    assert _out(capsys)["schema"] == {"version": 39, "code": 40, "status": "mismatch"}
 
 
 def test_cli_backup_restore_health(pg_ops, capsys):

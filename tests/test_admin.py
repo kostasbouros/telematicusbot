@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from tests.support.grids import grids
+from tests.support.grids import grids, pick, tick
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -222,7 +222,7 @@ def test_audit_page_shows_usage_and_transcript(monkeypatch, sign_in):
     at = _logged_in(sign_in, AUDIT)
     assert not at.exception
     assert at.metric[0].value == "$0.0012"
-    at.selectbox[0].set_value(cid).run(timeout=30)
+    pick(at, "audit.3", cid).run(timeout=30)
     assert not at.exception
     assert any("Checking." in m.value for m in at.markdown)
     assert any("claude-haiku-5-5" in c.value and "UTC" in c.value for c in at.caption)
@@ -337,14 +337,16 @@ def _errors_section(at):
     return at.run(timeout=30)
 
 
-def test_the_errors_section_lists_failures_and_an_editor_can_acknowledge(sign_in):
+def test_the_errors_section_lists_failures_and_an_editor_can_acknowledge(sign_in, monkeypatch):
     error_id = db.record_error("critical", "api", "api_unhandled", "KeyError")
     at = _errors_section(_logged_in(sign_in))
     assert not at.exception
     assert [m.label for m in at.metric] == ["Open critical", "Open functional", "Last 24 hours"]
     assert at.metric[0].value == "1"
-    assert any("Acknowledge" in (m.label or "") for m in at.multiselect)
-    at.multiselect[-1].set_value([error_id])
+    assert next(b for b in at.button if b.label == "Acknowledge selected").disabled  # nothing ticked yet
+    tick(monkeypatch, error_id)
+    at.run(timeout=30)
+    assert any(c.value == f"Selected: #{error_id}" for c in at.caption)
     next(b for b in at.button if b.label == "Acknowledge selected").click()
     at.run(timeout=30)
     assert not at.exception
@@ -357,3 +359,13 @@ def test_a_viewer_reads_the_errors_but_cannot_acknowledge(sign_in):
     assert not at.exception and at.metric[1].value == "1"
     assert not [b for b in at.button if b.label == "Acknowledge selected"]
     assert any("editors can acknowledge" in c.value for c in at.caption)
+
+
+def test_a_ticked_error_that_is_already_acknowledged_is_not_acknowledged_again(sign_in, monkeypatch):
+    done = db.record_error("functional", "mail", "handoff_mail_failed")
+    waiting = db.record_error("critical", "api", "api_unhandled", "KeyError")
+    db.acknowledge_error(done, "first@example.com", "fixed")
+    at = _errors_section(_logged_in(sign_in))
+    tick(monkeypatch, done, waiting)
+    at.selectbox(key="err_status").set_value(None).run(timeout=30)
+    assert any(c.value == f"Selected: #{waiting}" for c in at.caption)

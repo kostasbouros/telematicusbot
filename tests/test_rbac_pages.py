@@ -10,6 +10,7 @@ import db
 import i18n
 import lesson_policy
 import store
+from tests.support.grids import pick
 
 BOSS = "boss@example.com"
 LESSONS = str(Path(__file__).parent.parent / "pages" / "lessons.py")
@@ -77,7 +78,7 @@ def test_review_reads_a_conversation_without_inbox_or_lessons_permissions(sign_i
     cid = _conv("en", 2, outcome="not_solved", rating=-1)
     _person("reader@example.com", "viewer", ["review:read", "audit:read"])
     at = _open(REVIEW, "reader@example.com", sign_in)
-    at.selectbox(key="review_conversation").set_value(cid).run(timeout=30)
+    pick(at, "review.2", cid).run(timeout=30)
     assert not at.exception
     assert not any(b.key == f"save_{cid}_new" for b in at.button)
     assert "Only editors can record findings." in [c.value for c in at.caption]
@@ -88,7 +89,7 @@ def test_review_findings_follow_the_write_permission_not_the_tier(sign_in):
     cid = _conv("en", 2, outcome="not_solved", rating=-1)
     _person("writer@example.com", "viewer", ["review:read", "review:write", "audit:read"])
     at = _open(REVIEW, "writer@example.com", sign_in)
-    at.selectbox(key="review_conversation").set_value(cid).run(timeout=30)
+    pick(at, "review.2", cid).run(timeout=30)
     at.selectbox(key=f"tag_{cid}_new").set_value("good").run(timeout=30)
     at.button(key=f"save_{cid}_new").click().run(timeout=30)
     assert not at.exception
@@ -188,7 +189,7 @@ def test_inbox_lets_a_viewer_tier_with_inbox_write_pick_up_and_reply(sign_in):
     at = _open(INBOX, "agent@example.com", sign_in)
     at.button(key="pickup").click().run(timeout=30)
     assert not at.exception and db.takeover_holder(cid) == "agent@example.com"
-    at.text_area(key="reply_text").set_value("Hello, Ana here.")
+    at.text_area(key=f"reply_text_{cid}").set_value("Hello, Ana here.")
     next(b for b in at.button if b.label == "Send").click().run(timeout=30)
     assert not at.exception
     assert [e["action"] for e in db.takeover_events(cid)] == ["pickup", "reply"]
@@ -224,7 +225,8 @@ def test_audit_with_only_audit_read_is_read_only_and_reads_a_chat_without_inbox_
     at = _open(AUDIT, "auditor@example.com", sign_in)
     assert not at.error and "Read-only" in [i.value for i in at.info][0]
     assert not [b for b in at.button if b.label == "Erase permanently"]
-    next(s for s in at.selectbox if s.label == "Open a conversation").set_value(cid).run(timeout=30)
+    pick(at, "audit.3", cid).run(timeout=30)
+    assert any("Hello" in m.value for m in at.markdown)
     assert not at.exception  # no inbox:read: the "continued in chat" links are skipped, not an error
 
 

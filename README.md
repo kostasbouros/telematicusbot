@@ -342,7 +342,7 @@ between 1 and 20; you typed 2.5"), checked against related settings (daily budge
 trio incomplete, same main and fast model), then shown as old → new with a required reason before **Apply**.
 It applies from the next message in every session, no restart: overrides are stored in SQLite and each app/staff
 page run calls `app_settings.refresh()`, which puts them into the environment and reloads `config`.
-**Use .env value** removes an override; **Revert a change** in the history sets the previous value again (a new,
+**Use .env value** removes an override; **Review revert** on a clicked history row sets the previous value again (a new,
 recorded change). The history is append-only and shows secrets only as `set, ends …ab12`.
 
 Locked (shown with a lock and the reason, never changeable here): `STAFF_ADMINS`, `STAFF_EDITORS`, `STAFF_VIEWERS`,
@@ -450,6 +450,16 @@ and sort. Drag a column edge, move a header or click it to sort: the next visit,
 same way. Under each table, **Reset layout** returns that table to the default. Layouts are per person and per table;
 only column ids and numbers are stored (never cell text), in `grid_layouts` (migration 35). Developers: use
 `staff_grid.grid("page.table", rows)` instead of `st.dataframe`; the id must stay the same for the same table.
+
+**Click a row to open it.** Where a table lists things you can open (Inbox, Audit conversations, Weekly review, Translations,
+Access, Settings history), click a row, or focus it and press Space: its details open below and the row stays highlighted.
+In the Inbox the **Pick up** cell opens the chat and takes it. On Admin > Errors, tick the rows to acknowledge. Developers:
+
+```python
+opened = staff_grid.pick("page.table", rows, keys)    # the clicked record's key, or None; keys has one entry per row
+ticked = staff_grid.tick("page.table", rows, keys)    # tick boxes; any change of the rows clears them
+wanted = staff_grid.take_action("page.table")         # a clicked button cell, once (see pages/inbox.py)
+```
 
 Migration 25 adds `messages.staff_actor` and `takeover_events`.
 

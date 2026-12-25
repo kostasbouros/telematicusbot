@@ -54,16 +54,17 @@ shown = [r for r in rows if (not statuses or r["status"] in statuses) and (r["ou
 counts = {s: sum(r["status"] == s for r in rows) for s in STATUS_LABELS}
 st.caption(" · ".join(f"{n} {STATUS_LABELS[s]}" for s, n in counts.items())
            + f" · {sum(r['outdated'] for r in rows)} outdated. Customers see approved lines only; the rest show in English.")
-staff_grid.grid("translations.lines", [{"Key": r["key"], "English": r["english"], "Placeholders": " ".join(sorted("{" + p + "}" for p in
+key = staff_grid.pick("translations.lines", [{"Key": r["key"], "English": r["english"], "Placeholders": " ".join(sorted("{" + p + "}" for p in
               i18n.placeholders(r["english"]))), "Status": STATUS_LABELS[r["status"]], "Outdated": r["outdated"],
-               "Newest version": r["latest"], "Live text": r["live"], "By": r["actor"]} for r in shown])
+               "Newest version": r["latest"], "Live text": r["live"], "By": r["actor"]} for r in shown],
+                      [r["key"] for r in shown], first=True)
 
 # --- one line ------------------------------------------------------------------------------------------------------
 st.subheader("Edit a line")
 if not shown:
     st.caption("No line matches the filters.")
 else:
-    key = st.selectbox("Line", [r["key"] for r in shown])
+    st.markdown(f"`{key}`")
     row = next(r for r in shown if r["key"] == key)
     st.markdown("**English**")
     st.text(row["english"])
@@ -105,9 +106,12 @@ if ADMIN and lang != "en" and config.GOOGLE_TRANSLATE_API_KEY:  # no key hides i
 
 # --- languages (admins) --------------------------------------------------------------------------------------------
 with st.expander("Languages", icon=":material/language:", expanded=False):
-    staff_grid.grid("translations.languages", [{"Code": g["code"], "Name": g["label"],
-                    "English name (MatiX replies in it)": g["name_en"], "Customers can pick it": bool(g["enabled"])}
-                                               for g in languages])
+    language_rows = [{"Code": g["code"], "Name": g["label"], "English name (MatiX replies in it)": g["name_en"],
+                      "Customers can pick it": bool(g["enabled"])} for g in languages]
+    if ADMIN:
+        pick = staff_grid.pick("translations.languages", language_rows, [g["code"] for g in languages])
+    else:
+        staff_grid.grid("translations.languages", language_rows)
     if ADMIN:
         with st.form("add_language", clear_on_submit=True):
             c1, c2, c3 = st.columns(3)
@@ -116,11 +120,12 @@ with st.expander("Languages", icon=":material/language:", expanded=False):
             name_en = c3.text_input("English name", max_chars=30, placeholder="German")
             if st.form_submit_button("Add language (off)"):
                 _act(i18n.add_language, code, label, name_en, ME,
-                     done="Added, switched off. Translate it, then switch it on below.")
-        switchable = [g for g in languages if g["code"] not in ("el", "en")]
-        if switchable:
-            pick = st.selectbox("Switch a language on or off", [g["code"] for g in switchable], format_func=names.get)
-            enabled = next(g["enabled"] for g in switchable if g["code"] == pick)
+                     done="Added, switched off. Translate it, then click its row to switch it on.")
+        if pick in ("el", "en"):
+            st.caption("Greek and English are always on.")
+        elif pick:
+            st.text(names[pick])
+            enabled = next(g["enabled"] for g in languages if g["code"] == pick)
             if enabled:
                 if st.button("Switch off"):
                     _act(i18n.set_language_enabled, pick, False, ME, done="Switched off: customers no longer see it.")
